@@ -1,7 +1,13 @@
 import type { ServiceClient } from "@getmed/db/service";
 
-/** What a phone shows. `url` is where tapping it lands, inside the app. */
-export type PushPayload = { title: string; body: string; url?: string };
+/**
+ * What a phone shows. `url` is where tapping it lands, inside the app.
+ *
+ * `tag` replaces an earlier notification carrying the same one instead of
+ * stacking beside it — keyed on the order, so a lock screen shows where an
+ * order has got to, not every step it took to get there.
+ */
+export type PushPayload = { title: string; body: string; url?: string; tag?: string };
 
 /**
  * Web Push to every browser a person has opted in from.

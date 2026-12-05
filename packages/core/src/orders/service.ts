@@ -178,6 +178,14 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
           { pharmacyName: pharmacy.name, orderId: shortId(orderId), orderType: order.order_type, patientName: order.patient_name, slaMinutes: settings.sla_minutes },
         )
       : Promise.resolve(),
+    // The pharmacy has to act on it, but the admin has to watch it: if it is
+    // not accepted inside the SLA window they are the one who picks it up.
+    pushToAdmins(db, {
+      title: `New order ${shortId(orderId)}`,
+      body: `${pharmacy?.name ?? "A pharmacy"} · ${order.order_type === "transfer" ? "transfer" : "new prescription"}`,
+      url: `/orders/${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return priced ?? data;
 }
@@ -328,6 +336,20 @@ export async function markReady(orderId: string, pharmacyId: string, handling: H
     cash_to_collect: handling.cashToCollect == null ? null : round2(handling.cashToCollect),
   });
   const pharmacy = await loadPharmacy(db, pharmacyId);
+  // Nothing else moves until an admin assigns a driver, so this is the one
+  // admin notification that is a job rather than news. The handling flags
+  // ride along because they decide which driver can take it.
+  const handlingNote = [
+    handling.requiresRefrigeration ? "cold chain" : null,
+    handling.hasNarcotics ? "narcotics" : null,
+    handling.cashToCollect ? "cash to collect" : null,
+  ].filter(Boolean).join(" · ");
+  await pushToAdmins(db, {
+    title: `Ready for a driver — ${shortId(orderId)}`,
+    body: `${pharmacy?.name ?? "A pharmacy"}${handlingNote ? ` · ${handlingNote}` : ""}`,
+    url: `/orders/${orderId}`,
+    tag: `order-${orderId}`,
+  });
   await notify(db, "order.status", { phone: order.patient_phone }, {
     orderId: shortId(orderId),
     status: "ready for delivery",
