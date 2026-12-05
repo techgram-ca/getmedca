@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireDriver } from "@getmed/core/auth";
+import { parsePushSubscription } from "@getmed/core/notifications";
 import { AppError } from "@getmed/core/errors";
 import { failDelivery, pickUpOrder, reassignDriver } from "@getmed/core/orders";
 
@@ -27,12 +28,33 @@ export async function reassignAction(orderId: string, toDriverId: string) {
   return wrap((d) => reassignDriver(orderId, d, toDriverId));
 }
 
-export async function savePushSubscription(subscription: unknown): Promise<R> {
+/**
+ * Records this phone as somewhere to send deliveries.
+ *
+ * Keyed on the endpoint, which is what identifies the browser — a driver
+ * with a work phone and a personal one gets the notification on both, and
+ * opening the app again on either updates its row instead of adding a
+ * second that would buzz twice.
+ */
+export async function savePushSubscription(subscription: unknown, userAgent?: string): Promise<R> {
   try {
-    const { driver, db } = await requireDriver();
-    await db.from("drivers").update({ push_subscription: subscription as never }).eq("id", driver.id);
+    const { session, db } = await requireDriver();
+    const parsed = parsePushSubscription(subscription);
+    if (!parsed) return { ok: false, error: "That subscription is not usable" };
+    const { error } = await db.from("push_subscriptions").upsert(
+      {
+        user_id: session.userId,
+        endpoint: parsed.endpoint,
+        p256dh: parsed.p256dh,
+        auth: parsed.auth,
+        user_agent: userAgent?.slice(0, 400) ?? null,
+        last_seen_at: new Date().toISOString(),
+      },
+      { onConflict: "endpoint" },
+    );
+    if (error) return { ok: false, error: error.message };
     return { ok: true };
   } catch {
-    return { ok: false, error: "Could not save subscription" };
+    return { ok: false, error: "Could not turn notifications on" };
   }
 }

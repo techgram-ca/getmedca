@@ -6,7 +6,7 @@ import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
-import { pushToDriver } from "../notifications/push";
+import { pushToAdmins, pushToDriver } from "../notifications/push";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
 import { ESCALATION_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
@@ -296,6 +296,13 @@ export async function rejectOrder(orderId: string, pharmacyId: string, reason: s
     patientPhone: order.patient_phone,
     rejectionReason: reason,
   });
+  // No patient name or address in a push: it sits on a lock screen, and the
+  // order page behind the tap already needs a signed-in admin.
+  await pushToAdmins(db, {
+    title: `Order ${shortId(orderId)} rejected`,
+    body: `${pharmacy?.name ?? "A pharmacy"} turned it down. Needs reassigning.`,
+    url: `/orders/${orderId}`,
+  });
   return updated;
 }
 
@@ -347,6 +354,11 @@ export async function cancelOrder(orderId: string, pharmacyId: string, reason: s
     patientName: order.patient_name,
     patientPhone: order.patient_phone,
     cancellationReason: reason,
+  });
+  await pushToAdmins(db, {
+    title: `Order ${shortId(orderId)} cancelled`,
+    body: `${pharmacy?.name ?? "A pharmacy"} cancelled after accepting.`,
+    url: `/orders/${orderId}`,
   });
   return updated;
 }
@@ -552,6 +564,11 @@ export async function failDelivery(orderId: string, driverId: string, reason: st
     failureReason: reason,
     amount: charged > 0 ? formatCurrency(charged) : undefined,
   });
+  await pushToAdmins(db, {
+    title: `Delivery failed — ${shortId(orderId)}`,
+    body: reason,
+    url: `/orders/${orderId}`,
+  });
   return updated;
 }
 
@@ -614,6 +631,13 @@ export async function timeOutOrder(orderId: string, ctx: Ctx = {}) {
     patientName: order.patient_name,
     patientPhone: order.patient_phone,
     slaMinutes,
+  });
+  // The one worth a buzz: nobody did anything, so nobody is going to unless
+  // somebody is told.
+  await pushToAdmins(db, {
+    title: `Order ${shortId(orderId)} not accepted`,
+    body: `${pharmacy?.name ?? "The pharmacy"} did not respond within ${slaMinutes} minutes.`,
+    url: `/orders/${orderId}`,
   });
   return updated;
 }
