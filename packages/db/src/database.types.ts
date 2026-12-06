@@ -136,7 +136,6 @@ export type DriverRow = {
   license_doc_path: string | null;
   insurance_doc_path: string | null;
   active: boolean;
-  push_subscription: Json | null;
   created_at: string;
   updated_at: string;
 };
@@ -311,6 +310,19 @@ export type NotificationTemplateRow = {
   enabled: boolean;
   template_editable: boolean;
   updated_at: string;
+};
+
+/** One browser that has agreed to receive Web Push, for any role. */
+export type PushSubscriptionRow = {
+  id: string;
+  user_id: string;
+  /** The push service URL. Unique: it is what identifies the device. */
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: string;
+  last_seen_at: string;
 };
 
 export type OutreachContactRow = {
@@ -608,6 +620,10 @@ export type Database = {
       issues: Tbl<IssueRow, Pick<IssueRow, "name" | "slug"> & Partial<IssueRow>>;
       pharmacy_issues: Tbl<PharmacyIssueRow, Pick<PharmacyIssueRow, "pharmacy_id" | "issue_id"> & Partial<PharmacyIssueRow>>;
       drivers: Tbl<DriverRow, Pick<DriverRow, "name" | "phone" | "email"> & Partial<DriverRow>>;
+      push_subscriptions: Tbl<
+        PushSubscriptionRow,
+        Pick<PushSubscriptionRow, "user_id" | "endpoint" | "p256dh" | "auth"> & Partial<PushSubscriptionRow>
+      >;
       orders: Tbl<OrderRow, OrderInsert>;
       order_events: Tbl<OrderEventRow, Pick<OrderEventRow, "order_id" | "action" | "actor_role"> & Partial<OrderEventRow>>;
       proof_of_delivery: Tbl<ProofOfDeliveryRow, Pick<ProofOfDeliveryRow, "order_id" | "photo_path" | "signature_path"> & Partial<ProofOfDeliveryRow>>;

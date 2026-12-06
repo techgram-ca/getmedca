@@ -6,7 +6,7 @@ import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
-import { pushToDriver } from "../notifications/push";
+import { pushToAdmins, pushToDriver } from "../notifications/push";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
 import { ESCALATION_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
@@ -178,6 +178,14 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
           { pharmacyName: pharmacy.name, orderId: shortId(orderId), orderType: order.order_type, patientName: order.patient_name, slaMinutes: settings.sla_minutes },
         )
       : Promise.resolve(),
+    // The pharmacy has to act on it, but the admin has to watch it: if it is
+    // not accepted inside the SLA window they are the one who picks it up.
+    pushToAdmins(db, {
+      title: `New order ${shortId(orderId)}`,
+      body: `${pharmacy?.name ?? "A pharmacy"} · ${order.order_type === "transfer" ? "transfer" : "new prescription"}`,
+      url: `/orders/${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return priced ?? data;
 }
@@ -296,6 +304,13 @@ export async function rejectOrder(orderId: string, pharmacyId: string, reason: s
     patientPhone: order.patient_phone,
     rejectionReason: reason,
   });
+  // No patient name or address in a push: it sits on a lock screen, and the
+  // order page behind the tap already needs a signed-in admin.
+  await pushToAdmins(db, {
+    title: `Order ${shortId(orderId)} rejected`,
+    body: `${pharmacy?.name ?? "A pharmacy"} turned it down. Needs reassigning.`,
+    url: `/orders/${orderId}`,
+  });
   return updated;
 }
 
@@ -321,6 +336,20 @@ export async function markReady(orderId: string, pharmacyId: string, handling: H
     cash_to_collect: handling.cashToCollect == null ? null : round2(handling.cashToCollect),
   });
   const pharmacy = await loadPharmacy(db, pharmacyId);
+  // Nothing else moves until an admin assigns a driver, so this is the one
+  // admin notification that is a job rather than news. The handling flags
+  // ride along because they decide which driver can take it.
+  const handlingNote = [
+    handling.requiresRefrigeration ? "cold chain" : null,
+    handling.hasNarcotics ? "narcotics" : null,
+    handling.cashToCollect ? "cash to collect" : null,
+  ].filter(Boolean).join(" · ");
+  await pushToAdmins(db, {
+    title: `Ready for a driver — ${shortId(orderId)}`,
+    body: `${pharmacy?.name ?? "A pharmacy"}${handlingNote ? ` · ${handlingNote}` : ""}`,
+    url: `/orders/${orderId}`,
+    tag: `order-${orderId}`,
+  });
   await notify(db, "order.status", { phone: order.patient_phone }, {
     orderId: shortId(orderId),
     status: "ready for delivery",
@@ -347,6 +376,11 @@ export async function cancelOrder(orderId: string, pharmacyId: string, reason: s
     patientName: order.patient_name,
     patientPhone: order.patient_phone,
     cancellationReason: reason,
+  });
+  await pushToAdmins(db, {
+    title: `Order ${shortId(orderId)} cancelled`,
+    body: `${pharmacy?.name ?? "A pharmacy"} cancelled after accepting.`,
+    url: `/orders/${orderId}`,
   });
   return updated;
 }
@@ -552,6 +586,11 @@ export async function failDelivery(orderId: string, driverId: string, reason: st
     failureReason: reason,
     amount: charged > 0 ? formatCurrency(charged) : undefined,
   });
+  await pushToAdmins(db, {
+    title: `Delivery failed — ${shortId(orderId)}`,
+    body: reason,
+    url: `/orders/${orderId}`,
+  });
   return updated;
 }
 
@@ -614,6 +653,13 @@ export async function timeOutOrder(orderId: string, ctx: Ctx = {}) {
     patientName: order.patient_name,
     patientPhone: order.patient_phone,
     slaMinutes,
+  });
+  // The one worth a buzz: nobody did anything, so nobody is going to unless
+  // somebody is told.
+  await pushToAdmins(db, {
+    title: `Order ${shortId(orderId)} not accepted`,
+    body: `${pharmacy?.name ?? "The pharmacy"} did not respond within ${slaMinutes} minutes.`,
+    url: `/orders/${orderId}`,
   });
   return updated;
 }
