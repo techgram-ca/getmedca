@@ -23,8 +23,25 @@ function vapidKeys() {
   return { publicKey, privateKey, subject: process.env.VAPID_SUBJECT ?? "mailto:support@getmed.ca" };
 }
 
-/** Returns how many devices actually took it. */
+/**
+ * Returns how many devices actually took it.
+ *
+ * Nothing in here may throw. Every caller sits in the middle of something
+ * that matters more — an order being placed, a pharmacy marking it ready —
+ * and `web-push` rejects a malformed VAPID key or subject synchronously, so
+ * one typo in an environment variable would otherwise stop patients being
+ * able to order at all. A notification is an extra; it fails on its own.
+ */
 export async function pushToUsers(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<number> {
+  try {
+    return await send(db, userIds, payload);
+  } catch (err) {
+    console.error("[push] send aborted", err instanceof Error ? err.message : err);
+    return 0;
+  }
+}
+
+async function send(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<number> {
   const keys = vapidKeys();
   if (!keys) return 0;
   const ids = [...new Set(userIds.filter((id): id is string => !!id))];
