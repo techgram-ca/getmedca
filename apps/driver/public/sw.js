@@ -20,8 +20,19 @@ self.addEventListener("fetch", (e) => {
   }
 });
 self.addEventListener("push", (e) => {
-  const data = e.data ? e.data.json() : { title: "GetMed", body: "You have a new delivery." };
-  e.waitUntil(self.registration.showNotification(data.title || "GetMed Driver", { body: data.body, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", data: { url: data.url || "/" } }));
+  // A payload that will not parse must still raise something: the browser
+  // requires a notification for every push, and a silent failure here shows
+  // up as the OS posting "This site has been updated in the background".
+  const data = (() => {
+    try { return e.data ? e.data.json() : {}; } catch { return {}; }
+  })();
+  e.waitUntil(self.registration.showNotification(data.title || "GetMed Driver", {
+    body: data.body || "You have a new delivery.",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    tag: data.tag || undefined,
+    data: { url: data.url || "/" },
+  }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

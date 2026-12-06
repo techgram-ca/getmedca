@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireDriver } from "@getmed/core/auth";
+import { PushOptIn } from "@getmed/ui";
 import { AppShell } from "@/components/app-shell";
-import { PushEnable } from "@/components/push-enable";
+import { savePushSubscription } from "@/lib/actions/orders";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   return (
     <AppShell driverName={ctx.driver.name}>
-      <PushEnable hasSubscription={!!ctx.driver.push_subscription} />
+      {/* Whether this phone is subscribed is read from the phone, not
+          from the driver's row: a driver signed in on two is subscribed on
+          each separately. */}
+      <PushOptIn
+        vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY}
+        message="Get notified on this phone when you're assigned a delivery."
+        save={savePushSubscription}
+      />
       {children}
     </AppShell>
   );

@@ -22,3 +22,4 @@ export * from "./components/delivery-price";
 export * from "./components/handling-badges";
 export * from "./components/table-filters";
 export * from "./components/consultations-table";
+export * from "./components/push-opt-in";
