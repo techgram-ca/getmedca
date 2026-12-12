@@ -1,5 +1,6 @@
 import { requireDriver } from "@getmed/core/auth";
 import { Card, CardContent } from "@getmed/ui";
+import { HomeAddressForm } from "@/components/home-address-form";
 import { PasswordForm } from "@/components/password-form";
 import { logout } from "@/lib/actions/auth";
 
@@ -12,6 +13,11 @@ export default async function SettingsPage() {
         <p className="font-medium">{driver.name}</p>
         <p className="text-ink-500">{session.email} · {driver.phone}</p>
         <p className="mt-2 text-xs text-ink-400">To change your contact or vehicle details, ask GetMed support.</p>
+      </CardContent></Card>
+      <Card><CardContent>
+        <p className="mb-1 text-sm font-medium">Home address</p>
+        <p className="mb-3 text-xs text-ink-500">{driver.home_address_line ?? "Not set"}</p>
+        <HomeAddressForm current={driver.home_address_line} />
       </CardContent></Card>
       <Card><CardContent>
         <p className="mb-3 text-sm font-medium">Change password</p>

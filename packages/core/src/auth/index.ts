@@ -70,3 +70,4 @@ export const requireAdmin = cache(async function requireAdmin() {
   const s = await requireRole("admin");
   return { session: s, db: createServiceClient() };
 });
+export * from "./password";

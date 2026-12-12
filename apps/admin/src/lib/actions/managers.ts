@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireAdmin } from "@getmed/core/auth";
+import { generateInitialPassword, requireAdmin } from "@getmed/core/auth";
 import { phoneSchema } from "@getmed/core/validation";
 
 export type ManagerState = { error?: string; id?: string } | null;
@@ -65,4 +65,31 @@ export async function setManagerActive(managerId: string, active: boolean) {
   revalidatePath("/managers");
   revalidatePath(`/managers/${managerId}`);
   return { ok: true as const };
+}
+
+export type ResetResult = { ok: true; password: string } | { ok: false; error: string };
+
+/**
+ * Sets a new password and gives it back once, for an admin to hand over.
+ *
+ * Not a reset email. These logins are created by an admin typing a password
+ * and passing it on, and several of them are at addresses that were never
+ * real mailboxes — a link sent to one of those is a recovery path that
+ * silently does not exist. The motion that created the account is the one
+ * that recovers it.
+ *
+ * The password is returned to the caller and nowhere else: not logged, not
+ * stored, not emailed. Whoever asked for it is the only one who sees it, and
+ * only on the screen they asked from.
+ */
+export async function resetManagerPassword(managerId: string): Promise<ResetResult> {
+  const { db } = await requireAdmin();
+  const { data: manager } = await db.from("managers").select("user_id, name").eq("id", managerId).maybeSingle();
+  if (!manager) return { ok: false, error: "That manager no longer exists" };
+  if (!manager.user_id) return { ok: false, error: `${manager.name} has no login to reset` };
+
+  const password = generateInitialPassword();
+  const { error } = await db.auth.admin.updateUserById(manager.user_id, { password });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, password };
 }

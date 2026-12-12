@@ -1,0 +1,178 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { Alert } from "@getmed/ui";
+import "mapbox-gl/dist/mapbox-gl.css";
+
+export type DriverMapPoint = {
+  id: string;
+  kind: "pickup" | "delivery" | "waypoint" | "endpoint";
+  lat: number;
+  lng: number;
+  title: string;
+  address: string;
+  /** Position in the optimized round, when there is one. */
+  seq: number | null;
+  /** The number written on the bag. Deliveries only. */
+  bagNumber: number | null;
+  /** How many parcels are waiting. Pickups only. */
+  parcelCount: number;
+  inCar: boolean;
+  done: boolean;
+  cold: boolean;
+};
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const FILL: Record<DriverMapPoint["kind"], string> = {
+  pickup: "bg-accent-500 text-ink-950",
+  delivery: "bg-brand-600 text-white",
+  waypoint: "bg-ink-700 text-white",
+  endpoint: "bg-white text-ink-800",
+};
+
+/**
+ * The driver's own day, on one map.
+ *
+ * Pickups and drops are told apart twice over — colour and shape — because
+ * one of them is read at arm's length in a moving van, and colour alone
+ * fails both that and a red-green driver. A pickup is a square counter; a
+ * drop is a round door.
+ *
+ * Markers carry the route position once the round has been ordered, so the
+ * map and the route list are the same list. The popup carries the bag
+ * number, which is what the driver is actually hunting for in the back.
+ *
+ * Popups are built as escaped HTML because Mapbox takes HTML rather than
+ * nodes, and a delivery address is whatever a patient typed into a form.
+ */
+export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]; token?: string; missing: number }) {
+  const holder = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!token || !holder.current || points.length === 0) return;
+    let map: { remove: () => void } | null = null;
+    let cancelled = false;
+
+    void (async () => {
+      const mapboxgl = (await import("mapbox-gl")).default;
+      if (cancelled || !holder.current) return;
+      mapboxgl.accessToken = token;
+
+      const bounds = new mapboxgl.LngLatBounds();
+      for (const p of points) bounds.extend([p.lng, p.lat]);
+
+      const m = new mapboxgl.Map({
+        container: holder.current,
+        style: "mapbox://styles/mapbox/streets-v12",
+        bounds,
+        fitBoundsOptions: { padding: 48, maxZoom: 14 },
+      });
+      map = m;
+      m.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
+      m.addControl(new mapboxgl.GeolocateControl({ trackUserLocation: true, showUserHeading: true }), "top-right");
+
+      // The line is the order, not the roads. Drawn only once a round
+      // exists, and never presented as a driving line — the per-stop
+      // Navigate buttons hand that to the phone's own maps.
+      const ordered = points
+        .filter((p) => p.seq != null && !p.done)
+        .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+      if (ordered.length >= 2) {
+        m.on("load", () => {
+          m.addSource("round", {
+            type: "geojson",
+            data: {
+              type: "Feature",
+              properties: {},
+              geometry: { type: "LineString", coordinates: ordered.map((p) => [p.lng, p.lat]) },
+            },
+          });
+          m.addLayer({
+            id: "round",
+            type: "line",
+            source: "round",
+            paint: { "line-color": "#0f7a73", "line-width": 2.5, "line-opacity": 0.5, "line-dasharray": [2, 1.5] },
+          });
+        });
+      }
+
+      for (const p of points) {
+        const el = document.createElement("div");
+        el.className = [
+          "grid size-7 place-items-center border-2 border-white text-[11px] font-bold shadow-card",
+          p.kind === "pickup" ? "rounded-md" : "rounded-full",
+          p.done ? "bg-ink-400 text-white" : FILL[p.kind],
+        ].join(" ");
+        el.textContent = p.seq != null ? String(p.seq) : p.kind === "pickup" ? "P" : p.kind === "delivery" ? "D" : "•";
+        el.setAttribute("aria-label", `${p.kind}: ${p.title}`);
+
+        const lines = [
+          `<p style="font-weight:600;margin:0 0 2px">${esc(p.title)}</p>`,
+          `<p style="margin:0;color:#52525b">${esc(p.address)}</p>`,
+          p.kind === "delivery" && p.bagNumber != null
+            ? `<p style="margin:6px 0 0;font-weight:600;color:#0f7a73">Bag #${p.bagNumber}</p>`
+            : "",
+          p.kind === "pickup" && p.parcelCount > 0
+            ? `<p style="margin:6px 0 0;font-weight:500;color:#52525b">${p.parcelCount} to collect</p>`
+            : "",
+          p.kind === "delivery" && p.inCar ? `<p style="margin:4px 0 0;color:#52525b">In your van</p>` : "",
+          p.cold ? `<p style="margin:4px 0 0;font-weight:600;color:#1d4ed8">Keep refrigerated</p>` : "",
+          p.done ? `<p style="margin:4px 0 0;color:#15803d">Done</p>` : "",
+        ].filter(Boolean);
+
+        new mapboxgl.Marker({ element: el })
+          .setLngLat([p.lng, p.lat])
+          .setPopup(
+            new mapboxgl.Popup({ offset: 16, closeButton: false }).setHTML(
+              `<div style="font-size:13px;line-height:1.35;max-width:220px">${lines.join("")}</div>`,
+            ),
+          )
+          .addTo(m);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      map?.remove();
+    };
+  }, [points, token]);
+
+  if (!token) {
+    return (
+      <div className="p-4">
+        <Alert tone="warning" title="The map is not set up">
+          Ask the office to add the map key to this app. Your orders and your route still work without it.
+        </Alert>
+      </div>
+    );
+  }
+
+  if (points.length === 0) {
+    return (
+      <div className="p-4">
+        <Alert tone="info">Nothing to map yet. Pickups and drops appear here as deliveries are assigned to you.</Alert>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative -mx-4">
+      <div ref={holder} className="h-[calc(100dvh-11rem)] w-full" />
+      <div className="pointer-events-none absolute left-3 top-3 rounded-xl bg-white/95 px-3 py-2 text-[11px] font-medium shadow-card">
+        <p className="flex items-center gap-1.5"><span className="inline-block size-3 rounded-sm bg-accent-500" /> Pickup</p>
+        <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-brand-600" /> Drop</p>
+        <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-ink-400" /> Done</p>
+      </div>
+      {missing > 0 ? (
+        <div className="absolute inset-x-3 bottom-3">
+          <Alert tone="warning">
+            {missing === 1 ? "One delivery has" : `${missing} deliveries have`} no map location.{" "}
+            {missing === 1 ? "It is" : "They are"} on your orders list — call the patient for directions.
+          </Alert>
+        </div>
+      ) : null}
+    </div>
+  );
+}

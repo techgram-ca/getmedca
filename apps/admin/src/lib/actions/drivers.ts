@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireAdmin } from "@getmed/core/auth";
+import { generateInitialPassword, requireAdmin } from "@getmed/core/auth";
 import { uploadPrivate } from "@getmed/core/storage";
 import { phoneSchema } from "@getmed/core/validation";
 
@@ -63,4 +63,19 @@ export async function setDriverActive(driverId: string, active: boolean) {
   revalidatePath("/drivers");
   revalidatePath(`/drivers/${driverId}`);
   return { ok: true as const };
+}
+
+export type ResetResult = { ok: true; password: string } | { ok: false; error: string };
+
+/** The same recovery a manager gets, for the same reason. See managers.ts. */
+export async function resetDriverPassword(driverId: string): Promise<ResetResult> {
+  const { db } = await requireAdmin();
+  const { data: driver } = await db.from("drivers").select("user_id, name").eq("id", driverId).maybeSingle();
+  if (!driver) return { ok: false, error: "That driver no longer exists" };
+  if (!driver.user_id) return { ok: false, error: `${driver.name} has no login to reset` };
+
+  const password = generateInitialPassword();
+  const { error } = await db.auth.admin.updateUserById(driver.user_id, { password });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, password };
 }

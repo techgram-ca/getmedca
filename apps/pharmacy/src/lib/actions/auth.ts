@@ -12,6 +12,7 @@ import {
   readSignupState,
 } from "@getmed/core/auth/signup-result";
 import { createClient } from "@getmed/db/server";
+import { supabaseConfigError } from "@getmed/db/env";
 import { createServiceClient } from "@getmed/db/service";
 import { linkSignupToInvite } from "./outreach";
 
@@ -52,6 +53,10 @@ async function confirmationState(email: string): Promise<AuthState> {
 export async function login(_prev: AuthState, fd: FormData): Promise<AuthState> {
   const parsed = loginSchema.safeParse(Object.fromEntries(fd.entries()));
   if (!parsed.success) return { error: "Enter a valid email and password" };
+  // A deployment with no Supabase credentials throws on the next line,
+  // which reaches the visitor as a blank server error. Say what is wrong.
+  const misconfigured = supabaseConfigError();
+  if (misconfigured) return { error: misconfigured };
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email: parsed.data.email, password: parsed.data.password });
 
