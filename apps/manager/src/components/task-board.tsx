@@ -1,0 +1,281 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { Check, ChevronLeft, ChevronRight, MapPin, Package, Snowflake, Pill, Banknote, Truck } from "lucide-react";
+// From the dispatch module directly, never the orders barrel: that
+// re-exports the order service, which reaches nodemailer and web-push
+// and drags fs/net/tls into the browser bundle.
+import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
+import { Badge, Button, EmptyState, Select, cn, toast } from "@getmed/ui";
+import { assignDeliveries } from "@/lib/actions/dispatch";
+
+type Driver = { id: string; name: string; phone: string; active: boolean };
+type Tab = "unassigned" | "assigned" | "completed";
+
+/** Never "Invalid Date" on a dispatcher's screen: an em dash says the same
+ *  thing without looking like the app is broken. */
+const time = (iso: string | null) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+};
+
+export function TaskBoard({
+  day, unassigned, assigned, completed, drivers,
+}: {
+  day: string;
+  unassigned: DispatchTask[];
+  assigned: DispatchTask[];
+  completed: DispatchTask[];
+  drivers: Driver[];
+}) {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>("unassigned");
+  const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
+  const tasks = lists[tab];
+
+  const shiftDay = (delta: number) => {
+    const d = new Date(`${day}T12:00:00`);
+    d.setDate(d.getDate() + delta);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    router.push(`/?day=${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+  };
+
+  const counts = {
+    unassigned: unassigned.reduce((n, t) => n + unassignedCount(t), 0),
+    assigned: assigned.reduce((n, t) => n + t.stops.length, 0),
+    completed: completed.reduce((n, t) => n + t.stops.length, 0),
+  };
+
+  return (
+    <div>
+      <div className="bg-brand-600 px-4 pb-4 text-white">
+        {/* The date steers Assigned and Completed. Unassigned is a backlog,
+            not a day, so it is never hidden by the date being wrong. */}
+        <div className="mb-3 flex items-center justify-center gap-2">
+          <button aria-label="Previous day" onClick={() => shiftDay(-1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
+            <ChevronLeft className="size-5" />
+          </button>
+          <span className="min-w-36 text-center text-sm font-semibold">
+            {new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}
+          </span>
+          <button aria-label="Next day" onClick={() => shiftDay(1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
+            <ChevronRight className="size-5" />
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-1">
+          {(["unassigned", "assigned", "completed"] as Tab[]).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              aria-current={tab === t ? "true" : undefined}
+              className={cn(
+                "cursor-pointer rounded-lg py-2 text-center transition-soft",
+                tab === t ? "bg-white text-brand-700" : "text-white/80 hover:bg-white/10",
+              )}
+            >
+              <span className="block text-lg font-bold leading-none">{counts[t]}</span>
+              <span className="text-[10px] font-semibold uppercase tracking-wide">{t}</span>
+            </button>
+          ))}
+        </div>
+        {tab === "unassigned" ? (
+          <p className="mt-2 text-center text-[11px] text-white/70">
+            Everything still waiting, any day — oldest pickup first.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="space-y-3 p-3">
+        {tasks.length === 0 ? (
+          <EmptyState
+            icon={<Package />}
+            title={tab === "unassigned" ? "Nothing waiting" : tab === "assigned" ? "Nothing out for delivery" : "Nothing finished on this day"}
+            description={tab === "unassigned" ? "Every ready delivery has a driver." : undefined}
+          />
+        ) : (
+          tasks.map((task) => (
+            <TaskCard key={task.key} task={task} drivers={drivers} readOnly={tab === "completed"} onDone={() => router.refresh()} />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One pickup and the deliveries that leave from it.
+ *
+ * The stops scroll sideways with snap points rather than stacking, so a
+ * pharmacy with fourteen deliveries is still one card you can thumb
+ * through — the shape the brief asked for, and the reason a card can be
+ * read at a glance at all.
+ */
+function TaskCard({
+  task, drivers, readOnly, onDone,
+}: {
+  task: DispatchTask;
+  drivers: Driver[];
+  readOnly: boolean;
+  onDone: () => void;
+}) {
+  const [pending, start] = useTransition();
+  const [driverId, setDriverId] = useState("");
+  const [openStop, setOpenStop] = useState<string | null>(null);
+  const waiting = unassignedCount(task);
+  const done = task.stops.filter((s) => s.status === "delivered").length;
+
+  const assign = (orderIds: string[], to: string) =>
+    start(async () => {
+      const r = await assignDeliveries(orderIds, to);
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      const failed = r.outcomes.filter((o) => !o.ok);
+      const ok = r.outcomes.length - failed.length;
+      if (ok) toast.success(`${ok} ${ok === 1 ? "delivery" : "deliveries"} assigned`);
+      // Named, not counted: "3 of 5 assigned" is not something you can act on.
+      for (const f of failed) toast.error(`${f.orderId.slice(0, 8)}: ${f.error}`);
+      setDriverId("");
+      setOpenStop(null);
+      onDone();
+    });
+
+  return (
+    <div className="surface overflow-hidden">
+      <div className="flex items-start justify-between gap-3 p-3.5 pb-2.5">
+        <div className="min-w-0">
+          <p className="truncate font-semibold text-ink-950">{task.pharmacy.name}</p>
+          <p className="mt-0.5 text-xs text-ink-500">
+            1 pickup · {task.stops.length} {task.stops.length === 1 ? "delivery" : "deliveries"}
+          </p>
+        </div>
+        {task.driver ? (
+          <Badge tone="brand"><Truck className="size-3" /> {task.driver.name}</Badge>
+        ) : waiting > 0 ? (
+          <Badge tone="warning">{waiting} unassigned</Badge>
+        ) : null}
+      </div>
+
+      <div className="flex items-start gap-2 border-y border-ink-100 bg-ink-50 px-3.5 py-2.5 text-xs">
+        <span className="mt-px rounded bg-accent-400 px-1.5 py-0.5 font-bold text-ink-950">P</span>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-ink-800">{task.pharmacy.address ?? "No address on file"}</p>
+          <p className="text-ink-500">Ready from {time(task.stops[0]?.readyAt ?? null)}</p>
+        </div>
+        {readOnly ? <span className="text-ink-500">{done}/{task.stops.length} delivered</span> : null}
+      </div>
+
+      <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto p-3">
+        {task.stops.map((stop, i) => (
+          <div key={stop.orderId} className="w-[85%] shrink-0 snap-start rounded-xl border border-ink-200 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
+                <span className="rounded bg-brand-100 px-1.5 py-0.5 font-bold text-brand-800">D{i + 1}</span>
+                <span className="font-mono">{stop.reference}</span>
+              </span>
+              <StatusChip status={stop.status} />
+            </div>
+            <p className="mt-2 text-sm font-medium text-ink-900">{stop.patientName}</p>
+            <p className="mt-0.5 flex items-start gap-1 text-xs text-ink-600">
+              <MapPin className="mt-0.5 size-3 shrink-0" />
+              <span>{stop.address}{stop.city ? `, ${stop.city}` : ""}{stop.postalCode ? ` ${stop.postalCode}` : ""}</span>
+            </p>
+            {stop.notes ? <p className="mt-1 text-xs italic text-ink-500">{stop.notes}</p> : null}
+            <Handling handling={stop.handling} />
+
+            {stop.driver ? (
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-brand-700">
+                <Truck className="size-3.5" /> {stop.driver.name}
+              </p>
+            ) : readOnly ? null : openStop === stop.orderId ? (
+              <DriverPicker
+                drivers={drivers}
+                pending={pending}
+                onCancel={() => setOpenStop(null)}
+                onPick={(to) => assign([stop.orderId], to)}
+                label="Assign this one"
+              />
+            ) : (
+              <Button size="sm" variant="outline" className="mt-2 w-full" onClick={() => setOpenStop(stop.orderId)}>
+                Assign this delivery
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {!readOnly && waiting > 0 ? (
+        <div className="border-t border-ink-100 p-3">
+          <DriverPicker
+            drivers={drivers}
+            pending={pending}
+            value={driverId}
+            onChange={setDriverId}
+            onPick={(to) => assign(task.stops.filter((s) => !s.driver).map((s) => s.orderId), to)}
+            label={`Assign all ${waiting} to`}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DriverPicker({
+  drivers, pending, onPick, onCancel, label, value, onChange,
+}: {
+  drivers: Driver[];
+  pending: boolean;
+  onPick: (driverId: string) => void;
+  onCancel?: () => void;
+  label: string;
+  value?: string;
+  onChange?: (v: string) => void;
+}) {
+  const [local, setLocal] = useState("");
+  const picked = value ?? local;
+  const set = onChange ?? setLocal;
+  if (drivers.length === 0) {
+    return <p className="mt-2 text-xs text-danger-500">No active drivers. An admin adds them under Drivers.</p>;
+  }
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <Select aria-label={label} value={picked} onChange={(e) => set(e.target.value)} className="h-9 flex-1 text-sm">
+        <option value="">{label}…</option>
+        {drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+      </Select>
+      <Button size="sm" disabled={!picked || pending} loading={pending} onClick={() => onPick(picked)}>
+        <Check />
+      </Button>
+      {onCancel ? <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button> : null}
+    </div>
+  );
+}
+
+function Handling({ handling }: { handling: { refrigeration: boolean; narcotics: boolean; cash: number | null } }) {
+  const items = [
+    handling.refrigeration ? { icon: Snowflake, label: "Cold chain" } : null,
+    handling.narcotics ? { icon: Pill, label: "Narcotics" } : null,
+    handling.cash ? { icon: Banknote, label: `Collect $${handling.cash}` } : null,
+  ].filter((x): x is { icon: typeof Snowflake; label: string } => !!x);
+  if (!items.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {items.map((i) => (
+        <span key={i.label} className="inline-flex items-center gap-1 rounded-full bg-warning-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+          <i.icon className="size-3" /> {i.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function StatusChip({ status }: { status: string }) {
+  const tone =
+    status === "delivered" ? "success" : status === "failed" ? "danger" : status === "picked_up" ? "brand" : "neutral";
+  const label =
+    status === "ready_for_delivery" ? "Ready" : status === "picked_up" ? "On the way" : status.replace(/_/g, " ");
+  return <Badge tone={tone as "success" | "danger" | "brand" | "neutral"} className="capitalize">{label}</Badge>;
+}

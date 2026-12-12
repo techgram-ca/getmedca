@@ -126,6 +126,45 @@ export type IssueRow = {
 export type PharmacyIssueRow = { pharmacy_id: string; issue_id: string; price: number | null };
 
 /** Dispatch staff. Deactivated rather than deleted, like a driver. */
+/** A delivery as the manager app's board and map need it. */
+export type OrderDispatchRow = {
+  id: string;
+  status: OrderStatus;
+  source: OrderSource;
+  created_at: string;
+  ready_at: string | null;
+  assigned_at: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+  failed_at: string | null;
+  /** delivered_at or failed_at: when it stopped being dispatch's problem. */
+  finished_at: string | null;
+  pharmacy_id: string;
+  pharmacy_name: string | null;
+  pharmacy_address: string | null;
+  pharmacy_city: string | null;
+  pharmacy_phone: string | null;
+  pharmacy_lat: number | null;
+  pharmacy_lng: number | null;
+  patient_name: string;
+  patient_phone: string;
+  delivery_address_line: string;
+  delivery_city: string | null;
+  delivery_postal_code: string | null;
+  delivery_notes: string | null;
+  delivery_lat: number | null;
+  delivery_lng: number | null;
+  delivery_type: DeliveryZone | null;
+  delivery_fee_charged: number | null;
+  delivery_attempt: number;
+  requires_refrigeration: boolean;
+  has_narcotics: boolean;
+  cash_to_collect: number | null;
+  assigned_driver_id: string | null;
+  driver_name: string | null;
+  driver_phone: string | null;
+};
+
 export type ManagerRow = {
   id: string;
   user_id: string | null;
@@ -669,6 +708,10 @@ export type Database = {
     };
     Views: {
       pharmacies_public: { Row: PharmacyPublicRow; Relationships: [] };
+      /** One row per delivery with its pickup and driver joined, for dispatch.
+       *  Narrower than orders: no prescription file, insurance, health card,
+       *  DOB or allergies. */
+      orders_dispatch: { Row: OrderDispatchRow; Relationships: [] };
       /** One row per pharmacy that has tagged postal areas, so a list of them
        *  cannot be truncated by the PostgREST row cap. */
       pharmacy_zone_area_counts: { Row: { pharmacy_id: string; tagged: number }; Relationships: [] };

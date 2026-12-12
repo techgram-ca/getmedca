@@ -507,7 +507,14 @@ export async function setDeliveryZone(orderId: string, input: DeliveryZoneInput,
 }
 
 /** Admin manually assigns (or re-assigns before pickup) a driver. */
-export async function assignDriver(orderId: string, driverId: string, adminId: string, ctx: Ctx = {}) {
+export async function assignDriver(
+  orderId: string,
+  driverId: string,
+  actorId: string,
+  ctx: Ctx = {},
+  /** Who is doing it. A dispatcher is recorded as themselves, not as an admin. */
+  actor: "admin" | "manager" = "admin",
+) {
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
   if (!order.delivery_type) {
@@ -515,7 +522,7 @@ export async function assignDriver(orderId: string, driverId: string, adminId: s
   }
   const { data: driver } = await db.from("drivers").select("*").eq("id", driverId).eq("active", true).maybeSingle();
   if (!driver) throw new NotFoundError("Driver not found or inactive");
-  const updated = await transition(db, order, "assign_driver", "admin", adminId, {
+  const updated = await transition(db, order, "assign_driver", actor, actorId, {
     assigned_driver_id: driverId,
     assigned_at: new Date().toISOString(),
   }, driver.name);

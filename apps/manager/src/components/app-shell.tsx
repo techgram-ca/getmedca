@@ -1,0 +1,69 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ClipboardList, LogOut, Map, Truck } from "lucide-react";
+import { cn } from "@getmed/ui";
+import { logout } from "@/lib/actions/auth";
+
+const TABS = [
+  { href: "/", label: "Tasks", icon: ClipboardList },
+  { href: "/map", label: "Map", icon: Map },
+  { href: "/drivers", label: "Drivers", icon: Truck },
+];
+
+/**
+ * A phone-shaped shell: a fixed header and a thumb-reachable bottom bar.
+ *
+ * Built for one hand on a phone, because that is where dispatch happens —
+ * standing up, between calls, not at a desk.
+ */
+export function AppShell({ managerName, children }: { managerName: string; children: React.ReactNode }) {
+  const pathname = usePathname();
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-20 bg-brand-600 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs/4 text-white/70">GetMed Dispatch</p>
+            <p className="truncate font-semibold">{managerName}</p>
+          </div>
+          <form action={logout}>
+            <button type="submit" aria-label="Sign out" className="cursor-pointer rounded-lg p-2 hover:bg-white/10">
+              <LogOut className="size-5" />
+            </button>
+          </form>
+        </div>
+      </header>
+
+      <main className="flex-1 pb-[max(5rem,calc(4.5rem+env(safe-area-inset-bottom)))]">{children}</main>
+
+      <nav
+        aria-label="Sections"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-200 bg-white pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="mx-auto flex max-w-lg">
+          {TABS.map((t) => {
+            const active = t.href === "/" ? pathname === "/" : pathname.startsWith(t.href);
+            return (
+              <Link
+                key={t.href}
+                href={t.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex flex-1 flex-col items-center gap-0.5 py-2.5 text-xs font-medium no-underline transition-soft",
+                  active ? "text-brand-700" : "text-ink-500",
+                )}
+              >
+                <span className={cn("rounded-full px-5 py-1", active && "bg-brand-50")}>
+                  <t.icon className="size-5" />
+                </span>
+                {t.label}
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
