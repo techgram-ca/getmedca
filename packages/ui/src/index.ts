@@ -10,6 +10,7 @@ export * from "./components/dialog";
 export * from "./components/accordion";
 export * from "./components/tabs";
 export * from "./components/misc";
+export * from "./components/no-access";
 export * from "./components/loading";
 export * from "./components/media";
 export * from "./components/scroll-reveal";

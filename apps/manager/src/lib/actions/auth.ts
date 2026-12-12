@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@getmed/db/server";
+import { supabaseConfigError } from "@getmed/db/env";
 
 export type AuthState = { error?: string; message?: string } | null;
 
@@ -11,6 +12,10 @@ export async function login(_prev: AuthState, fd: FormData): Promise<AuthState> 
     .object({ email: z.string().trim().email(), password: z.string().min(8), next: z.string().optional() })
     .safeParse(Object.fromEntries(fd.entries()));
   if (!parsed.success) return { error: "Enter a valid email and password" };
+  // A deployment with no Supabase credentials throws on the next line,
+  // which reaches the visitor as a blank server error. Say what is wrong.
+  const misconfigured = supabaseConfigError();
+  if (misconfigured) return { error: misconfigured };
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,

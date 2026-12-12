@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
+import { ForbiddenError, UnauthorizedError } from "@getmed/core/errors";
+import { logout } from "@/lib/actions/auth";
 import { requireDriver } from "@getmed/core/auth";
-import { PushOptIn } from "@getmed/ui";
+import { NoAccess, PushOptIn } from "@getmed/ui";
 import { AppShell } from "@/components/app-shell";
 import { savePushSubscription } from "@/lib/actions/orders";
 
@@ -10,8 +12,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let ctx: Awaited<ReturnType<typeof requireDriver>>;
   try {
     ctx = await requireDriver();
-  } catch {
-    redirect("/login");
+  } catch (err) {
+    // Not signed in at all: the login page is the right place, and there is
+    // no cookie for the proxy to bounce back on.
+    if (err instanceof UnauthorizedError) redirect("/login");
+    // Signed in, with the role on the profile, and still refused — no
+    // driver record, or one that has been switched off. Redirecting here
+    // would loop: the proxy only reads the role, so /login sends them
+    // straight back. Say so and let them end the session.
+    if (err instanceof ForbiddenError) return <NoAccess message={err.message} signOut={logout} />;
+    throw err;
   }
   return (
     <AppShell driverName={ctx.driver.name}>
