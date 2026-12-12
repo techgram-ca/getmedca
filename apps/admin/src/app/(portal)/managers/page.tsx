@@ -4,6 +4,7 @@ import { requireAdmin } from "@getmed/core/auth";
 import { formatDate } from "@getmed/core/format";
 import { Badge, Button, EmptyState, PageHeader, TBody, TD, TH, THead, TR, Table } from "@getmed/ui";
 import { ManagerActiveToggle } from "@/components/manager-active-toggle";
+import { ManagerPasswordReset } from "@/components/manager-password-reset";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,12 @@ export default async function ManagersPage() {
                   </TD>
                   <TD className="text-sm text-ink-600">{formatDate(m.created_at)}</TD>
                   <TD><Badge tone={m.active ? "success" : "neutral"}>{m.active ? "Active" : "Inactive"}</Badge></TD>
-                  <TD className="text-right"><ManagerActiveToggle managerId={m.id} active={m.active} name={m.name} /></TD>
+                  <TD>
+                    <div className="flex justify-end gap-2">
+                      <ManagerPasswordReset managerId={m.id} name={m.name} />
+                      <ManagerActiveToggle managerId={m.id} active={m.active} name={m.name} />
+                    </div>
+                  </TD>
                 </TR>
               ))}
             </TBody>
