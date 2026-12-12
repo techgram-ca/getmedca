@@ -273,6 +273,30 @@ export type PharmacyInvoiceMonthRow = {
   last_charge_at: string;
 };
 
+/** One UTC day of platform activity, from report_daily_metrics(). */
+export type ReportDayRow = {
+  day: string;
+  orders_created: number;
+  orders_manual: number;
+  orders_delivered: number;
+  revenue: number;
+  consultations: number;
+};
+
+/** One pharmacy's order outcomes over a window, from report_pharmacy_quality(). */
+export type ReportPharmacyQualityRow = {
+  pharmacy_id: string;
+  pharmacy_name: string | null;
+  total: number;
+  delivered: number;
+  rejected: number;
+  timed_out: number;
+  cancelled: number;
+};
+
+/** Charges grouped by delivery type, from report_revenue_by_type(). */
+export type ReportRevenueTypeRow = { bucket: string; deliveries: number; revenue: number };
+
 export type OrderRow = {
   id: string;
   pharmacy_id: string;
@@ -823,6 +847,8 @@ export type Database = {
       pharmacy_invoice_months: { Row: PharmacyInvoiceMonthRow; Relationships: [] };
       /** One row per billing month, for the admin month picker. */
       pharmacy_invoice_periods: { Row: { period: string; pharmacies: number; billed: number }; Relationships: [] };
+      /** Pharmacies approved per UTC month, for the admin growth chart. */
+      pharmacy_approval_months: { Row: { month: string; approved: number }; Relationships: [] };
       orders_admin: { Row: OrderAdminRow; Relationships: [] };
       orders_driver: { Row: OrderDriverRow; Relationships: [] };
     };
@@ -846,6 +872,12 @@ export type Database = {
       owns_pharmacy: { Args: { p_pharmacy_id: string }; Returns: boolean };
       pharmacy_is_approved: { Args: { p_pharmacy_id: string }; Returns: boolean };
       current_driver_id: { Args: Record<string, never>; Returns: string };
+      /* Admin reporting rollups. Aggregated in the database so a window of
+         orders and charges cannot be truncated by the PostgREST row cap.
+         EXECUTE is granted to the service role only. */
+      report_daily_metrics: { Args: { p_since: string }; Returns: ReportDayRow[] };
+      report_pharmacy_quality: { Args: { p_since: string }; Returns: ReportPharmacyQualityRow[] };
+      report_revenue_by_type: { Args: { p_since: string }; Returns: ReportRevenueTypeRow[] };
     };
     Enums: {
       user_role: UserRole;
