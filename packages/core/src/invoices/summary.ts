@@ -1,5 +1,5 @@
 import type { ServiceClient } from "@getmed/db/service";
-import type { DeliveryZone, OrderChargeKind } from "@getmed/db/types";
+import type { DeliveryZone, OrderChargeKind, OrderSource } from "@getmed/db/types";
 import { DELIVERY_ZONES, zoneLabel } from "../pricing";
 
 export type InvoiceLine = {
@@ -11,6 +11,12 @@ export type InvoiceLine = {
   kind: OrderChargeKind;
   /** Which trip this line bills. 1 unless the order was sent out again. */
   attempt: number;
+  /**
+   * Who raised the order. `staff` is one GetMed entered on the pharmacy's
+   * behalf, at a price it never quoted on, so the invoice has to say so —
+   * a line a pharmacy cannot account for is the start of a dispute.
+   */
+  source: OrderSource;
 };
 
 /** One row per delivery type used in the period. */
@@ -113,6 +119,15 @@ export async function buildInvoice(db: ServiceClient, pharmacyId: string, id: st
     .lt("created_at", bounds.end.toISOString())
     .order("created_at", { ascending: true });
 
+  // One lookup for the whole month rather than one per line: the charge
+  // table does not carry the source, and a query per charge is the shape
+  // that falls over on a busy pharmacy's invoice.
+  const orderIds = [...new Set((charges ?? []).map((c) => c.order_id))];
+  const { data: sources } = orderIds.length
+    ? await db.from("orders").select("id, source").in("id", orderIds)
+    : { data: [] };
+  const sourceById = new Map((sources ?? []).map((o) => [o.id, o.source]));
+
   const lines: InvoiceLine[] = (charges ?? []).map((c) => ({
     orderId: c.order_id,
     deliveredAt: c.created_at,
@@ -120,6 +135,7 @@ export async function buildInvoice(db: ServiceClient, pharmacyId: string, id: st
     type: c.delivery_type,
     kind: c.kind,
     attempt: c.attempt,
+    source: sourceById.get(c.order_id) ?? "online",
   }));
 
   return {

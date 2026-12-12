@@ -6,7 +6,7 @@ import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
-import { pushToAdmins, pushToDriver } from "../notifications/push";
+import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
 import { ESCALATION_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
@@ -80,7 +80,34 @@ async function transition(
   if (error) throw error;
   if (!data) throw new InvalidTransitionError(order.status, to);
   await logEvent(db, order, action, to, actor, actorId, note);
+  // Every status change, to every dispatcher, from the one place they all
+  // pass through. Hooked here rather than at each call site because "every
+  // status change" is a promise that a list of call sites quietly breaks the
+  // first time somebody adds an eleventh transition.
+  await notifyDispatch(db, data, to, actorId);
   return data;
+}
+
+/**
+ * Tells dispatch where an order has got to.
+ *
+ * Tagged by order, so a lock screen carries one line per order that keeps up
+ * rather than a column of them. No patient name: this sits on a lock screen
+ * nobody has unlocked, and an order id and a pharmacy are enough to act on.
+ */
+async function notifyDispatch(db: ServiceClient, order: OrderRow, to: OrderStatus, actorId: string | null) {
+  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
+  const where = [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ");
+  await pushToManagers(
+    db,
+    {
+      title: `${statusLabel(to)} — ${shortId(order.id)}`,
+      body: where || "Order updated",
+      url: `/?order=${order.id}`,
+      tag: `order-${order.id}`,
+    },
+    { exceptUserId: actorId },
+  );
 }
 
 function assertPharmacyOwns(order: OrderRow, pharmacyId: string) {
@@ -186,6 +213,15 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
       url: `/orders/${orderId}`,
       tag: `order-${orderId}`,
     }),
+    // Dispatch watches an order from the moment it exists, not from the
+    // moment it needs a driver: a pharmacy sitting on one is their problem
+    // before it is anyone's.
+    pushToManagers(db, {
+      title: `New order ${shortId(orderId)}`,
+      body: [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ") || "Awaiting the pharmacy",
+      url: `/?order=${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return priced ?? data;
 }
@@ -207,10 +243,145 @@ export type ManualOrderInput = {
   cashToCollect?: number | null;
 };
 
+export type StaffOrderInput = ManualOrderInput & {
+  /** Which pharmacy this is for and will be billed. */
+  pharmacyId: string;
+  /** Typed, not computed. See createStaffOrder for why. */
+  deliveryFee: number;
+  /** Optional. Only for grouping on the invoice; not what sets the price. */
+  zone?: DeliveryZone | null;
+  /** Why GetMed is raising this, kept against the order. */
+  reason: string;
+};
+
+/**
+ * GetMed raises an order on a pharmacy's behalf (source = 'staff').
+ *
+ * The case this exists for: a delivery failed, the patient rings and asks
+ * for it somewhere else, and a dispatcher sends it out again to a new
+ * address. The price is typed rather than computed because the engine
+ * prices the counter to a patient, and this trip is neither — it may start
+ * from wherever the driver got to, and it is going somewhere the pharmacy
+ * never quoted on.
+ *
+ * That last part is why `reason` is required and why the source is its own
+ * value rather than 'manual'. The pharmacy is billed for a trip it did not
+ * agree to, so the order has to say, in its own row, who raised it and what
+ * they were told — and the invoice has to show it was ours, not theirs.
+ *
+ * Consent is attested by GetMed here, where a manual order's is attested by
+ * the pharmacy. Same timestamp, different person behind it; `created_by`
+ * and `created_reason` are the difference.
+ */
+export async function createStaffOrder(userId: string, input: StaffOrderInput, ctx: Ctx = {}): Promise<OrderRow> {
+  const db = dbOf(ctx);
+  const pharmacy = await loadPharmacy(db, input.pharmacyId);
+  if (!pharmacy) throw new NotFoundError("Pharmacy not found");
+  const reason = input.reason.trim();
+  if (reason.length < 4) throw new AppError("Say why GetMed is raising this order");
+  if (!Number.isFinite(input.deliveryFee) || input.deliveryFee < 0) {
+    throw new AppError("Enter the delivery price for this order");
+  }
+
+  const now = new Date().toISOString();
+  const a = input.deliveryAddress;
+  const fee = round2(input.deliveryFee);
+  const { data, error } = await db
+    .from("orders")
+    .insert({
+      pharmacy_id: input.pharmacyId,
+      order_type: input.orderType,
+      source: "staff",
+      created_by: userId,
+      created_reason: reason,
+      status: "ready_for_delivery",
+      accepted_at: now,
+      ready_at: now,
+      phone_verified_at: now,
+      consent_given_at: now,
+      patient_name: input.patientName,
+      patient_phone: input.patientPhone,
+      patient_dob: input.patientDob || null,
+      delivery_address_line: a.line,
+      delivery_city: a.city ?? null,
+      delivery_postal_code: a.postalCode ?? null,
+      delivery_location: a.lat != null && a.lng != null ? `SRID=4326;POINT(${a.lng} ${a.lat})` : null,
+      delivery_notes: input.deliveryNotes || null,
+      allergies: input.allergies || null,
+      requires_refrigeration: input.requiresRefrigeration ?? false,
+      has_narcotics: input.hasNarcotics ?? false,
+      cash_to_collect: input.cashToCollect ?? null,
+      transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
+      transfer_from_phone: input.transferFromPhone || null,
+      transfer_prescription_number: input.transferPrescriptionNumber || null,
+      // Snapshotted here and never repriced: a typed price is a decision
+      // somebody made, and a later pricing change must not overwrite it.
+      delivery_type: input.zone ?? null,
+      delivery_type_set_at: now,
+      delivery_fee_charged: fee,
+      delivery_price_source: "manual",
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  await db.from("order_events").insert([
+    { order_id: data.id, from_status: null, to_status: "pending", action: "create_staff", actor_role: "manager", actor_id: userId, note: reason },
+    { order_id: data.id, from_status: "pending", to_status: "accepted", action: "accept", actor_role: "manager", actor_id: userId, note: "Raised by GetMed on the pharmacy's behalf" },
+    { order_id: data.id, from_status: "accepted", to_status: "ready_for_delivery", action: "mark_ready", actor_role: "manager", actor_id: userId, note: "Ready on entry" },
+  ]);
+
+  // Distance for the map and the driver's route — never for the price, which
+  // is already set. A failure here leaves a pin off a map, not a free order.
+  await ensureOrderRoute(db, data.id).catch((e) => {
+    console.error("[route] failed to compute delivery distance", e instanceof Error ? e.message : e);
+  });
+
+  const handlingNote = [
+    input.requiresRefrigeration ? "cold chain" : null,
+    input.hasNarcotics ? "narcotics" : null,
+    input.cashToCollect ? "cash to collect" : null,
+  ].filter(Boolean).join(" · ");
+  await Promise.all([
+    notify(db, "order.status", { phone: data.patient_phone }, {
+      orderId: shortId(data.id),
+      status: "ready for delivery",
+      pharmacyName: pharmacy.name,
+      estimatedTime: pharmacy.estimated_delivery_time ?? "same day",
+    }, { channels: ["sms"] }),
+    pushToAdmins(db, {
+      title: `Raised by GetMed — ${shortId(data.id)}`,
+      body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""} · ${formatCurrency(fee)}`,
+      url: `/orders/${data.id}`,
+      tag: `order-${data.id}`,
+    }),
+    pushToManagers(db, {
+      title: `Ready for a driver — ${shortId(data.id)}`,
+      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      url: `/?order=${data.id}`,
+      tag: `order-${data.id}`,
+    }, { exceptUserId: userId }),
+  ]);
+  return data;
+}
+
 /**
  * Pharmacy enters an order it took by phone or in store (source = 'manual').
- * The pharmacy already holds the prescription, so the order starts at
- * `accepted`: no OTP, no SLA timer. Consent is attested by the pharmacy.
+ * The pharmacy already holds the prescription, so there is no OTP and no SLA
+ * timer; consent is attested by the pharmacy.
+ *
+ * It starts at `ready_for_delivery` rather than `accepted`. Accepting and
+ * marking ready are the two things a pharmacy does to an order that arrived
+ * from a patient, and it has already done both by the time it finishes this
+ * form: it is holding the prescription, and the form asks the same three
+ * handling questions that marking ready exists to collect. Leaving it at
+ * `accepted` meant every manual order needed one more trip through a dialog
+ * that had nothing left to ask, and until someone made that trip nothing
+ * told an admin a driver was needed.
+ *
+ * Both timestamps are still written. The order really was accepted, at the
+ * same moment it became ready, and anything measuring acceptance would
+ * otherwise read a manual order as never accepted at all.
  */
 export async function createManualOrder(pharmacyId: string, userId: string, input: ManualOrderInput, ctx: Ctx = {}): Promise<OrderRow> {
   const db = dbOf(ctx);
@@ -225,8 +396,9 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       order_type: input.orderType,
       source: "manual",
       created_by: userId,
-      status: "accepted",
+      status: "ready_for_delivery",
       accepted_at: now,
+      ready_at: now,
       phone_verified_at: now,
       consent_given_at: now,
       patient_name: input.patientName,
@@ -248,9 +420,13 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
     .select("*")
     .single();
   if (error) throw error;
+  // Written out step by step rather than as one jump, so the history reads
+  // the same as an order that came from a patient and nothing downstream has
+  // to special-case a status that appeared from nowhere.
   await db.from("order_events").insert([
     { order_id: data.id, from_status: null, to_status: "pending", action: "create_manual", actor_role: "pharmacy", actor_id: pharmacyId },
     { order_id: data.id, from_status: "pending", to_status: "accepted", action: "accept", actor_role: "pharmacy", actor_id: pharmacyId, note: "Entered manually by pharmacy" },
+    { order_id: data.id, from_status: "accepted", to_status: "ready_for_delivery", action: "mark_ready", actor_role: "pharmacy", actor_id: pharmacyId, note: "Ready on entry" },
   ]);
   // Distance then price, same order as an online order: the zone comes from the
   // distance, and the pharmacy should see the price on its own order too.
@@ -259,9 +435,35 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
   });
   const priced = await priceOrder(db, data.id);
 
+  // The same two things marking ready does, because that is what this now is:
+  // the patient is told it is on its way, and an admin is told to find it a
+  // driver. Without the second, a manual order would wait for somebody to
+  // happen to look at the list.
+  const handlingNote = [
+    input.requiresRefrigeration ? "cold chain" : null,
+    input.hasNarcotics ? "narcotics" : null,
+    input.cashToCollect ? "cash to collect" : null,
+  ].filter(Boolean).join(" · ");
+  await Promise.all([
+    pushToAdmins(db, {
+      title: `Ready for a driver — ${shortId(data.id)}`,
+      body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""}`,
+      url: `/orders/${data.id}`,
+      tag: `order-${data.id}`,
+    }),
+    // Entered straight at ready, so no transition fires and the hook never
+    // sees it — yet this is the one a dispatcher most needs, because it is
+    // already waiting for a driver.
+    pushToManagers(db, {
+      title: `Ready for a driver — ${shortId(data.id)}`,
+      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      url: `/?order=${data.id}`,
+      tag: `order-${data.id}`,
+    }),
+  ]);
   await notify(db, "order.status", { phone: data.patient_phone }, {
     orderId: shortId(data.id),
-    status: statusLabel("accepted").toLowerCase(),
+    status: "ready for delivery",
     pharmacyName: pharmacy.name,
     estimatedTime: pharmacy.estimated_delivery_time ?? "same day",
   }, { channels: ["sms"] });
@@ -474,15 +676,26 @@ export async function setDeliveryZone(orderId: string, input: DeliveryZoneInput,
 }
 
 /** Admin manually assigns (or re-assigns before pickup) a driver. */
-export async function assignDriver(orderId: string, driverId: string, adminId: string, ctx: Ctx = {}) {
+export async function assignDriver(
+  orderId: string,
+  driverId: string,
+  actorId: string,
+  ctx: Ctx = {},
+  /** Who is doing it. A dispatcher is recorded as themselves, not as an admin. */
+  actor: "admin" | "manager" = "admin",
+) {
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
-  if (!order.delivery_type) {
-    throw new AppError("Set the delivery zone before assigning a driver", 409, "delivery_zone_required");
+  // A price, not a zone. The point of the guard is that nobody drives a
+  // delivery nobody has costed; a staff order is priced by hand and may
+  // carry no zone at all, and refusing it would have been the guard
+  // misreading its own purpose.
+  if (order.delivery_fee_charged == null) {
+    throw new AppError("Set the delivery price before assigning a driver", 409, "delivery_price_required");
   }
   const { data: driver } = await db.from("drivers").select("*").eq("id", driverId).eq("active", true).maybeSingle();
   if (!driver) throw new NotFoundError("Driver not found or inactive");
-  const updated = await transition(db, order, "assign_driver", "admin", adminId, {
+  const updated = await transition(db, order, "assign_driver", actor, actorId, {
     assigned_driver_id: driverId,
     assigned_at: new Date().toISOString(),
   }, driver.name);

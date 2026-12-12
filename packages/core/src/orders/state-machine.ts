@@ -1,6 +1,12 @@
 import type { OrderStatus } from "@getmed/db/types";
 
-export type Actor = "pharmacy" | "admin" | "driver" | "system";
+/**
+ * `manager` is dispatch staff. Recorded separately from `admin` rather than
+ * borrowed from it, because the order history is the record of who did a
+ * thing, and "an admin assigned this" would be false of every assignment
+ * once a dispatcher is doing them.
+ */
+export type Actor = "pharmacy" | "admin" | "driver" | "system" | "manager";
 
 export type OrderAction =
   | "accept"
@@ -24,7 +30,7 @@ export const TRANSITIONS: Record<OrderAction, Transition> = {
   accept: { from: ["pending"], to: "accepted", actors: ["pharmacy"] },
   reject: { from: ["pending"], to: "rejected", actors: ["pharmacy"] },
   mark_ready: { from: ["accepted"], to: "ready_for_delivery", actors: ["pharmacy"] },
-  assign_driver: { from: ["ready_for_delivery", "assigned"], to: "assigned", actors: ["admin"] },
+  assign_driver: { from: ["ready_for_delivery", "assigned"], to: "assigned", actors: ["admin", "manager"] },
   pick_up: { from: ["assigned"], to: "picked_up", actors: ["driver"] },
   deliver: { from: ["picked_up"], to: "delivered", actors: ["driver"] },
   fail: { from: ["picked_up"], to: "failed", actors: ["driver"] },
@@ -33,7 +39,7 @@ export const TRANSITIONS: Record<OrderAction, Transition> = {
   time_out: { from: ["pending"], to: "timed_out", actors: ["system"] },
   // A failed delivery can go out again: the pharmacy or an admin puts it back
   // in the ready queue, which clears the driver and starts a new attempt.
-  return_to_delivery: { from: ["failed"], to: "ready_for_delivery", actors: ["pharmacy", "admin"] },
+  return_to_delivery: { from: ["failed"], to: "ready_for_delivery", actors: ["pharmacy", "admin", "manager"] },
 };
 
 /**
