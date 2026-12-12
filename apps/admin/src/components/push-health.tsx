@@ -59,6 +59,20 @@ export function PushHealthPanel({ health }: { health: PushHealth }) {
           note={health.devices.mine === 0 ? "Open this app from your Home Screen and tap Enable on the notifications banner." : undefined}
         />
         <Line
+          ok={health.devices.managers > 0 || health.people.managers === 0}
+          label="Managers"
+          value={
+            health.people.managers === 0
+              ? "none yet"
+              : `${health.devices.managers} device${health.devices.managers === 1 ? "" : "s"} across ${health.people.managers} account${health.people.managers === 1 ? "" : "s"}`
+          }
+          note={
+            health.people.managers > 0 && health.devices.managers === 0
+              ? "No manager has enabled notifications, so nothing about a new order or a status change reaches dispatch."
+              : undefined
+          }
+        />
+        <Line
           ok={health.devices.drivers > 0}
           label="Drivers"
           value={`${health.devices.drivers} device${health.devices.drivers === 1 ? "" : "s"} across ${health.people.driversWithAccounts} account${health.people.driversWithAccounts === 1 ? "" : "s"}`}

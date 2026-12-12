@@ -6,7 +6,7 @@ import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
-import { pushToAdmins, pushToDriver } from "../notifications/push";
+import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
 import { ESCALATION_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
@@ -80,7 +80,34 @@ async function transition(
   if (error) throw error;
   if (!data) throw new InvalidTransitionError(order.status, to);
   await logEvent(db, order, action, to, actor, actorId, note);
+  // Every status change, to every dispatcher, from the one place they all
+  // pass through. Hooked here rather than at each call site because "every
+  // status change" is a promise that a list of call sites quietly breaks the
+  // first time somebody adds an eleventh transition.
+  await notifyDispatch(db, data, to, actorId);
   return data;
+}
+
+/**
+ * Tells dispatch where an order has got to.
+ *
+ * Tagged by order, so a lock screen carries one line per order that keeps up
+ * rather than a column of them. No patient name: this sits on a lock screen
+ * nobody has unlocked, and an order id and a pharmacy are enough to act on.
+ */
+async function notifyDispatch(db: ServiceClient, order: OrderRow, to: OrderStatus, actorId: string | null) {
+  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
+  const where = [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ");
+  await pushToManagers(
+    db,
+    {
+      title: `${statusLabel(to)} — ${shortId(order.id)}`,
+      body: where || "Order updated",
+      url: `/?order=${order.id}`,
+      tag: `order-${order.id}`,
+    },
+    { exceptUserId: actorId },
+  );
 }
 
 function assertPharmacyOwns(order: OrderRow, pharmacyId: string) {
@@ -186,6 +213,15 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
       url: `/orders/${orderId}`,
       tag: `order-${orderId}`,
     }),
+    // Dispatch watches an order from the moment it exists, not from the
+    // moment it needs a driver: a pharmacy sitting on one is their problem
+    // before it is anyone's.
+    pushToManagers(db, {
+      title: `New order ${shortId(orderId)}`,
+      body: [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ") || "Awaiting the pharmacy",
+      url: `/?order=${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return priced ?? data;
 }
@@ -286,12 +322,23 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
     input.hasNarcotics ? "narcotics" : null,
     input.cashToCollect ? "cash to collect" : null,
   ].filter(Boolean).join(" · ");
-  await pushToAdmins(db, {
-    title: `Ready for a driver — ${shortId(data.id)}`,
-    body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""}`,
-    url: `/orders/${data.id}`,
-    tag: `order-${data.id}`,
-  });
+  await Promise.all([
+    pushToAdmins(db, {
+      title: `Ready for a driver — ${shortId(data.id)}`,
+      body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""}`,
+      url: `/orders/${data.id}`,
+      tag: `order-${data.id}`,
+    }),
+    // Entered straight at ready, so no transition fires and the hook never
+    // sees it — yet this is the one a dispatcher most needs, because it is
+    // already waiting for a driver.
+    pushToManagers(db, {
+      title: `Ready for a driver — ${shortId(data.id)}`,
+      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      url: `/?order=${data.id}`,
+      tag: `order-${data.id}`,
+    }),
+  ]);
   await notify(db, "order.status", { phone: data.patient_phone }, {
     orderId: shortId(data.id),
     status: "ready for delivery",

@@ -144,6 +144,26 @@ export async function pushToDriver(db: ServiceClient, driverId: string, payload:
  * instead: those reach one configured address, and this reaches whoever is
  * actually signed in and carrying a phone.
  */
+/**
+ * Dispatch staff, who follow an order the whole way.
+ *
+ * `exceptUserId` leaves out whoever caused the change. A dispatcher who has
+ * just assigned a run does not need their own phone to tell them so, and a
+ * notification you caused is the fastest way to teach someone to ignore the
+ * rest. Other managers still get it, which is the point of excluding one
+ * person rather than suppressing the whole thing.
+ */
+export async function pushToManagers(
+  db: ServiceClient,
+  payload: PushPayload,
+  opts: { exceptUserId?: string | null } = {},
+): Promise<PushOutcome> {
+  const { data, error } = await db.from("managers").select("user_id").eq("active", true);
+  if (error) return nothing("lookup_failed", error.message);
+  const ids = (data ?? []).map((m) => m.user_id).filter((id) => !!id && id !== opts.exceptUserId);
+  return pushToUsers(db, ids, payload);
+}
+
 export async function pushToAdmins(db: ServiceClient, payload: PushPayload): Promise<PushOutcome> {
   const { data, error } = await db.from("profiles").select("id").eq("role", "admin");
   if (error) return nothing("lookup_failed", error.message);
@@ -187,9 +207,9 @@ export type PushHealth = {
   /** Whether `push_subscriptions` can be read at all — migration 0029. */
   store: { state: "ok" | "unavailable"; detail?: string };
   /** Devices registered, by who they belong to. */
-  devices: { mine: number; admins: number; drivers: number };
+  devices: { mine: number; admins: number; drivers: number; managers: number };
   /** Accounts that could receive one at all. */
-  people: { admins: number; driversWithAccounts: number };
+  people: { admins: number; driversWithAccounts: number; managers: number };
 };
 
 export async function pushHealth(db: ServiceClient, userId?: string | null): Promise<PushHealth> {
@@ -197,8 +217,8 @@ export async function pushHealth(db: ServiceClient, userId?: string | null): Pro
   const health: PushHealth = {
     vapid: { state: keys ? "ok" : "missing", subject: keys?.subject ?? null },
     store: { state: "ok" },
-    devices: { mine: 0, admins: 0, drivers: 0 },
-    people: { admins: 0, driversWithAccounts: 0 },
+    devices: { mine: 0, admins: 0, drivers: 0, managers: 0 },
+    people: { admins: 0, driversWithAccounts: 0, managers: 0 },
   };
 
   if (keys) {
@@ -213,13 +233,15 @@ export async function pushHealth(db: ServiceClient, userId?: string | null): Pro
     }
   }
 
-  const [admins, drivers] = await Promise.all([
+  const [admins, drivers, managers] = await Promise.all([
     db.from("profiles").select("id").eq("role", "admin"),
     db.from("drivers").select("user_id").not("user_id", "is", null),
+    db.from("managers").select("user_id").eq("active", true).not("user_id", "is", null),
   ]);
   const adminIds = (admins.data ?? []).map((p) => p.id);
   const driverIds = (drivers.data ?? []).map((d) => d.user_id).filter((id): id is string => !!id);
-  health.people = { admins: adminIds.length, driversWithAccounts: driverIds.length };
+  const managerIds = (managers.data ?? []).map((m) => m.user_id).filter((id): id is string => !!id);
+  health.people = { admins: adminIds.length, driversWithAccounts: driverIds.length, managers: managerIds.length };
 
   const { data: subs, error } = await db.from("push_subscriptions").select("user_id");
   if (error) {
@@ -231,6 +253,7 @@ export async function pushHealth(db: ServiceClient, userId?: string | null): Pro
     mine: userId ? rows.filter((r) => r.user_id === userId).length : 0,
     admins: rows.filter((r) => adminIds.includes(r.user_id)).length,
     drivers: rows.filter((r) => driverIds.includes(r.user_id)).length,
+    managers: rows.filter((r) => managerIds.includes(r.user_id)).length,
   };
   return health;
 }

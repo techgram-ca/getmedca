@@ -100,3 +100,67 @@ test("no VAPID configured at all is simply nothing to do", async () => {
     restore();
   }
 });
+
+// ---------------- who a dispatch notification reaches ----------------
+
+import { pushToManagers } from "./push.ts";
+
+/** Records which user ids the send was asked for. */
+function dbWithManagers(rows: { user_id: string | null; active?: boolean }[]) {
+  const asked: string[][] = [];
+  return {
+    asked,
+    db: {
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({ then: undefined, data: rows.filter((r) => r.active !== false), error: null }),
+          in: async (_col: string, ids: string[]) => {
+            asked.push(ids);
+            return { data: [], error: null };
+          },
+        }),
+      }),
+    } as never,
+  };
+}
+
+test("the dispatcher who caused the change is not told about it", async () => {
+  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = `B${"A".repeat(86)}`;
+  process.env.VAPID_PRIVATE_KEY = "A".repeat(43);
+  process.env.VAPID_SUBJECT = "mailto:support@getmed.ca";
+  const { db, asked } = dbWithManagers([{ user_id: "m1" }, { user_id: "m2" }, { user_id: "m3" }]);
+  try {
+    await pushToManagers(db, { title: "t", body: "b" }, { exceptUserId: "m2" });
+    // The other two still hear about it: one person is excluded, not the event.
+    assert.deepEqual([...(asked[0] ?? [])].sort(), ["m1", "m3"]);
+  } finally {
+    restore();
+  }
+});
+
+test("with nobody left to tell, no send is attempted", async () => {
+  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = `B${"A".repeat(86)}`;
+  process.env.VAPID_PRIVATE_KEY = "A".repeat(43);
+  process.env.VAPID_SUBJECT = "mailto:support@getmed.ca";
+  const { db, asked } = dbWithManagers([{ user_id: "m1" }]);
+  try {
+    const r = await pushToManagers(db, { title: "t", body: "b" }, { exceptUserId: "m1" });
+    assert.equal(asked.length, 0, "no lookup for an empty recipient list");
+    assert.equal(r.failure, "no_recipients");
+  } finally {
+    restore();
+  }
+});
+
+test("a manager with no login is not a recipient", async () => {
+  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = `B${"A".repeat(86)}`;
+  process.env.VAPID_PRIVATE_KEY = "A".repeat(43);
+  process.env.VAPID_SUBJECT = "mailto:support@getmed.ca";
+  const { db, asked } = dbWithManagers([{ user_id: null }, { user_id: "m2" }]);
+  try {
+    await pushToManagers(db, { title: "t", body: "b" });
+    assert.deepEqual(asked[0], ["m2"]);
+  } finally {
+    restore();
+  }
+});
