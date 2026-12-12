@@ -189,8 +189,55 @@ export type DriverRow = {
   license_doc_path: string | null;
   insurance_doc_path: string | null;
   active: boolean;
+  /** Default start and end of their round; editable per optimization. */
+  home_address_line: string | null;
+  home_lat: number | null;
+  home_lng: number | null;
   created_at: string;
   updated_at: string;
+};
+
+/** One ordered round per driver per day. */
+export type DriverRouteRow = {
+  id: string;
+  driver_id: string;
+  /** The driver's own calendar day. */
+  day: string;
+  start_label: string | null;
+  start_lat: number | null;
+  start_lng: number | null;
+  end_label: string | null;
+  end_lat: number | null;
+  end_lng: number | null;
+  /** Whole round, commute included. */
+  total_distance_m: number | null;
+  total_duration_s: number | null;
+  /** First pickup to last delivery. */
+  working_distance_m: number | null;
+  working_duration_s: number | null;
+  /** Whether the ordering used road distances or fell back to straight lines. */
+  ordered_by: "road" | "straight-line";
+  optimized_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DriverRouteStopRow = {
+  id: string;
+  route_id: string;
+  /** Null means it is theirs today but not routed. See excluded_reason. */
+  seq: number | null;
+  kind: "pickup" | "delivery" | "waypoint";
+  pharmacy_id: string | null;
+  order_id: string | null;
+  label: string | null;
+  address_line: string | null;
+  lat: number | null;
+  lng: number | null;
+  /** Waypoints only; a pickup or delivery reads completion off its order. */
+  completed_at: string | null;
+  excluded_reason: "deferred" | "handover" | null;
+  created_at: string;
 };
 
 export type OrderRow = {
@@ -244,6 +291,8 @@ export type OrderRow = {
   sla_minutes: number | null;
   /** Why GetMed raised this order itself. Set for source = 'staff'. */
   created_reason: string | null;
+  /** Written on the parcel: 1..N per driver per day, set at pickup. Not the stop number. */
+  bag_number: number | null;
   delivery_price_source: DeliveryPriceSource | null;
   delivery_quote_min: number | null;
   delivery_quote_max: number | null;
@@ -676,6 +725,11 @@ export type Database = {
       pharmacy_issues: Tbl<PharmacyIssueRow, Pick<PharmacyIssueRow, "pharmacy_id" | "issue_id"> & Partial<PharmacyIssueRow>>;
       drivers: Tbl<DriverRow, Pick<DriverRow, "name" | "phone" | "email"> & Partial<DriverRow>>;
       managers: Tbl<ManagerRow, Pick<ManagerRow, "name" | "phone" | "email"> & Partial<ManagerRow>>;
+      driver_routes: Tbl<DriverRouteRow, Pick<DriverRouteRow, "driver_id" | "day"> & Partial<DriverRouteRow>>;
+      driver_route_stops: Tbl<
+        DriverRouteStopRow,
+        Pick<DriverRouteStopRow, "route_id" | "kind"> & Partial<DriverRouteStopRow>
+      >;
       push_subscriptions: Tbl<
         PushSubscriptionRow,
         Pick<PushSubscriptionRow, "user_id" | "endpoint" | "p256dh" | "auth"> & Partial<PushSubscriptionRow>
