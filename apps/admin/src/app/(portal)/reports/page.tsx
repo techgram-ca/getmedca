@@ -4,69 +4,116 @@ import { DELIVERY_ZONES, zoneLabel } from "@getmed/core/pricing";
 import { Card, CardContent, CardHeader, CardTitle, PageHeader, Stat, TBody, TD, TH, THead, TR, Table } from "@getmed/ui";
 import { ReportsCharts } from "@/components/reports-charts";
 
+export const dynamic = "force-dynamic";
+
+const WINDOW_DAYS = 90;
+
+/**
+ * Ninety days of trading, counted in the database.
+ *
+ * Every figure here used to be added up in this file from the raw rows, which
+ * meant the page silently reported whatever fitted under PostgREST's row cap:
+ * past about a thousand charges in the window, revenue simply stopped growing
+ * and nothing said so. These rollups return one row per day, per pharmacy or
+ * per delivery type instead, so the counts cannot be truncated however much
+ * is traded underneath them.
+ *
+ * Days are Toronto days, and the window is worked out in Postgres: midnight
+ * ninety days ago is not ninety times twenty-four hours, because two of
+ * those boundaries move with daylight saving. Nothing here depends on the
+ * clock of whichever region the server happens to run in.
+ */
 export default async function ReportsPage() {
   const { db } = await requireAdmin();
-  const since = new Date(Date.now() - 90 * 86400000).toISOString();
-  const [{ data: orders }, { data: pharmacies }, { data: consults }, { data: charges }] = await Promise.all([
-    db.from("orders_admin").select("id, pharmacy_id, status, source, delivery_type, created_at, delivered_at, delivery_fee_charged").gte("created_at", since),
-    db.from("pharmacies").select("id, name, status, approved_at").not("submitted_at", "is", null),
-    db.from("consultation_requests").select("id, created_at").gte("created_at", since).not("phone_verified_at", "is", null),
-    // Revenue comes from the charges, not the orders: a failed attempt bills
-    // too, and an order sent out again bills once per trip.
-    db.from("order_charges").select("kind, amount, delivery_type, created_at").gte("created_at", since),
+
+  const [daily, quality, byType, growth] = await Promise.all([
+    db.rpc("report_daily_metrics", { p_days: WINDOW_DAYS }),
+    db.rpc("report_pharmacy_quality", { p_days: WINDOW_DAYS }),
+    db.rpc("report_revenue_by_type", { p_days: WINDOW_DAYS }),
+    db.from("pharmacy_approval_months").select("*").order("month"),
   ]);
 
-  // Daily series (last 90 days)
-  const days: Record<string, { date: string; orders: number; delivered: number; revenue: number; consultations: number }> = {};
-  const key = (d: string) => d.slice(0, 10);
-  for (let i = 89; i >= 0; i--) { const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10); days[d] = { date: d, orders: 0, delivered: 0, revenue: 0, consultations: 0 }; }
-  for (const o of orders ?? []) { const d = days[key(o.created_at)]; if (d) d.orders++; if (o.delivered_at && days[key(o.delivered_at)]) days[key(o.delivered_at)]!.delivered++; }
-  for (const c of charges ?? []) { const d = days[key(c.created_at)]; if (d) d.revenue += Number(c.amount ?? 0); }
-  for (const c of consults ?? []) { const d = days[key(c.created_at)]; if (d) d.consultations++; }
-  const series = Object.values(days);
+  // A rollup that failed is not a zero. Reporting $0 of revenue because a
+  // query errored is the same lie the row cap used to tell, so it is said
+  // out loud instead.
+  const failed = [
+    daily.error ? "daily totals" : null,
+    quality.error ? "pharmacy quality" : null,
+    byType.error ? "revenue by delivery type" : null,
+    growth.error ? "pharmacy growth" : null,
+  ].filter((x): x is string => !!x);
 
-  // Pharmacy growth by month (approved)
-  const growth: Record<string, number> = {};
-  for (const p of pharmacies ?? []) if (p.approved_at) { const m = p.approved_at.slice(0, 7); growth[m] = (growth[m] ?? 0) + 1; }
-  let cum = 0;
-  const growthSeries = Object.keys(growth).sort().map((m) => ({ month: m, approved: (cum += growth[m]!) }));
+  const series = (daily.data ?? []).map((d) => ({
+    date: d.day,
+    orders: d.orders_created,
+    delivered: d.orders_delivered,
+    revenue: Number(d.revenue),
+    consultations: d.consultations,
+  }));
 
-  // Quality per pharmacy: distinguish "declines often" vs "accepts then cancels"
-  const byPh: Record<string, { total: number; rejected: number; timed_out: number; cancelled: number; delivered: number }> = {};
-  for (const o of orders ?? []) { const b = (byPh[o.pharmacy_id] ??= { total: 0, rejected: 0, timed_out: 0, cancelled: 0, delivered: 0 }); b.total++; if (o.status in b) (b as Record<string, number>)[o.status]!++; }
-  const names = new Map((pharmacies ?? []).map((p) => [p.id, p.name ?? "—"]));
-  const quality = Object.entries(byPh).map(([id, b]) => ({ id, name: names.get(id) ?? "—", ...b, declineRate: b.total ? (b.rejected + b.timed_out) / b.total : 0, cancelRate: b.total ? b.cancelled / b.total : 0 })).sort((a, b) => b.total - a.total);
+  const totals = series.reduce(
+    (a, d) => ({
+      orders: a.orders + d.orders,
+      delivered: a.delivered + d.delivered,
+      revenue: a.revenue + d.revenue,
+      consultations: a.consultations + d.consultations,
+    }),
+    { orders: 0, delivered: 0, revenue: 0, consultations: 0 },
+  );
+  const manualOrders = (daily.data ?? []).reduce((s, d) => s + d.orders_manual, 0);
 
-  const totalRevenue = series.reduce((s, d) => s + d.revenue, 0);
-
-  // Revenue split by the delivery type chosen when the driver was assigned.
-  const byType = new Map<string, { count: number; revenue: number }>();
-  for (const c of charges ?? []) {
-    // Failed attempts bill at their own rate, so they get their own row rather
-    // than distorting a delivery tier's average.
-    const key = c.kind === "failed_delivery" ? "failed" : c.delivery_type ?? "uncategorised";
-    const entry = byType.get(key) ?? { count: 0, revenue: 0 };
-    entry.count += 1;
-    entry.revenue += Number(c.amount ?? 0);
-    byType.set(key, entry);
+  // Running total rather than a per-month count: the chart is "how many
+  // pharmacies are on the platform", not "how many joined in March".
+  const growthSeries: { month: string; approved: number }[] = [];
+  for (const g of growth.data ?? []) {
+    growthSeries.push({ month: g.month, approved: (growthSeries.at(-1)?.approved ?? 0) + g.approved });
   }
+
+  const quality_ = (quality.data ?? []).map((q) => ({
+    id: q.pharmacy_id,
+    name: q.pharmacy_name ?? "—",
+    total: q.total,
+    delivered: q.delivered,
+    rejected: q.rejected,
+    timed_out: q.timed_out,
+    cancelled: q.cancelled,
+    declineRate: q.total ? (q.rejected + q.timed_out) / q.total : 0,
+    cancelRate: q.total ? q.cancelled / q.total : 0,
+  }));
+
+  const revenueByBucket = new Map((byType.data ?? []).map((r) => [r.bucket, r]));
   const typeRows = [...DELIVERY_ZONES.map((t) => t.id), "uncategorised", "failed"]
-    .filter((key) => byType.has(key))
-    .map((key) => ({
-      key,
-      label: key === "uncategorised" ? "Uncategorised" : key === "failed" ? "Failed attempts" : zoneLabel(key as never),
-      ...byType.get(key)!,
-    }));
+    .filter((key) => revenueByBucket.has(key))
+    .map((key) => {
+      const r = revenueByBucket.get(key)!;
+      return {
+        key,
+        label: key === "uncategorised" ? "Uncategorised" : key === "failed" ? "Failed attempts" : zoneLabel(key as never),
+        count: r.deliveries,
+        revenue: Number(r.revenue),
+      };
+    });
+
   return (
     <div>
-      <PageHeader title="Reports" description="Last 90 days." />
+      <PageHeader title="Reports" description={`Last ${WINDOW_DAYS} days.`} />
+
+      {failed.length > 0 ? (
+        <div className="mb-4 rounded-xl border border-danger-500/30 bg-danger-100 px-4 py-3 text-sm text-red-900">
+          Could not load {failed.join(", ")}. The numbers below are incomplete — reload, and if it keeps happening the
+          report rollups may not be installed on this database.
+        </div>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Orders" value={orders?.length ?? 0} hint={`${(orders ?? []).filter((o) => o.source === "manual").length} entered manually by pharmacies`} />
-        <Stat label="Delivered" value={series.reduce((s, d) => s + d.delivered, 0)} />
-        <Stat label="Revenue (flat fees)" value={formatCurrency(totalRevenue)} tone="brand" />
-        <Stat label="Consultations" value={consults?.length ?? 0} />
+        <Stat label="Orders" value={totals.orders} hint={`${manualOrders} entered manually by pharmacies`} />
+        <Stat label="Delivered" value={totals.delivered} />
+        <Stat label="Revenue (flat fees)" value={formatCurrency(totals.revenue)} tone="brand" />
+        <Stat label="Consultations" value={totals.consultations} />
       </div>
+
       <ReportsCharts series={series} growth={growthSeries} />
+
       <Card className="mt-6">
         <CardHeader><CardTitle>Revenue by delivery type</CardTitle></CardHeader>
         <CardContent className="p-0">
@@ -77,7 +124,7 @@ export default async function ReportsPage() {
                 <TR key={r.key}>
                   <TD className="font-medium">{r.label}</TD>
                   <TD>{r.count}</TD>
-                  <TD className="text-ink-500">{totalRevenue > 0 ? `${Math.round((r.revenue / totalRevenue) * 100)}%` : "—"}</TD>
+                  <TD className="text-ink-500">{totals.revenue > 0 ? `${Math.round((r.revenue / totals.revenue) * 100)}%` : "—"}</TD>
                   <TD className="text-right font-semibold">{formatCurrency(r.revenue)}</TD>
                 </TR>
               ))}
@@ -92,7 +139,23 @@ export default async function ReportsPage() {
         <CardContent className="p-0">
           <Table>
             <THead><TR><TH>Pharmacy</TH><TH>Orders</TH><TH>Delivered</TH><TH>Decline rate</TH><TH>Accept-then-cancel</TH></TR></THead>
-            <TBody>{quality.map((q) => <TR key={q.id}><TD className="font-medium">{q.name}</TD><TD>{q.total}</TD><TD>{q.delivered}</TD><TD className={q.declineRate > 0.2 ? "text-danger-500" : ""}>{Math.round(q.declineRate * 100)}% <span className="text-xs text-ink-400">({q.rejected} rejected, {q.timed_out} timed out)</span></TD><TD className={q.cancelRate > 0.1 ? "text-danger-500" : ""}>{Math.round(q.cancelRate * 100)}% <span className="text-xs text-ink-400">({q.cancelled})</span></TD></TR>)}{quality.length === 0 ? <TR><TD colSpan={5} className="text-center text-ink-500">No orders in range.</TD></TR> : null}</TBody>
+            <TBody>
+              {quality_.map((q) => (
+                <TR key={q.id}>
+                  <TD className="font-medium">{q.name}</TD>
+                  <TD>{q.total}</TD>
+                  <TD>{q.delivered}</TD>
+                  <TD className={q.declineRate > 0.2 ? "text-danger-500" : ""}>
+                    {Math.round(q.declineRate * 100)}%{" "}
+                    <span className="text-xs text-ink-400">({q.rejected} rejected, {q.timed_out} timed out)</span>
+                  </TD>
+                  <TD className={q.cancelRate > 0.1 ? "text-danger-500" : ""}>
+                    {Math.round(q.cancelRate * 100)}% <span className="text-xs text-ink-400">({q.cancelled})</span>
+                  </TD>
+                </TR>
+              ))}
+              {quality_.length === 0 ? <TR><TD colSpan={5} className="text-center text-ink-500">No orders in range.</TD></TR> : null}
+            </TBody>
           </Table>
         </CardContent>
       </Card>
