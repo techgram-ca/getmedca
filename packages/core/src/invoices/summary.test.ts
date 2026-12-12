@@ -9,6 +9,7 @@ const line = (type: InvoiceLine["type"], fee: number, id = Math.random().toStrin
   type,
   kind: "delivery",
   attempt: 1,
+  source: "online",
 });
 
 /** A trip that failed and was billed its share of the quoted fee. */

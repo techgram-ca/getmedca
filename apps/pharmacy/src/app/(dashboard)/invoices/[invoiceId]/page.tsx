@@ -5,7 +5,7 @@ import { requirePharmacy } from "@getmed/core/auth";
 import { formatCurrency, formatDate, shortId } from "@getmed/core/format";
 import { buildInvoice } from "@getmed/core/invoices";
 import { zoneLabel } from "@getmed/core/pricing";
-import { Button, Card, CardContent, CardHeader, CardTitle, PageHeader, Stat, TBody, TD, TH, THead, TR, Table } from "@getmed/ui";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader, Stat, TBody, TD, TH, THead, TR, Table } from "@getmed/ui";
 
 export default async function InvoiceDetail({ params }: { params: Promise<{ invoiceId: string }> }) {
   const { invoiceId } = await params;
@@ -55,7 +55,12 @@ export default async function InvoiceDetail({ params }: { params: Promise<{ invo
             <TBody>
               {inv.lines.map((l) => (
                 <TR key={l.orderId}>
-                  <TD className="font-mono"><Link href={`/orders/${l.orderId}`} className="hover:text-brand-700">{shortId(l.orderId)}</Link></TD>
+                  <TD className="font-mono">
+                    <Link href={`/orders/${l.orderId}`} className="hover:text-brand-700">{shortId(l.orderId)}</Link>
+                    {/* The one line a pharmacy will not recognise, because
+                        they did not raise it. */}
+                    {l.source === "staff" ? <Badge tone="accent" className="ml-2 font-sans">raised by GetMed</Badge> : null}
+                  </TD>
                   <TD>{formatDate(l.deliveredAt)}</TD>
                   <TD>{zoneLabel(l.type)}</TD>
                   <TD className="text-right">{formatCurrency(l.fee)}</TD>

@@ -137,7 +137,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(); }}>
         <DialogContent
           title="Add order"
-          description="For prescriptions you took by phone or in store. Orders are created as accepted and skip the patient's OTP step."
+          description="For prescriptions you took by phone or in store. They skip the patient's OTP step and go straight to ready for delivery — once you add it, there is nothing else for you to do."
           className="max-w-3xl max-h-[90vh] overflow-y-auto"
         >
           <div className="relative">

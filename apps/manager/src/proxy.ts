@@ -1,0 +1,37 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { updateSession } from "@getmed/db/proxy";
+
+// The service worker, the manifest and the page it falls back to are fetched
+// by the browser with no session of their own: behind the login redirect the
+// app cannot install.
+const PUBLIC_PATHS = ["/login", "/api/auth", "/manifest.webmanifest", "/sw.js", "/offline"];
+
+function hasAuthCookie(request: NextRequest) {
+  return request.cookies.getAll().some((c) => c.name.startsWith("sb-") && c.name.includes("auth-token"));
+}
+
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
+  if (isPublic && !hasAuthCookie(request)) return NextResponse.next({ request });
+
+  const { response, userId, role } = await updateSession(request);
+  if (isPublic) {
+    if (userId && role === "manager" && pathname === "/login") {
+      return NextResponse.redirect(new URL("/", request.url));
+    }
+    return response;
+  }
+
+  if (!userId || role !== "manager") {
+    const url = new URL("/login", request.url);
+    if (pathname !== "/") url.searchParams.set("next", pathname);
+    return NextResponse.redirect(url);
+  }
+  return response;
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icons/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|json)$).*)"],
+};

@@ -24,40 +24,82 @@ function vapidKeys() {
 }
 
 /**
- * Returns how many devices actually took it.
+ * Why nothing arrived, when nothing did.
+ *
+ * Every one of these used to be the same thing from the outside — a zero —
+ * which is how a push that was never configured, a table that was never
+ * migrated and a person who never tapped Enable all looked identical in
+ * production: like nothing at all.
+ */
+export type PushFailure =
+  | "no_vapid"        // the keys are not set on this deployment
+  | "vapid_invalid"   // they are set and web-push will not take them
+  | "no_recipients"   // nobody to send to (no admins, driver has no account)
+  | "no_devices"      // nobody has tapped Enable on any device
+  | "all_failed"      // the push services refused every one
+  | "lookup_failed";  // the subscriptions could not be read at all
+
+export type PushOutcome = {
+  delivered: number;
+  /** Devices that were tried. Zero with no failure means nobody opted in. */
+  devices: number;
+  failure?: PushFailure;
+  detail?: string;
+};
+
+const nothing = (failure: PushFailure, detail?: string): PushOutcome => ({ delivered: 0, devices: 0, failure, detail });
+
+/**
+ * Sends, and says what happened.
  *
  * Nothing in here may throw. Every caller sits in the middle of something
  * that matters more — an order being placed, a pharmacy marking it ready —
  * and `web-push` rejects a malformed VAPID key or subject synchronously, so
  * one typo in an environment variable would otherwise stop patients being
  * able to order at all. A notification is an extra; it fails on its own.
+ *
+ * It no longer fails quietly, though. Callers ignore the outcome, so the log
+ * line below is the only trace a deployment leaves of a notification nobody
+ * received, and "it didn't work" is otherwise unanswerable without one.
  */
-export async function pushToUsers(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<number> {
+export async function pushToUsers(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<PushOutcome> {
+  let outcome: PushOutcome;
   try {
-    return await send(db, userIds, payload);
+    outcome = await send(db, userIds, payload);
   } catch (err) {
-    console.error("[push] send aborted", err instanceof Error ? err.message : err);
-    return 0;
+    outcome = nothing("lookup_failed", err instanceof Error ? err.message : String(err));
   }
+  if (outcome.failure) {
+    console.error(`[push] nothing delivered (${outcome.failure})${outcome.detail ? `: ${outcome.detail}` : ""} — "${payload.title}"`);
+  }
+  return outcome;
 }
 
-async function send(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<number> {
+async function send(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<PushOutcome> {
   const keys = vapidKeys();
-  if (!keys) return 0;
+  if (!keys) return nothing("no_vapid", "NEXT_PUBLIC_VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is not set");
   const ids = [...new Set(userIds.filter((id): id is string => !!id))];
-  if (!ids.length) return 0;
+  if (!ids.length) return nothing("no_recipients");
 
-  const { data: subs } = await db
+  const { data: subs, error } = await db
     .from("push_subscriptions")
     .select("id, endpoint, p256dh, auth")
     .in("user_id", ids);
-  if (!subs?.length) return 0;
+  // Reported rather than read as "nobody opted in". Before migration 0029 the
+  // table is simply absent, and that looked exactly like an empty one.
+  if (error) return nothing("lookup_failed", error.message);
+  if (!subs?.length) return nothing("no_devices");
 
   const webpush = (await import("web-push")).default;
-  webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
+  try {
+    webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
+  } catch (err) {
+    return { ...nothing("vapid_invalid", err instanceof Error ? err.message : String(err)), devices: subs.length };
+  }
   const body = JSON.stringify(payload);
 
   const gone: string[] = [];
+  const errors: string[] = [];
   let delivered = 0;
   await Promise.all(
     subs.map(async (s) => {
@@ -72,22 +114,27 @@ async function send(db: ServiceClient, userIds: (string | null | undefined)[], p
         // or expired. Keeping it means retrying an endpoint on every future
         // notification that can never answer again.
         if (status === 404 || status === 410) gone.push(s.id);
-        else console.error("[push] failed", err instanceof Error ? err.message : err);
+        errors.push(`${status ?? "?"} ${err instanceof Error ? err.message : String(err)}`.slice(0, 200));
       }
     }),
   );
   if (gone.length) await db.from("push_subscriptions").delete().in("id", gone);
-  return delivered;
+  if (delivered === 0) {
+    return { delivered: 0, devices: subs.length, failure: "all_failed", detail: errors[0] };
+  }
+  return { delivered, devices: subs.length };
 }
 
-export async function pushToUser(db: ServiceClient, userId: string | null | undefined, payload: PushPayload): Promise<number> {
+export async function pushToUser(db: ServiceClient, userId: string | null | undefined, payload: PushPayload): Promise<PushOutcome> {
   return pushToUsers(db, [userId], payload);
 }
 
 /** A driver is a `drivers` row; the subscription hangs off the account. */
-export async function pushToDriver(db: ServiceClient, driverId: string, payload: PushPayload): Promise<number> {
-  const { data } = await db.from("drivers").select("user_id").eq("id", driverId).maybeSingle();
-  return pushToUser(db, data?.user_id, payload);
+export async function pushToDriver(db: ServiceClient, driverId: string, payload: PushPayload): Promise<PushOutcome> {
+  const { data, error } = await db.from("drivers").select("user_id").eq("id", driverId).maybeSingle();
+  if (error) return nothing("lookup_failed", error.message);
+  if (!data?.user_id) return nothing("no_recipients", "this driver has no signed-in account");
+  return pushToUser(db, data.user_id, payload);
 }
 
 /**
@@ -97,8 +144,29 @@ export async function pushToDriver(db: ServiceClient, driverId: string, payload:
  * instead: those reach one configured address, and this reaches whoever is
  * actually signed in and carrying a phone.
  */
-export async function pushToAdmins(db: ServiceClient, payload: PushPayload): Promise<number> {
-  const { data } = await db.from("profiles").select("id").eq("role", "admin");
+/**
+ * Dispatch staff, who follow an order the whole way.
+ *
+ * `exceptUserId` leaves out whoever caused the change. A dispatcher who has
+ * just assigned a run does not need their own phone to tell them so, and a
+ * notification you caused is the fastest way to teach someone to ignore the
+ * rest. Other managers still get it, which is the point of excluding one
+ * person rather than suppressing the whole thing.
+ */
+export async function pushToManagers(
+  db: ServiceClient,
+  payload: PushPayload,
+  opts: { exceptUserId?: string | null } = {},
+): Promise<PushOutcome> {
+  const { data, error } = await db.from("managers").select("user_id").eq("active", true);
+  if (error) return nothing("lookup_failed", error.message);
+  const ids = (data ?? []).map((m) => m.user_id).filter((id) => !!id && id !== opts.exceptUserId);
+  return pushToUsers(db, ids, payload);
+}
+
+export async function pushToAdmins(db: ServiceClient, payload: PushPayload): Promise<PushOutcome> {
+  const { data, error } = await db.from("profiles").select("id").eq("role", "admin");
+  if (error) return nothing("lookup_failed", error.message);
   return pushToUsers(db, (data ?? []).map((p) => p.id), payload);
 }
 
@@ -124,4 +192,68 @@ export function parsePushSubscription(input: unknown): StoredSubscription | null
   // mistake or an attempt to have the server make requests of its choosing.
   if (!/^https:\/\//i.test(endpoint) || endpoint.length > 2000) return null;
   return { endpoint, p256dh, auth };
+}
+
+/**
+ * Everything that has to be true for a notification to arrive, checked.
+ *
+ * Built because "the push didn't work" had no answer short of reading the
+ * deployment's environment by hand. Each of these is a separate thing that
+ * can be wrong on its own, and all of them were previously invisible.
+ */
+export type PushHealth = {
+  /** The keys on this deployment, and whether web-push will take them. */
+  vapid: { state: "ok" | "missing" | "invalid"; subject: string | null; detail?: string };
+  /** Whether `push_subscriptions` can be read at all — migration 0029. */
+  store: { state: "ok" | "unavailable"; detail?: string };
+  /** Devices registered, by who they belong to. */
+  devices: { mine: number; admins: number; drivers: number; managers: number };
+  /** Accounts that could receive one at all. */
+  people: { admins: number; driversWithAccounts: number; managers: number };
+};
+
+export async function pushHealth(db: ServiceClient, userId?: string | null): Promise<PushHealth> {
+  const keys = vapidKeys();
+  const health: PushHealth = {
+    vapid: { state: keys ? "ok" : "missing", subject: keys?.subject ?? null },
+    store: { state: "ok" },
+    devices: { mine: 0, admins: 0, drivers: 0, managers: 0 },
+    people: { admins: 0, driversWithAccounts: 0, managers: 0 },
+  };
+
+  if (keys) {
+    // The keys being present says nothing about them being usable: a
+    // truncated paste or a subject without its scheme both pass the first
+    // check and throw at send time.
+    try {
+      const webpush = (await import("web-push")).default;
+      webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
+    } catch (err) {
+      health.vapid = { state: "invalid", subject: keys.subject, detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  const [admins, drivers, managers] = await Promise.all([
+    db.from("profiles").select("id").eq("role", "admin"),
+    db.from("drivers").select("user_id").not("user_id", "is", null),
+    db.from("managers").select("user_id").eq("active", true).not("user_id", "is", null),
+  ]);
+  const adminIds = (admins.data ?? []).map((p) => p.id);
+  const driverIds = (drivers.data ?? []).map((d) => d.user_id).filter((id): id is string => !!id);
+  const managerIds = (managers.data ?? []).map((m) => m.user_id).filter((id): id is string => !!id);
+  health.people = { admins: adminIds.length, driversWithAccounts: driverIds.length, managers: managerIds.length };
+
+  const { data: subs, error } = await db.from("push_subscriptions").select("user_id");
+  if (error) {
+    health.store = { state: "unavailable", detail: error.message };
+    return health;
+  }
+  const rows = subs ?? [];
+  health.devices = {
+    mine: userId ? rows.filter((r) => r.user_id === userId).length : 0,
+    admins: rows.filter((r) => adminIds.includes(r.user_id)).length,
+    drivers: rows.filter((r) => driverIds.includes(r.user_id)).length,
+    managers: rows.filter((r) => managerIds.includes(r.user_id)).length,
+  };
+  return health;
 }

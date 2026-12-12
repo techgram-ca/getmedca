@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./orders": "./src/orders/index.ts",
     "./orders/state-machine": "./src/orders/state-machine.ts",
+  "./orders/dispatch": "./src/orders/dispatch.ts",
     "./notifications": "./src/notifications/index.ts",
     "./geo": "./src/geo/index.ts",
     "./otp": "./src/otp/index.ts",

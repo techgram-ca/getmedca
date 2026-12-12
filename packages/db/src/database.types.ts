@@ -11,7 +11,8 @@ type Tbl<Row, Insert = Partial<Row>> = {
   Relationships: [];
 };
 
-export type UserRole = "admin" | "pharmacy" | "driver";
+/** `manager` is dispatch staff: assigns drivers, enters orders for pharmacies. */
+export type UserRole = "admin" | "pharmacy" | "driver" | "manager";
 export type PharmacyStatus = "pending" | "approved" | "inactive";
 export type OrderType = "new" | "transfer";
 export type OrderStatus =
@@ -31,7 +32,8 @@ export type CallbackWindow = "morning" | "afternoon" | "evening";
 export type NotificationChannel = "sms" | "email";
 export type FormAppliesTo = "new_order" | "transfer" | "consultation";
 export type OtpPurpose = "order" | "consultation";
-export type OrderSource = "online" | "manual";
+/** `manual` = the pharmacy typed it in; `staff` = GetMed did, on their behalf. */
+export type OrderSource = "online" | "manual" | "staff";
 /** Zones 1-4 carry a fixed price; Zone 5 (Remote) is priced per km, per order. */
 export type DeliveryZone = "zone1" | "zone2" | "zone3" | "zone4" | "zone5";
 /** How an order's zone was decided. */
@@ -123,6 +125,57 @@ export type IssueRow = {
 
 export type PharmacyIssueRow = { pharmacy_id: string; issue_id: string; price: number | null };
 
+/** Dispatch staff. Deactivated rather than deleted, like a driver. */
+/** A delivery as the manager app's board and map need it. */
+export type OrderDispatchRow = {
+  id: string;
+  status: OrderStatus;
+  source: OrderSource;
+  created_at: string;
+  ready_at: string | null;
+  assigned_at: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+  failed_at: string | null;
+  /** delivered_at or failed_at: when it stopped being dispatch's problem. */
+  finished_at: string | null;
+  pharmacy_id: string;
+  pharmacy_name: string | null;
+  pharmacy_address: string | null;
+  pharmacy_city: string | null;
+  pharmacy_phone: string | null;
+  pharmacy_lat: number | null;
+  pharmacy_lng: number | null;
+  patient_name: string;
+  patient_phone: string;
+  delivery_address_line: string;
+  delivery_city: string | null;
+  delivery_postal_code: string | null;
+  delivery_notes: string | null;
+  delivery_lat: number | null;
+  delivery_lng: number | null;
+  delivery_type: DeliveryZone | null;
+  delivery_fee_charged: number | null;
+  delivery_attempt: number;
+  requires_refrigeration: boolean;
+  has_narcotics: boolean;
+  cash_to_collect: number | null;
+  assigned_driver_id: string | null;
+  driver_name: string | null;
+  driver_phone: string | null;
+};
+
+export type ManagerRow = {
+  id: string;
+  user_id: string | null;
+  name: string;
+  phone: string;
+  email: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 export type DriverRow = {
   id: string;
   user_id: string | null;
@@ -189,6 +242,8 @@ export type OrderRow = {
   delivery_type_set_at: string | null;
   /** Response window this order was given, in minutes. Null predates the column. */
   sla_minutes: number | null;
+  /** Why GetMed raised this order itself. Set for source = 'staff'. */
+  created_reason: string | null;
   delivery_price_source: DeliveryPriceSource | null;
   delivery_quote_min: number | null;
   delivery_quote_max: number | null;
@@ -620,6 +675,7 @@ export type Database = {
       issues: Tbl<IssueRow, Pick<IssueRow, "name" | "slug"> & Partial<IssueRow>>;
       pharmacy_issues: Tbl<PharmacyIssueRow, Pick<PharmacyIssueRow, "pharmacy_id" | "issue_id"> & Partial<PharmacyIssueRow>>;
       drivers: Tbl<DriverRow, Pick<DriverRow, "name" | "phone" | "email"> & Partial<DriverRow>>;
+      managers: Tbl<ManagerRow, Pick<ManagerRow, "name" | "phone" | "email"> & Partial<ManagerRow>>;
       push_subscriptions: Tbl<
         PushSubscriptionRow,
         Pick<PushSubscriptionRow, "user_id" | "endpoint" | "p256dh" | "auth"> & Partial<PushSubscriptionRow>
@@ -654,6 +710,10 @@ export type Database = {
     };
     Views: {
       pharmacies_public: { Row: PharmacyPublicRow; Relationships: [] };
+      /** One row per delivery with its pickup and driver joined, for dispatch.
+       *  Narrower than orders: no prescription file, insurance, health card,
+       *  DOB or allergies. */
+      orders_dispatch: { Row: OrderDispatchRow; Relationships: [] };
       /** One row per pharmacy that has tagged postal areas, so a list of them
        *  cannot be truncated by the PostgREST row cap. */
       pharmacy_zone_area_counts: { Row: { pharmacy_id: string; tagged: number }; Relationships: [] };
