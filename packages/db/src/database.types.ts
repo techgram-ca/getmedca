@@ -872,12 +872,15 @@ export type Database = {
       owns_pharmacy: { Args: { p_pharmacy_id: string }; Returns: boolean };
       pharmacy_is_approved: { Args: { p_pharmacy_id: string }; Returns: boolean };
       current_driver_id: { Args: Record<string, never>; Returns: string };
-      /* Admin reporting rollups. Aggregated in the database so a window of
-         orders and charges cannot be truncated by the PostgREST row cap.
-         EXECUTE is granted to the service role only. */
-      report_daily_metrics: { Args: { p_since: string }; Returns: ReportDayRow[] };
-      report_pharmacy_quality: { Args: { p_since: string }; Returns: ReportPharmacyQualityRow[] };
-      report_revenue_by_type: { Args: { p_since: string }; Returns: ReportRevenueTypeRow[] };
+      /* Admin reporting rollups, bucketed into Toronto days. Aggregated in
+         the database so a window of orders and charges cannot be truncated
+         by the PostgREST row cap, and windowed there too because "midnight
+         ninety days ago" moves with daylight saving. EXECUTE is granted to
+         the service role only. */
+      report_daily_metrics: { Args: { p_days: number }; Returns: ReportDayRow[] };
+      report_pharmacy_quality: { Args: { p_days: number }; Returns: ReportPharmacyQualityRow[] };
+      report_revenue_by_type: { Args: { p_days: number }; Returns: ReportRevenueTypeRow[] };
+      report_zone: { Args: Record<string, never>; Returns: string };
     };
     Enums: {
       user_role: UserRole;

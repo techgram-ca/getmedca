@@ -18,22 +18,18 @@ const WINDOW_DAYS = 90;
  * per delivery type instead, so the counts cannot be truncated however much
  * is traded underneath them.
  *
- * The window starts at a UTC midnight so the totals and the chart are the
- * same arithmetic — before, the stats counted a few ragged hours the chart
- * had no column for, and the two could disagree.
+ * Days are Toronto days, and the window is worked out in Postgres: midnight
+ * ninety days ago is not ninety times twenty-four hours, because two of
+ * those boundaries move with daylight saving. Nothing here depends on the
+ * clock of whichever region the server happens to run in.
  */
 export default async function ReportsPage() {
   const { db } = await requireAdmin();
 
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
-  start.setUTCDate(start.getUTCDate() - (WINDOW_DAYS - 1));
-  const since = start.toISOString();
-
   const [daily, quality, byType, growth] = await Promise.all([
-    db.rpc("report_daily_metrics", { p_since: since }),
-    db.rpc("report_pharmacy_quality", { p_since: since }),
-    db.rpc("report_revenue_by_type", { p_since: since }),
+    db.rpc("report_daily_metrics", { p_days: WINDOW_DAYS }),
+    db.rpc("report_pharmacy_quality", { p_days: WINDOW_DAYS }),
+    db.rpc("report_revenue_by_type", { p_days: WINDOW_DAYS }),
     db.from("pharmacy_approval_months").select("*").order("month"),
   ]);
 
