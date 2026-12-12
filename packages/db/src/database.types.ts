@@ -244,6 +244,35 @@ export type DriverRouteStopRow = {
   created_at: string;
 };
 
+export type PharmacyInvoiceRow = {
+  id: string;
+  pharmacy_id: string;
+  /** Billing month, `YYYY-MM`. */
+  period: string;
+  paid_at: string | null;
+  paid_by: string | null;
+  payment_note: string | null;
+  /** What was owed when it was marked paid; the charges can still move after. */
+  amount_paid: number | null;
+  reminder_count: number;
+  reminder_last_sent_at: string | null;
+  reminder_last_to: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** One row per pharmacy per billing month, aggregated from order_charges. */
+export type PharmacyInvoiceMonthRow = {
+  pharmacy_id: string;
+  period: string;
+  delivered_count: number;
+  failed_count: number;
+  line_count: number;
+  total: number;
+  first_charge_at: string;
+  last_charge_at: string;
+};
+
 export type OrderRow = {
   id: string;
   pharmacy_id: string;
@@ -742,6 +771,7 @@ export type Database = {
       order_events: Tbl<OrderEventRow, Pick<OrderEventRow, "order_id" | "action" | "actor_role"> & Partial<OrderEventRow>>;
       proof_of_delivery: Tbl<ProofOfDeliveryRow, Pick<ProofOfDeliveryRow, "order_id" | "photo_path" | "signature_path"> & Partial<ProofOfDeliveryRow>>;
       order_charges: Tbl<OrderChargeRow, Pick<OrderChargeRow, "order_id" | "pharmacy_id" | "kind" | "amount"> & Partial<OrderChargeRow>>;
+      pharmacy_invoices: Tbl<PharmacyInvoiceRow, Pick<PharmacyInvoiceRow, "pharmacy_id" | "period"> & Partial<PharmacyInvoiceRow>>;
       consultation_requests: Tbl<
         ConsultationRequestRow,
         Pick<ConsultationRequestRow, "pharmacy_id" | "patient_name" | "patient_phone" | "consent_given_at"> & Partial<ConsultationRequestRow>
@@ -788,6 +818,11 @@ export type Database = {
         };
         Relationships: [];
       };
+      /** One row per pharmacy per billing month, so a month of charges across
+       *  every pharmacy cannot be truncated by the PostgREST row cap. */
+      pharmacy_invoice_months: { Row: PharmacyInvoiceMonthRow; Relationships: [] };
+      /** One row per billing month, for the admin month picker. */
+      pharmacy_invoice_periods: { Row: { period: string; pharmacies: number; billed: number }; Relationships: [] };
       orders_admin: { Row: OrderAdminRow; Relationships: [] };
       orders_driver: { Row: OrderDriverRow; Relationships: [] };
     };

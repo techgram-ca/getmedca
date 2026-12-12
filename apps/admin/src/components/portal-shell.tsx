@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { AlertTriangle, BarChart3, Bell, Building2, Car, ClipboardList, DollarSign, FormInput, LayoutDashboard, LifeBuoy, ListChecks, LogOut, MapPin, Menu, MessageSquare, Receipt, Settings, Target, UserCog, X } from "lucide-react";
+import { AlertTriangle, BarChart3, Bell, Building2, Car, ClipboardList, DollarSign, FormInput, LayoutDashboard, LifeBuoy, ListChecks, LogOut, MapPin, Menu, MessageSquare, Receipt, ReceiptText, Settings, Target, UserCog, X } from "lucide-react";
 import { Logo, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
 
@@ -19,6 +19,7 @@ export function PortalShell({ counts, children }: { counts: Counts; children: Re
     { href: "/pharmacies", label: "Pharmacies", icon: Building2, badge: counts.pharmacies },
     { href: "/drivers", label: "Drivers", icon: Car },
     { href: "/managers", label: "Managers", icon: UserCog },
+    { href: "/invoices", label: "Pharmacy invoices", icon: ReceiptText },
     { href: "/pricing", label: "Pricing", icon: DollarSign },
     { href: "/postal-areas", label: "Postal areas", icon: MapPin },
     { href: "/delivery-rates", label: "Delivery rates", icon: Receipt },
