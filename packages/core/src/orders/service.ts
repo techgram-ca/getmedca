@@ -209,8 +209,21 @@ export type ManualOrderInput = {
 
 /**
  * Pharmacy enters an order it took by phone or in store (source = 'manual').
- * The pharmacy already holds the prescription, so the order starts at
- * `accepted`: no OTP, no SLA timer. Consent is attested by the pharmacy.
+ * The pharmacy already holds the prescription, so there is no OTP and no SLA
+ * timer; consent is attested by the pharmacy.
+ *
+ * It starts at `ready_for_delivery` rather than `accepted`. Accepting and
+ * marking ready are the two things a pharmacy does to an order that arrived
+ * from a patient, and it has already done both by the time it finishes this
+ * form: it is holding the prescription, and the form asks the same three
+ * handling questions that marking ready exists to collect. Leaving it at
+ * `accepted` meant every manual order needed one more trip through a dialog
+ * that had nothing left to ask, and until someone made that trip nothing
+ * told an admin a driver was needed.
+ *
+ * Both timestamps are still written. The order really was accepted, at the
+ * same moment it became ready, and anything measuring acceptance would
+ * otherwise read a manual order as never accepted at all.
  */
 export async function createManualOrder(pharmacyId: string, userId: string, input: ManualOrderInput, ctx: Ctx = {}): Promise<OrderRow> {
   const db = dbOf(ctx);
@@ -225,8 +238,9 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       order_type: input.orderType,
       source: "manual",
       created_by: userId,
-      status: "accepted",
+      status: "ready_for_delivery",
       accepted_at: now,
+      ready_at: now,
       phone_verified_at: now,
       consent_given_at: now,
       patient_name: input.patientName,
@@ -248,9 +262,13 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
     .select("*")
     .single();
   if (error) throw error;
+  // Written out step by step rather than as one jump, so the history reads
+  // the same as an order that came from a patient and nothing downstream has
+  // to special-case a status that appeared from nowhere.
   await db.from("order_events").insert([
     { order_id: data.id, from_status: null, to_status: "pending", action: "create_manual", actor_role: "pharmacy", actor_id: pharmacyId },
     { order_id: data.id, from_status: "pending", to_status: "accepted", action: "accept", actor_role: "pharmacy", actor_id: pharmacyId, note: "Entered manually by pharmacy" },
+    { order_id: data.id, from_status: "accepted", to_status: "ready_for_delivery", action: "mark_ready", actor_role: "pharmacy", actor_id: pharmacyId, note: "Ready on entry" },
   ]);
   // Distance then price, same order as an online order: the zone comes from the
   // distance, and the pharmacy should see the price on its own order too.
@@ -259,9 +277,24 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
   });
   const priced = await priceOrder(db, data.id);
 
+  // The same two things marking ready does, because that is what this now is:
+  // the patient is told it is on its way, and an admin is told to find it a
+  // driver. Without the second, a manual order would wait for somebody to
+  // happen to look at the list.
+  const handlingNote = [
+    input.requiresRefrigeration ? "cold chain" : null,
+    input.hasNarcotics ? "narcotics" : null,
+    input.cashToCollect ? "cash to collect" : null,
+  ].filter(Boolean).join(" · ");
+  await pushToAdmins(db, {
+    title: `Ready for a driver — ${shortId(data.id)}`,
+    body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""}`,
+    url: `/orders/${data.id}`,
+    tag: `order-${data.id}`,
+  });
   await notify(db, "order.status", { phone: data.patient_phone }, {
     orderId: shortId(data.id),
-    status: statusLabel("accepted").toLowerCase(),
+    status: "ready for delivery",
     pharmacyName: pharmacy.name,
     estimatedTime: pharmacy.estimated_delivery_time ?? "same day",
   }, { channels: ["sms"] });
