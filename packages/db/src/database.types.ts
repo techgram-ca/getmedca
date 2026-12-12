@@ -11,7 +11,8 @@ type Tbl<Row, Insert = Partial<Row>> = {
   Relationships: [];
 };
 
-export type UserRole = "admin" | "pharmacy" | "driver";
+/** `manager` is dispatch staff: assigns drivers, enters orders for pharmacies. */
+export type UserRole = "admin" | "pharmacy" | "driver" | "manager";
 export type PharmacyStatus = "pending" | "approved" | "inactive";
 export type OrderType = "new" | "transfer";
 export type OrderStatus =
@@ -31,7 +32,8 @@ export type CallbackWindow = "morning" | "afternoon" | "evening";
 export type NotificationChannel = "sms" | "email";
 export type FormAppliesTo = "new_order" | "transfer" | "consultation";
 export type OtpPurpose = "order" | "consultation";
-export type OrderSource = "online" | "manual";
+/** `manual` = the pharmacy typed it in; `staff` = GetMed did, on their behalf. */
+export type OrderSource = "online" | "manual" | "staff";
 /** Zones 1-4 carry a fixed price; Zone 5 (Remote) is priced per km, per order. */
 export type DeliveryZone = "zone1" | "zone2" | "zone3" | "zone4" | "zone5";
 /** How an order's zone was decided. */
@@ -122,6 +124,18 @@ export type IssueRow = {
 };
 
 export type PharmacyIssueRow = { pharmacy_id: string; issue_id: string; price: number | null };
+
+/** Dispatch staff. Deactivated rather than deleted, like a driver. */
+export type ManagerRow = {
+  id: string;
+  user_id: string | null;
+  name: string;
+  phone: string;
+  email: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};
 
 export type DriverRow = {
   id: string;
@@ -620,6 +634,7 @@ export type Database = {
       issues: Tbl<IssueRow, Pick<IssueRow, "name" | "slug"> & Partial<IssueRow>>;
       pharmacy_issues: Tbl<PharmacyIssueRow, Pick<PharmacyIssueRow, "pharmacy_id" | "issue_id"> & Partial<PharmacyIssueRow>>;
       drivers: Tbl<DriverRow, Pick<DriverRow, "name" | "phone" | "email"> & Partial<DriverRow>>;
+      managers: Tbl<ManagerRow, Pick<ManagerRow, "name" | "phone" | "email"> & Partial<ManagerRow>>;
       push_subscriptions: Tbl<
         PushSubscriptionRow,
         Pick<PushSubscriptionRow, "user_id" | "endpoint" | "p256dh" | "auth"> & Partial<PushSubscriptionRow>

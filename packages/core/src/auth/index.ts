@@ -50,6 +50,22 @@ export const requireDriver = cache(async function requireDriver() {
   return { session: s, driver: data, db };
 });
 
+/**
+ * Dispatch-staff context, for the manager app.
+ *
+ * Mirrors `requireDriver`: the role on the profile says what they may do and
+ * the `managers` row says they are still employed to do it, so a role that
+ * somehow reached a profile without an admin creating the row is inert.
+ */
+export const requireManager = cache(async function requireManager() {
+  const s = await requireRole("manager");
+  const db = createServiceClient();
+  const { data } = await db.from("managers").select("*").eq("user_id", s.userId).maybeSingle();
+  if (!data) throw new ForbiddenError("No manager profile for this account");
+  if (!data.active) throw new ForbiddenError("Your manager account is inactive");
+  return { session: s, manager: data, db };
+});
+
 export const requireAdmin = cache(async function requireAdmin() {
   const s = await requireRole("admin");
   return { session: s, db: createServiceClient() };
