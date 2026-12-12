@@ -729,6 +729,64 @@ export async function pickUpOrder(orderId: string, driverId: string, ctx: Ctx = 
 }
 
 /**
+ * Collects everything waiting for this driver at one pharmacy.
+ *
+ * One action because that is one event in the world: the driver is at the
+ * counter and picks up five bags. Doing it five times is five chances to
+ * stop halfway.
+ *
+ * Bag numbers are handed out here, continuing from the highest this driver
+ * already used today, because here is where a parcel physically enters the
+ * car and gets written on. Numbering at assignment instead would mean a
+ * number on a screen for something not yet in their hands.
+ */
+export async function pickUpPharmacyOrders(
+  pharmacyId: string,
+  driverId: string,
+  ctx: Ctx = {},
+): Promise<{ orderId: string; bagNumber: number }[]> {
+  const db = dbOf(ctx);
+  const { data: waiting } = await db
+    .from("orders")
+    .select("id")
+    .eq("pharmacy_id", pharmacyId)
+    .eq("assigned_driver_id", driverId)
+    .eq("status", "ready_for_delivery")
+    .order("created_at");
+  const pending = waiting ?? [];
+  if (!pending.length) {
+    // Not an error: a second tap, or a colleague who got there first.
+    return [];
+  }
+
+  // Today's highest, so the numbering continues across pharmacies instead
+  // of restarting at each counter and putting two number 1s in one car.
+  const since = new Date();
+  since.setHours(0, 0, 0, 0);
+  const { data: used } = await db
+    .from("orders")
+    .select("bag_number")
+    .eq("assigned_driver_id", driverId)
+    .gte("picked_up_at", since.toISOString())
+    .not("bag_number", "is", null)
+    .order("bag_number", { ascending: false })
+    .limit(1);
+  let next = (used?.[0]?.bag_number ?? 0) + 1;
+
+  const out: { orderId: string; bagNumber: number }[] = [];
+  for (const row of pending) {
+    const order = await loadOrder(db, row.id);
+    // One at a time, through the same transition every pickup uses, so the
+    // history and the patient's text are identical however it was started.
+    await db.from("orders").update({ bag_number: next }).eq("id", order.id);
+    await pickUpOrder(order.id, driverId, { db });
+    out.push({ orderId: order.id, bagNumber: next });
+    next += 1;
+  }
+  return out;
+}
+
+/**
  * Driver completes delivery with proof. The price was fixed when the admin set
  * the delivery type, so it is not recalculated here.
  */

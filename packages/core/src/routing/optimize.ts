@@ -222,3 +222,30 @@ export function optimizeRoute(
     unplaceable,
   };
 }
+
+/**
+ * How much further a leg really is than it looks.
+ *
+ * Straight-line ordering is misled by things it cannot see: a ravine, a rail
+ * corridor, a highway with one crossing. Two stops a kilometre apart on the
+ * map can be eight by road, and the ordering put them side by side believing
+ * otherwise.
+ *
+ * The road distances come back anyway when the totals are measured, so this
+ * costs nothing and turns a silent weakness into something on the driver's
+ * screen. A detour factor of 1.3 or so is ordinary city driving; past about
+ * 2.5 there is something in the way.
+ */
+export const DETOUR_FLAG_RATIO = 2.5;
+
+export function detourRatio(roadM: number, straightLineM: number): number | null {
+  // Below a few hundred metres the ratio is noise: a one-way system around
+  // the corner is not a barrier worth telling anybody about.
+  if (straightLineM < 300 || roadM <= 0) return null;
+  return roadM / straightLineM;
+}
+
+export function isMisleadingLeg(roadM: number, straightLineM: number): boolean {
+  const r = detourRatio(roadM, straightLineM);
+  return r != null && r >= DETOUR_FLAG_RATIO;
+}

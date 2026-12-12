@@ -1,30 +1,61 @@
-import Link from "next/link";
-import { ArrowRight, MapPin, Package } from "lucide-react";
 import { requireDriver } from "@getmed/core/auth";
-import { shortId, timeAgo } from "@getmed/core/format";
-import { EmptyState, StatusBadge } from "@getmed/ui";
+import { OrdersByPharmacy, type PharmacyGroup, type DriverOrder } from "@/components/orders-by-pharmacy";
 
-export default async function AssignedOrdersPage() {
+export const dynamic = "force-dynamic";
+
+/**
+ * What to collect, and what is already in the car.
+ *
+ * Grouped by pharmacy because that is how collecting happens: a driver
+ * stands at one counter and takes everything waiting there. A flat list of
+ * orders makes them find the same pharmacy five times.
+ */
+export default async function OrdersPage() {
   const { driver, db } = await requireDriver();
-  const { data: orders } = await db.from("orders_driver").select("*").eq("assigned_driver_id", driver.id).in("status", ["assigned", "picked_up"]).order("assigned_at");
-  const list = orders ?? [];
+  const { data } = await db
+    .from("orders_dispatch")
+    .select("*")
+    .eq("assigned_driver_id", driver.id)
+    .in("status", ["assigned", "picked_up"]);
+
+  const orders = data ?? [];
+  const toOrder = (o: (typeof orders)[number]): DriverOrder => ({
+    id: o.id,
+    patientName: o.patient_name,
+    address: [o.delivery_address_line, o.delivery_city, o.delivery_postal_code].filter(Boolean).join(", "),
+    notes: o.delivery_notes,
+    bagNumber: o.bag_number,
+    status: o.status,
+    handling: {
+      refrigeration: o.requires_refrigeration,
+      narcotics: o.has_narcotics,
+      cash: o.cash_to_collect,
+    },
+  });
+
+  const groups = new Map<string, PharmacyGroup>();
+  for (const o of orders.filter((x) => x.status === "ready_for_delivery" || x.status === "assigned")) {
+    let g = groups.get(o.pharmacy_id);
+    if (!g) {
+      g = {
+        pharmacyId: o.pharmacy_id,
+        name: o.pharmacy_name ?? "Pharmacy",
+        address: o.pharmacy_address,
+        lat: o.pharmacy_lat,
+        lng: o.pharmacy_lng,
+        orders: [],
+      };
+      groups.set(o.pharmacy_id, g);
+    }
+    g.orders.push(toOrder(o));
+  }
+
+  const inCar = orders.filter((o) => o.status === "picked_up").map(toOrder);
+
   return (
-    <div>
-      <h1 className="mb-3 text-lg font-semibold">Today's deliveries <span className="text-ink-400">({list.length})</span></h1>
-      {list.length === 0 ? <EmptyState icon={<Package />} title="Nothing assigned" description="New deliveries appear here as soon as GetMed assigns them to you." /> : (
-        <ul className="space-y-3">
-          {list.map((o) => (
-            <li key={o.id}>
-              <Link href={`/orders/${o.id}`} className="surface block p-4 transition-soft active:scale-[0.99]">
-                <div className="flex items-center justify-between"><span className="font-mono text-sm font-semibold">{shortId(o.id)}</span><StatusBadge status={o.status} /></div>
-                <p className="mt-2 flex items-start gap-2 text-sm"><MapPin className="mt-0.5 size-4 shrink-0 text-brand-600" /><span><span className="block text-xs uppercase tracking-wide text-ink-500">Pickup</span>{o.pharmacy_name} · {o.pharmacy_address_line}</span></p>
-                <p className="mt-2 flex items-start gap-2 text-sm"><ArrowRight className="mt-0.5 size-4 shrink-0 text-ink-400" /><span><span className="block text-xs uppercase tracking-wide text-ink-500">Deliver to</span>{o.patient_name} · {[o.delivery_address_line, o.delivery_city].filter(Boolean).join(", ")}</span></p>
-                <p className="mt-2 text-xs text-ink-500">Assigned {timeAgo(o.assigned_at ?? o.created_at)}</p>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <OrdersByPharmacy
+      groups={[...groups.values()].sort((a, b) => a.name.localeCompare(b.name))}
+      inCar={inCar.sort((a, b) => (a.bagNumber ?? 1e9) - (b.bagNumber ?? 1e9))}
+    />
   );
 }

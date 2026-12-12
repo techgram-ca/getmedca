@@ -163,6 +163,8 @@ export type OrderDispatchRow = {
   assigned_driver_id: string | null;
   driver_name: string | null;
   driver_phone: string | null;
+  /** What is written on the parcel; null until it is picked up. */
+  bag_number: number | null;
 };
 
 export type ManagerRow = {
@@ -237,6 +239,8 @@ export type DriverRouteStopRow = {
   /** Waypoints only; a pickup or delivery reads completion off its order. */
   completed_at: string | null;
   excluded_reason: "deferred" | "handover" | null;
+  /** Road distance to this stop was far above the straight line to it. */
+  misleading_leg: boolean;
   created_at: string;
 };
 

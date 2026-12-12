@@ -204,3 +204,31 @@ test("a long round still finishes quickly and stays legal", () => {
   assert.ok(took < 15000, `took ${took}ms`);
   console.log(`      (120 stops optimized in ${took}ms)`);
 });
+
+// ---------------- where straight-line ordering was misled ----------------
+
+import { detourRatio, isMisleadingLeg } from "./optimize.ts";
+
+test("a leg much longer by road than it looks is flagged", () => {
+  // A kilometre apart on the map, eight by road: something is in the way.
+  assert.equal(isMisleadingLeg(8000, 1000), true);
+  assert.equal(detourRatio(8000, 1000), 8);
+});
+
+test("ordinary city driving is not a barrier", () => {
+  // One-way systems and block structure put most legs around 1.2-1.4.
+  assert.equal(isMisleadingLeg(1300, 1000), false);
+  assert.equal(isMisleadingLeg(2400, 1000), false);
+});
+
+test("short legs are never flagged, however lopsided", () => {
+  // Round the corner and back: a big ratio over a tiny distance is noise,
+  // not a ravine, and flagging it would train the driver to ignore flags.
+  assert.equal(isMisleadingLeg(900, 100), false);
+  assert.equal(detourRatio(900, 100), null);
+});
+
+test("a leg that was never measured says nothing", () => {
+  assert.equal(detourRatio(0, 5000), null);
+  assert.equal(isMisleadingLeg(0, 5000), false);
+});

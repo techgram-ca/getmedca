@@ -139,18 +139,24 @@ export type RouteCostMatrix = {
 /**
  * Every pair of points, for the route solver to search over.
  *
- * Under Mapbox's limit this is one request and the numbers are real road
- * distances. Above it, ordering falls back to straight lines rather than
- * tiling the matrix into requests: a full N×N by tiling costs roughly
- * (N/12)² calls — sixteen for a forty-stop day, a hundred for a hundred-and
- * twenty — which is a bill nobody agreed to for a button a driver may press
- * several times an hour.
+ * Straight lines unless asked otherwise, and the reason is the bill rather
+ * than the request count. Matrix is charged per *element* — per
+ * origin-destination pair — so a 26-point day is 676 elements however few
+ * requests carry them. Three drivers optimizing five times a day comes to
+ * roughly 320,000 a month against a 100,000 free allowance; caching it down
+ * to 78,000 fits three drivers and breaks on the fourth, and an
+ * infrastructure choice that fails on a hiring decision is the wrong one.
  *
- * The ordering suffers a little from that; the reported distance does not.
- * Totals always come from `routeLegs` over the chosen order, which is real
- * roads whatever decided the sequence.
+ * What is lost is a few percent of route length. What is not lost is the
+ * reported distance: totals always come from `routeLegs` over the chosen
+ * order, which is real roads whatever decided the sequence.
+ *
+ * Straight lines are misled by barriers — a ravine, a rail line, a highway
+ * with few crossings. That is visible rather than silent: the leg distances
+ * that come back from `routeLegs` are compared against the straight line,
+ * and a leg far longer than it looks is flagged on the driver's route.
  */
-export async function routeCostMatrix(points: LngLat[]): Promise<RouteCostMatrix> {
+export async function routeCostMatrix(points: LngLat[], roads = false): Promise<RouteCostMatrix> {
   const n = points.length;
   const straight = (): RouteCostMatrix => {
     const distanceM: (number | null)[][] = [];
@@ -170,7 +176,7 @@ export async function routeCostMatrix(points: LngLat[]): Promise<RouteCostMatrix
   };
 
   if (n === 0) return { distanceM: [], durationS: [], source: "road" };
-  if (n > MATRIX_MAX_POINTS) return straight();
+  if (!roads || n > MATRIX_MAX_POINTS) return straight();
 
   const coords = points.map((c) => `${c.lng},${c.lat}`).join(";");
   const params = new URLSearchParams({ annotations: "distance,duration", access_token: token() });
