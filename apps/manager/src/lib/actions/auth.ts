@@ -30,3 +30,21 @@ export async function logout() {
   await supabase.auth.signOut();
   redirect("/login");
 }
+
+/**
+ * The one thing a manager may change about their own account.
+ *
+ * Needed because an admin reset hands over a generated password — readable
+ * down a phone line, but not one anybody wants to keep typing. Without this
+ * there is no way off it.
+ */
+export async function changePassword(_prev: AuthState, fd: FormData): Promise<AuthState> {
+  const parsed = z
+    .object({ password: z.string().min(10, "Use at least 10 characters"), confirm: z.string() })
+    .safeParse(Object.fromEntries(fd.entries()));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid password" };
+  if (parsed.data.password !== parsed.data.confirm) return { error: "Passwords do not match" };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
+  return error ? { error: error.message } : { message: "Password updated" };
+}

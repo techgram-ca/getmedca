@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, LogOut, Map, Truck } from "lucide-react";
+import { ClipboardList, Map, Settings, Truck } from "lucide-react";
 import { cn } from "@getmed/ui";
-import { logout } from "@/lib/actions/auth";
 
 const TABS = [
   { href: "/", label: "Tasks", icon: ClipboardList },
@@ -28,11 +27,13 @@ export function AppShell({ managerName, children }: { managerName: string; child
             <p className="text-xs/4 text-white/70">GetMed Dispatch</p>
             <p className="truncate font-semibold">{managerName}</p>
           </div>
-          <form action={logout}>
-            <button type="submit" aria-label="Sign out" className="cursor-pointer rounded-lg p-2 hover:bg-white/10">
-              <LogOut className="size-5" />
-            </button>
-          </form>
+          <Link
+            href="/settings"
+            aria-label="Settings"
+            className="rounded-lg p-2 text-white no-underline hover:bg-white/10"
+          >
+            <Settings className="size-5" />
+          </Link>
         </div>
       </header>
 
