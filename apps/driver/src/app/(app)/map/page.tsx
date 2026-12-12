@@ -1,0 +1,109 @@
+import { requireDriver } from "@getmed/core/auth";
+import { loadDriverRoute } from "@getmed/core/routing";
+import { DriverMap, type DriverMapPoint } from "@/components/driver-map";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Everything the driver has to reach today.
+ *
+ * Built from the manifest rather than from the stored round, so the map is
+ * right before anyone has optimized anything. Where a round does exist, its
+ * numbers are laid over the same points — the map and the route list must
+ * never disagree about which stop is third.
+ */
+export default async function MapPage() {
+  const { driver, db } = await requireDriver();
+
+  const [{ data: rows }, view] = await Promise.all([
+    db.from("orders_dispatch").select("*").eq("assigned_driver_id", driver.id).in("status", ["assigned", "picked_up"]),
+    loadDriverRoute(db, driver.id),
+  ]);
+
+  const seqByOrder = new Map<string, number>();
+  const seqByPharmacy = new Map<string, number>();
+  for (const s of view.stops) {
+    if (s.seq == null) continue;
+    if (s.kind === "delivery" && s.orderId) seqByOrder.set(s.orderId, s.seq);
+    if (s.kind === "pickup" && s.pharmacyId) seqByPharmacy.set(s.pharmacyId, s.seq);
+  }
+
+  const points: DriverMapPoint[] = [];
+
+  // One pickup per counter, and only while something of theirs is still on
+  // it: a pharmacy already emptied is a stop the driver should not drive to.
+  const toCollect = new Map<string, { name: string; address: string; lat: number; lng: number; count: number }>();
+  for (const r of rows ?? []) {
+    if (r.status !== "assigned" || r.pharmacy_lat == null || r.pharmacy_lng == null) continue;
+    const got = toCollect.get(r.pharmacy_id);
+    if (got) got.count += 1;
+    else {
+      toCollect.set(r.pharmacy_id, {
+        name: r.pharmacy_name ?? "Pharmacy",
+        address: r.pharmacy_address ?? "",
+        lat: r.pharmacy_lat,
+        lng: r.pharmacy_lng,
+        count: 1,
+      });
+    }
+  }
+  for (const [pharmacyId, p] of toCollect) {
+    points.push({
+      id: `pickup:${pharmacyId}`,
+      kind: "pickup",
+      lat: p.lat,
+      lng: p.lng,
+      title: p.name,
+      address: p.address,
+      seq: seqByPharmacy.get(pharmacyId) ?? null,
+      bagNumber: null,
+      parcelCount: p.count,
+      inCar: false,
+      done: false,
+      cold: false,
+    });
+  }
+
+  for (const r of rows ?? []) {
+    if (r.delivery_lat == null || r.delivery_lng == null) continue;
+    points.push({
+      id: `delivery:${r.id}`,
+      kind: "delivery",
+      lat: r.delivery_lat,
+      lng: r.delivery_lng,
+      title: r.patient_name ?? "Delivery",
+      address: [r.delivery_address_line, r.delivery_city, r.delivery_postal_code].filter(Boolean).join(", "),
+      seq: seqByOrder.get(r.id) ?? null,
+      bagNumber: r.bag_number,
+      parcelCount: 0,
+      inCar: r.status === "picked_up",
+      done: false,
+      cold: r.requires_refrigeration,
+    });
+  }
+
+  // Stops a person added by hand — a handover point, a depot — belong on the
+  // map too, or the driver's own additions are invisible on the tab they
+  // navigate from.
+  for (const s of view.stops) {
+    if (s.kind !== "waypoint" || s.lat == null || s.lng == null) continue;
+    points.push({
+      id: s.id,
+      kind: "waypoint",
+      lat: s.lat,
+      lng: s.lng,
+      title: s.label,
+      address: s.addressLine ?? "",
+      seq: s.seq,
+      bagNumber: null,
+      parcelCount: 0,
+      inCar: false,
+      done: !!s.completedAt,
+      cold: false,
+    });
+  }
+
+  const missing = (rows ?? []).filter((r) => r.delivery_lat == null || r.delivery_lng == null).length;
+
+  return <DriverMap points={points} token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN} missing={missing} />;
+}

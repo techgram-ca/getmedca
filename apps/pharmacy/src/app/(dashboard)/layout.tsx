@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { ForbiddenError, UnauthorizedError } from "@getmed/core/errors";
+import { logout } from "@/lib/actions/auth";
 import { requirePharmacy } from "@getmed/core/auth";
 import { getPlatformSettings } from "@getmed/core/settings";
-import { Alert } from "@getmed/ui";
+import { Alert, NoAccess } from "@getmed/ui";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { RealtimeOrders } from "@/components/realtime-orders";
 
@@ -11,8 +13,16 @@ export default async function DashboardLayout({ children }: { children: React.Re
   let ctx: Awaited<ReturnType<typeof requirePharmacy>>;
   try {
     ctx = await requirePharmacy();
-  } catch {
-    redirect("/login");
+  } catch (err) {
+    // Not signed in at all: the login page is the right place, and there is
+    // no cookie for the proxy to bounce back on.
+    if (err instanceof UnauthorizedError) redirect("/login");
+    // Signed in, with the role on the profile, and still refused — no
+    // pharmacy record, or one that has been switched off. Redirecting here
+    // would loop: the proxy only reads the role, so /login sends them
+    // straight back. Say so and let them end the session.
+    if (err instanceof ForbiddenError) return <NoAccess message={err.message} signOut={logout} />;
+    throw err;
   }
   const { pharmacy, db } = ctx;
   if (!pharmacy.submitted_at) redirect("/signup");

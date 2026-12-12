@@ -5,6 +5,7 @@ import { requireAdmin } from "@getmed/core/auth";
 import { formatDate, shortId } from "@getmed/core/format";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader, StatusBadge, TBody, TD, TH, THead, TR, Table } from "@getmed/ui";
 import { DriverActiveToggle } from "@/components/driver-active-toggle";
+import { DriverPasswordReset } from "@/components/driver-password-reset";
 import { adminOrders, withNames } from "@/lib/queries";
 
 export default async function DriverDetail({ params }: { params: Promise<{ driverId: string }> }) {
@@ -15,7 +16,7 @@ export default async function DriverDetail({ params }: { params: Promise<{ drive
   const orders = await withNames(db, (await adminOrders(db).eq("assigned_driver_id", d.id).order("created_at", { ascending: false }).limit(100)).data ?? []);
   return (
     <div>
-      <PageHeader title={<span className="flex items-center gap-3">{d.name}<Badge tone={d.active ? "success" : "neutral"}>{d.active ? "Active" : "Inactive"}</Badge></span>} description={`${d.phone} · ${d.email}`} actions={<DriverActiveToggle driverId={d.id} active={d.active} />} />
+      <PageHeader title={<span className="flex items-center gap-3">{d.name}<Badge tone={d.active ? "success" : "neutral"}>{d.active ? "Active" : "Inactive"}</Badge></span>} description={`${d.phone} · ${d.email}`} actions={<span className="flex gap-2"><DriverPasswordReset driverId={d.id} name={d.name} /><DriverActiveToggle driverId={d.id} active={d.active} /></span>} />
       <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
         <Card className="self-start">
           <CardHeader><CardTitle>Vehicle & documents</CardTitle></CardHeader>

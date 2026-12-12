@@ -2,32 +2,116 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { History, Package, Settings, Users } from "lucide-react";
+import { useState } from "react";
+import { History, Map, Menu, Package, Route, Settings, X } from "lucide-react";
 import { Logo, cn } from "@getmed/ui";
+import { logout } from "@/lib/actions/auth";
 
+/**
+ * Three tabs, because three things are the job: what to collect, where it
+ * all is, and what order to drive it in. Everything else is occasional and
+ * lives behind the menu, where it costs a tap instead of a quarter of the
+ * bar a driver uses all day with one thumb.
+ */
 const TABS = [
-  { href: "/", label: "Deliveries", icon: Package },
-  { href: "/history", label: "History", icon: History },
-  { href: "/drivers", label: "Drivers", icon: Users },
+  { href: "/", label: "Orders", icon: Package },
+  { href: "/map", label: "Map", icon: Map },
+  { href: "/route", label: "Route", icon: Route },
+];
+
+const MENU = [
+  { href: "/history", label: "Delivery history", icon: History },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 export function AppShell({ driverName, children }: { driverName: string; children: React.ReactNode }) {
   const pathname = usePathname();
+
+  // The menu remembers which page it was opened on rather than being closed
+  // by an effect, so any navigation closes it — a back swipe included — and
+  // the driver never lands on a page hidden behind a sheet.
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  const open = openAt === pathname;
+  const close = () => setOpenAt(null);
+
   return (
     <div className="mx-auto flex min-h-screen max-w-lg flex-col">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-white/90 px-4 backdrop-blur border-b border-ink-200" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <header
+        className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-ink-200 bg-white/90 px-3 backdrop-blur"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <button
+          type="button"
+          aria-label="Menu"
+          aria-expanded={open}
+          className="cursor-pointer rounded-lg p-2 text-ink-700 hover:bg-ink-100"
+          onClick={() => setOpenAt(open ? null : pathname)}
+        >
+          {open ? <X className="size-5" /> : <Menu className="size-5" />}
+        </button>
         <Logo size="sm" />
-        <span className="truncate text-sm text-ink-600">{driverName}</span>
+        <span className="max-w-28 truncate text-sm text-ink-600">{driverName}</span>
       </header>
+
+      {open ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="fixed inset-0 z-20 cursor-default bg-ink-950/20"
+            onClick={close}
+          />
+          <nav
+            aria-label="More"
+            className="fixed inset-x-0 z-30 mx-auto max-w-lg border-b border-ink-200 bg-white p-2 shadow-card"
+            style={{ top: "calc(3.5rem + env(safe-area-inset-top))" }}
+          >
+            {MENU.map((m) => (
+              <Link
+                key={m.href}
+                href={m.href}
+                className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-700 no-underline hover:bg-ink-50"
+              >
+                <m.icon className="size-5 text-ink-400" /> {m.label}
+              </Link>
+            ))}
+            <form action={logout}>
+              <button
+                type="submit"
+                className="w-full cursor-pointer rounded-lg px-3 py-3 text-left text-sm font-medium text-danger-500 hover:bg-ink-50"
+              >
+                Sign out
+              </button>
+            </form>
+          </nav>
+        </>
+      ) : null}
+
       <main className="flex-1 px-4 py-4 pb-24">{children}</main>
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Driver app">
-        <div className="mx-auto grid max-w-lg grid-cols-4">
+
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        aria-label="Driver app"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-3">
           {TABS.map((t) => {
-            const active = t.href === "/" ? pathname === "/" || pathname.startsWith("/orders") : pathname.startsWith(t.href);
+            const active =
+              t.href === "/" ? pathname === "/" || pathname.startsWith("/orders") : pathname.startsWith(t.href);
             return (
-              <Link key={t.href} href={t.href} className={cn("flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium transition-soft", active ? "text-brand-700" : "text-ink-500")}>
-                <t.icon className="size-5" /> {t.label}
+              <Link
+                key={t.href}
+                href={t.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium no-underline transition-soft",
+                  active ? "text-brand-700" : "text-ink-500",
+                )}
+              >
+                <span className={cn("rounded-full px-5 py-1", active && "bg-brand-50")}>
+                  <t.icon className="size-5" />
+                </span>
+                {t.label}
               </Link>
             );
           })}
