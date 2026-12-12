@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, ChevronLeft, ChevronRight, MapPin, Package, Snowflake, Pill, Banknote, Truck } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MapPin, Package, Plus, Snowflake, Pill, Banknote, Truck } from "lucide-react";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
@@ -100,6 +101,14 @@ export function TaskBoard({
           ))
         )}
       </div>
+
+      <Link
+        href="/new"
+        aria-label="Raise an order for a pharmacy"
+        className="fixed bottom-[max(5.5rem,calc(5rem+env(safe-area-inset-bottom)))] right-4 z-10 grid size-14 place-items-center rounded-full bg-brand-600 text-white no-underline shadow-card transition-soft hover:bg-brand-700"
+      >
+        <Plus className="size-7" />
+      </Link>
     </div>
   );
 }

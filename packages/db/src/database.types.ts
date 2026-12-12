@@ -242,6 +242,8 @@ export type OrderRow = {
   delivery_type_set_at: string | null;
   /** Response window this order was given, in minutes. Null predates the column. */
   sla_minutes: number | null;
+  /** Why GetMed raised this order itself. Set for source = 'staff'. */
+  created_reason: string | null;
   delivery_price_source: DeliveryPriceSource | null;
   delivery_quote_min: number | null;
   delivery_quote_max: number | null;

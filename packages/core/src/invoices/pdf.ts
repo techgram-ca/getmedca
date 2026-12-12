@@ -61,8 +61,8 @@ export async function renderInvoicePdf(inv: InvoiceSummary): Promise<Uint8Array>
   text("Every delivery", 40, 11, bold);
   y -= 16;
   text("Order", 40, 10, bold, gray);
-  text("Delivered", 140, 10, bold, gray);
-  text("Type", 340, 10, bold, gray);
+  text("Delivered", 240, 10, bold, gray);
+  text("Type", 380, 10, bold, gray);
   text("Fee", 460, 10, bold, gray);
   y -= 6;
   page.drawLine({ start: { x: 40, y }, end: { x: 572, y }, thickness: 0.5, color: gray });
@@ -74,8 +74,11 @@ export async function renderInvoicePdf(inv: InvoiceSummary): Promise<Uint8Array>
       y = 740;
     }
     text(shortId(line.orderId), 40, 10);
-    text(formatDate(line.deliveredAt), 140, 10);
-    text(zoneLabel(line.type), 340, 10);
+    // Said on the line itself, not in a footnote: this is the one a pharmacy
+    // will not recognise, because they did not raise it.
+    if (line.source === "staff") text("raised by GetMed", 110, 8, font, gray);
+    text(formatDate(line.deliveredAt), 240, 10);
+    text(zoneLabel(line.type), 380, 10);
     text(formatCurrency(line.fee), 460, 10);
     y -= 16;
   }

@@ -243,6 +243,128 @@ export type ManualOrderInput = {
   cashToCollect?: number | null;
 };
 
+export type StaffOrderInput = ManualOrderInput & {
+  /** Which pharmacy this is for and will be billed. */
+  pharmacyId: string;
+  /** Typed, not computed. See createStaffOrder for why. */
+  deliveryFee: number;
+  /** Optional. Only for grouping on the invoice; not what sets the price. */
+  zone?: DeliveryZone | null;
+  /** Why GetMed is raising this, kept against the order. */
+  reason: string;
+};
+
+/**
+ * GetMed raises an order on a pharmacy's behalf (source = 'staff').
+ *
+ * The case this exists for: a delivery failed, the patient rings and asks
+ * for it somewhere else, and a dispatcher sends it out again to a new
+ * address. The price is typed rather than computed because the engine
+ * prices the counter to a patient, and this trip is neither — it may start
+ * from wherever the driver got to, and it is going somewhere the pharmacy
+ * never quoted on.
+ *
+ * That last part is why `reason` is required and why the source is its own
+ * value rather than 'manual'. The pharmacy is billed for a trip it did not
+ * agree to, so the order has to say, in its own row, who raised it and what
+ * they were told — and the invoice has to show it was ours, not theirs.
+ *
+ * Consent is attested by GetMed here, where a manual order's is attested by
+ * the pharmacy. Same timestamp, different person behind it; `created_by`
+ * and `created_reason` are the difference.
+ */
+export async function createStaffOrder(userId: string, input: StaffOrderInput, ctx: Ctx = {}): Promise<OrderRow> {
+  const db = dbOf(ctx);
+  const pharmacy = await loadPharmacy(db, input.pharmacyId);
+  if (!pharmacy) throw new NotFoundError("Pharmacy not found");
+  const reason = input.reason.trim();
+  if (reason.length < 4) throw new AppError("Say why GetMed is raising this order");
+  if (!Number.isFinite(input.deliveryFee) || input.deliveryFee < 0) {
+    throw new AppError("Enter the delivery price for this order");
+  }
+
+  const now = new Date().toISOString();
+  const a = input.deliveryAddress;
+  const fee = round2(input.deliveryFee);
+  const { data, error } = await db
+    .from("orders")
+    .insert({
+      pharmacy_id: input.pharmacyId,
+      order_type: input.orderType,
+      source: "staff",
+      created_by: userId,
+      created_reason: reason,
+      status: "ready_for_delivery",
+      accepted_at: now,
+      ready_at: now,
+      phone_verified_at: now,
+      consent_given_at: now,
+      patient_name: input.patientName,
+      patient_phone: input.patientPhone,
+      patient_dob: input.patientDob || null,
+      delivery_address_line: a.line,
+      delivery_city: a.city ?? null,
+      delivery_postal_code: a.postalCode ?? null,
+      delivery_location: a.lat != null && a.lng != null ? `SRID=4326;POINT(${a.lng} ${a.lat})` : null,
+      delivery_notes: input.deliveryNotes || null,
+      allergies: input.allergies || null,
+      requires_refrigeration: input.requiresRefrigeration ?? false,
+      has_narcotics: input.hasNarcotics ?? false,
+      cash_to_collect: input.cashToCollect ?? null,
+      transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
+      transfer_from_phone: input.transferFromPhone || null,
+      transfer_prescription_number: input.transferPrescriptionNumber || null,
+      // Snapshotted here and never repriced: a typed price is a decision
+      // somebody made, and a later pricing change must not overwrite it.
+      delivery_type: input.zone ?? null,
+      delivery_type_set_at: now,
+      delivery_fee_charged: fee,
+      delivery_price_source: "manual",
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  await db.from("order_events").insert([
+    { order_id: data.id, from_status: null, to_status: "pending", action: "create_staff", actor_role: "manager", actor_id: userId, note: reason },
+    { order_id: data.id, from_status: "pending", to_status: "accepted", action: "accept", actor_role: "manager", actor_id: userId, note: "Raised by GetMed on the pharmacy's behalf" },
+    { order_id: data.id, from_status: "accepted", to_status: "ready_for_delivery", action: "mark_ready", actor_role: "manager", actor_id: userId, note: "Ready on entry" },
+  ]);
+
+  // Distance for the map and the driver's route — never for the price, which
+  // is already set. A failure here leaves a pin off a map, not a free order.
+  await ensureOrderRoute(db, data.id).catch((e) => {
+    console.error("[route] failed to compute delivery distance", e instanceof Error ? e.message : e);
+  });
+
+  const handlingNote = [
+    input.requiresRefrigeration ? "cold chain" : null,
+    input.hasNarcotics ? "narcotics" : null,
+    input.cashToCollect ? "cash to collect" : null,
+  ].filter(Boolean).join(" · ");
+  await Promise.all([
+    notify(db, "order.status", { phone: data.patient_phone }, {
+      orderId: shortId(data.id),
+      status: "ready for delivery",
+      pharmacyName: pharmacy.name,
+      estimatedTime: pharmacy.estimated_delivery_time ?? "same day",
+    }, { channels: ["sms"] }),
+    pushToAdmins(db, {
+      title: `Raised by GetMed — ${shortId(data.id)}`,
+      body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""} · ${formatCurrency(fee)}`,
+      url: `/orders/${data.id}`,
+      tag: `order-${data.id}`,
+    }),
+    pushToManagers(db, {
+      title: `Ready for a driver — ${shortId(data.id)}`,
+      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      url: `/?order=${data.id}`,
+      tag: `order-${data.id}`,
+    }, { exceptUserId: userId }),
+  ]);
+  return data;
+}
+
 /**
  * Pharmacy enters an order it took by phone or in store (source = 'manual').
  * The pharmacy already holds the prescription, so there is no OTP and no SLA
@@ -564,8 +686,12 @@ export async function assignDriver(
 ) {
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
-  if (!order.delivery_type) {
-    throw new AppError("Set the delivery zone before assigning a driver", 409, "delivery_zone_required");
+  // A price, not a zone. The point of the guard is that nobody drives a
+  // delivery nobody has costed; a staff order is priced by hand and may
+  // carry no zone at all, and refusing it would have been the guard
+  // misreading its own purpose.
+  if (order.delivery_fee_charged == null) {
+    throw new AppError("Set the delivery price before assigning a driver", 409, "delivery_price_required");
   }
   const { data: driver } = await db.from("drivers").select("*").eq("id", driverId).eq("active", true).maybeSingle();
   if (!driver) throw new NotFoundError("Driver not found or inactive");
