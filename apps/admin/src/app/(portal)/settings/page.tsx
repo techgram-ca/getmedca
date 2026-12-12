@@ -1,11 +1,13 @@
 import { requireAdmin } from "@getmed/core/auth";
+import { pushHealth } from "@getmed/core/notifications";
 import { getPlatformSettings } from "@getmed/core/settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, PageHeader } from "@getmed/ui";
+import { PushHealthPanel } from "@/components/push-health";
 import { LaunchForm, PasswordForm, PlatformSettingsForm } from "@/components/settings-forms";
 
 export default async function SettingsPage() {
   const { db, session } = await requireAdmin();
-  const s = await getPlatformSettings(db);
+  const [s, health] = await Promise.all([getPlatformSettings(db), pushHealth(db, session.userId)]);
   return (
     <div className="max-w-2xl space-y-6">
       <PageHeader title="Settings" />
@@ -19,6 +21,13 @@ export default async function SettingsPage() {
       <Card>
         <CardHeader><CardTitle>Platform settings</CardTitle><CardDescription>Applied at query time — no reprocessing needed. Delivery prices live on the Pricing page.</CardDescription></CardHeader>
         <CardContent><PlatformSettingsForm searchResultLimit={Number(s.search_result_limit)} slaMinutes={s.sla_minutes} /></CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Phone notifications</CardTitle>
+          <CardDescription>What has to be true for a notification to reach a phone, and a way to prove it does.</CardDescription>
+        </CardHeader>
+        <CardContent><PushHealthPanel health={health} /></CardContent>
       </Card>
       <Card>
         <CardHeader><CardTitle>Admin account</CardTitle><CardDescription>Signed in as {session.email}. Single admin user.</CardDescription></CardHeader>

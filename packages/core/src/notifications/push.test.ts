@@ -69,7 +69,9 @@ test("a misconfigured VAPID key cannot take the order down with it", async () =>
   process.env.VAPID_PRIVATE_KEY = "also-not-real";
   process.env.VAPID_SUBJECT = "mailto:support@getmed.ca";
   try {
-    assert.equal(await pushToUsers(fakeDb, ["u1"], { title: "t", body: "b" }), 0);
+    const r = await pushToUsers(fakeDb, ["u1"], { title: "t", body: "b" });
+    assert.equal(r.delivered, 0);
+    assert.ok(r.failure, "a zero must now say why");
   } finally {
     restore();
   }
@@ -80,7 +82,9 @@ test("a subject without a scheme is the same story", async () => {
   process.env.VAPID_PRIVATE_KEY = "A".repeat(43);
   process.env.VAPID_SUBJECT = "support@getmed.ca";
   try {
-    assert.equal(await pushToUsers(fakeDb, ["u1"], { title: "t", body: "b" }), 0);
+    const r = await pushToUsers(fakeDb, ["u1"], { title: "t", body: "b" });
+    assert.equal(r.delivered, 0);
+    assert.ok(r.failure, "a zero must now say why");
   } finally {
     restore();
   }
@@ -89,7 +93,9 @@ test("a subject without a scheme is the same story", async () => {
 test("no VAPID configured at all is simply nothing to do", async () => {
   for (const k of VAPID) delete process.env[k];
   try {
-    assert.equal(await pushToUsers(fakeDb, ["u1"], { title: "t", body: "b" }), 0);
+    const r = await pushToUsers(fakeDb, ["u1"], { title: "t", body: "b" });
+    assert.equal(r.delivered, 0);
+    assert.ok(r.failure, "a zero must now say why");
   } finally {
     restore();
   }
