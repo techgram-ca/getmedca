@@ -25,11 +25,23 @@ self.addEventListener("fetch", (e) => {
   // goes to the network every time, because it is somebody's live data.
   if (req.mode === "navigate") e.respondWith(fetch(req).catch(() => caches.match("/offline")));
 });
+/* Nudges any window that is already open to refetch.
+ *
+ * The push is what reaches a phone in a pocket; this is what reaches the one
+ * on the counter with the app still up. It also covers the change a live
+ * query cannot see: a delivery taken away from a driver stops matching their
+ * filter, so no row event is ever sent for it. */
+function tellOpenWindows() {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) c.postMessage({ type: "getmed:refresh" });
+  });
+}
+
 self.addEventListener("push", (e) => {
   const data = (() => {
     try { return e.data ? e.data.json() : {}; } catch { return {}; }
   })();
-  e.waitUntil(
+  e.waitUntil(Promise.all([
     self.registration.showNotification(data.title || "GetMed Manager", {
       body: data.body || "Something needs your attention.",
       icon: "/icons/icon-192.png",
@@ -39,7 +51,8 @@ self.addEventListener("push", (e) => {
       tag: data.tag || undefined,
       data: { url: data.url || "/" },
     }),
-  );
+    tellOpenWindows(),
+  ]));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
