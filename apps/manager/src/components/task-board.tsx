@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, ChevronLeft, ChevronRight, MapPin, Package, Plus, Snowflake, Pill, Banknote, Truck } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Snowflake, Pill, Banknote, Truck, UserMinus } from "lucide-react";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
 import { Badge, Button, EmptyState, Select, cn, toast } from "@getmed/ui";
-import { assignDeliveries } from "@/lib/actions/dispatch";
+import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
 
 type Driver = { id: string; name: string; phone: string; active: boolean };
 type Tab = "unassigned" | "assigned" | "completed";
@@ -134,6 +134,43 @@ function TaskCard({
   const [openStop, setOpenStop] = useState<string | null>(null);
   const waiting = unassignedCount(task);
   const done = task.stops.filter((s) => s.status === "delivered").length;
+  // Assigned but not yet in a van: the only ones that can come back.
+  const takeBackable = task.stops.filter((s) => s.driver && s.status === "assigned");
+
+  // Which stop's driver is being changed. Separate from openStop, which is
+  // "give this one a driver": the same control, a different sentence.
+  const [movingStop, setMovingStop] = useState<string | null>(null);
+
+  const report = (r: Awaited<ReturnType<typeof assignDeliveries>>, verb: string) => {
+    if (!r.ok) {
+      toast.error(r.error);
+      return;
+    }
+    const failed = r.outcomes.filter((o) => !o.ok);
+    const ok = r.outcomes.length - failed.length;
+    if (ok) toast.success(`${ok} ${ok === 1 ? "delivery" : "deliveries"} ${verb}`);
+    // Named, not counted: "3 of 5" is not something you can act on.
+    for (const f of failed) toast.error(`${f.orderId.slice(0, 8)}: ${f.error}`);
+  };
+
+  const move = (orderId: string, to: string) =>
+    start(async () => {
+      const r = await moveDelivery(orderId, to);
+      if (!r.ok) {
+        toast.error(r.error ?? "Could not move this delivery");
+        return;
+      }
+      toast.success("Moved to the new driver");
+      setMovingStop(null);
+      onDone();
+    });
+
+  const takeBack = (orderIds: string[]) =>
+    start(async () => {
+      report(await unassignDeliveries(orderIds), "back in the ready queue");
+      setMovingStop(null);
+      onDone();
+    });
 
   const assign = (orderIds: string[], to: string) =>
     start(async () => {
@@ -196,9 +233,42 @@ function TaskCard({
             <Handling handling={stop.handling} />
 
             {stop.driver ? (
-              <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-brand-700">
-                <Truck className="size-3.5" /> {stop.driver.name}
-              </p>
+              <>
+                <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-brand-700">
+                  <Truck className="size-3.5" />
+                  {stop.status === "picked_up" ? `In ${stop.driver.name}'s van` : stop.driver.name}
+                </p>
+                {readOnly ? null : movingStop === stop.orderId ? (
+                  <>
+                    <DriverPicker
+                      drivers={drivers.filter((d) => d.id !== stop.driver?.id)}
+                      pending={pending}
+                      onCancel={() => setMovingStop(null)}
+                      onPick={(to) => move(stop.orderId, to)}
+                      label="Move to"
+                    />
+                    {stop.status === "picked_up" ? (
+                      <p className="mt-1.5 text-[11px] text-amber-700">
+                        The bag is already collected. Moving it changes who owes it to the patient — both drivers are
+                        told, and the handover still happens in the street.
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="mt-2 flex gap-2">
+                    <Button size="sm" variant="outline" className="flex-1" onClick={() => setMovingStop(stop.orderId)}>
+                      <Pencil /> Change driver
+                    </Button>
+                    {/* A collected parcel cannot be un-collected, so there is
+                        nothing here to take back — only somewhere to move it. */}
+                    {stop.status === "picked_up" ? null : (
+                      <Button size="sm" variant="ghost" disabled={pending} onClick={() => takeBack([stop.orderId])}>
+                        <UserMinus /> Take back
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </>
             ) : readOnly ? null : openStop === stop.orderId ? (
               <DriverPicker
                 drivers={drivers}
@@ -226,6 +296,22 @@ function TaskCard({
             onPick={(to) => assign(task.stops.filter((s) => !s.driver).map((s) => s.orderId), to)}
             label={`Assign all ${waiting} to`}
           />
+        </div>
+      ) : null}
+
+      {/* The whole run at once, which is the shape of the problem when a
+          driver calls in sick halfway through a morning. */}
+      {!readOnly && takeBackable.length > 1 ? (
+        <div className="border-t border-ink-100 p-3">
+          <Button
+            size="sm"
+            variant="outline"
+            className="w-full"
+            disabled={pending}
+            onClick={() => takeBack(takeBackable.map((s) => s.orderId))}
+          >
+            <UserMinus /> Take all {takeBackable.length} back off {task.driver?.name ?? "their drivers"}
+          </Button>
         </div>
       ) : null}
     </div>

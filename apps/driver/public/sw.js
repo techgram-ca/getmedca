@@ -19,6 +19,18 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return res; })));
   }
 });
+/* Nudges any window that is already open to refetch.
+ *
+ * The push is what reaches a phone in a pocket; this is what reaches the one
+ * on the counter with the app still up. It also covers the change a live
+ * query cannot see: a delivery taken away from a driver stops matching their
+ * filter, so no row event is ever sent for it. */
+function tellOpenWindows() {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) c.postMessage({ type: "getmed:refresh" });
+  });
+}
+
 self.addEventListener("push", (e) => {
   // A payload that will not parse must still raise something: the browser
   // requires a notification for every push, and a silent failure here shows
@@ -26,13 +38,16 @@ self.addEventListener("push", (e) => {
   const data = (() => {
     try { return e.data ? e.data.json() : {}; } catch { return {}; }
   })();
-  e.waitUntil(self.registration.showNotification(data.title || "GetMed Driver", {
-    body: data.body || "You have a new delivery.",
-    icon: "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
-    tag: data.tag || undefined,
-    data: { url: data.url || "/" },
-  }));
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(data.title || "GetMed Driver", {
+      body: data.body || "You have a new delivery.",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: data.tag || undefined,
+      data: { url: data.url || "/" },
+    }),
+    tellOpenWindows(),
+  ]));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

@@ -173,7 +173,10 @@ function OrderRow({ order, drivers }: { order: AdminOrderRow; drivers: DriverOpt
   const needsPrice = order.delivery_fee_charged == null;
   const typed = Number(price);
   const priceOk = !needsPrice || price.trim() === "" || Number.isFinite(typed);
-  const canAssign = ASSIGNABLE.includes(order.status) && order.delivery_type != null;
+  // A price, not a zone, is what the service insists on: a staff order is
+  // priced by hand and may carry no zone at all. Gating on the zone here
+  // hid the driver picker for exactly those orders.
+  const canAssign = ASSIGNABLE.includes(order.status) && (!needsPrice || price.trim() !== "");
 
   const save = () =>
     start(async () => {

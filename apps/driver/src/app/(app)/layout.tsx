@@ -4,6 +4,7 @@ import { logout } from "@/lib/actions/auth";
 import { requireDriver } from "@getmed/core/auth";
 import { NoAccess, PushOptIn } from "@getmed/ui";
 import { AppShell } from "@/components/app-shell";
+import { LiveDeliveries } from "@/components/live-deliveries";
 import { savePushSubscription } from "@/lib/actions/orders";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     throw err;
   }
   return (
-    <AppShell driverName={ctx.driver.name}>
+    <AppShell
+      driverName={ctx.driver.name}
+      // Read once per request on the server, not during a React render: this
+      // is a dynamic page, so it is a fresh number every time the round is
+      // built, and that is what the staleness clock measures.
+      // eslint-disable-next-line react-hooks/purity
+      loadedAt={Date.now()}
+    >
       {/* Whether this phone is subscribed is read from the phone, not
           from the driver's row: a driver signed in on two is subscribed on
           each separately. */}
@@ -33,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         message="Get notified on this phone when you're assigned a delivery."
         save={savePushSubscription}
       />
+      <LiveDeliveries driverId={ctx.driver.id} />
       {children}
     </AppShell>
   );

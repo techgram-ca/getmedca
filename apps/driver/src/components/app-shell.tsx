@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { History, Map, Menu, Package, Route, Settings, X } from "lucide-react";
-import { Logo, cn } from "@getmed/ui";
+import { Logo, RefreshButton, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
 
 /**
@@ -24,8 +24,18 @@ const MENU = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function AppShell({ driverName, children }: { driverName: string; children: React.ReactNode }) {
+export function AppShell({
+  driverName,
+  loadedAt,
+  children,
+}: {
+  driverName: string;
+  /** When the server last built this page, for the staleness clock. */
+  loadedAt: number;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
+  const router = useRouter();
 
   // The menu remembers which page it was opened on rather than being closed
   // by an effect, so any navigation closes it — a back swipe included — and
@@ -50,7 +60,7 @@ export function AppShell({ driverName, children }: { driverName: string; childre
           {open ? <X className="size-5" /> : <Menu className="size-5" />}
         </button>
         <Logo size="sm" />
-        <span className="max-w-28 truncate text-sm text-ink-600">{driverName}</span>
+        <RefreshButton loadedAt={loadedAt} onRefresh={() => router.refresh()} tone="dark" />
       </header>
 
       {open ? (
@@ -66,6 +76,7 @@ export function AppShell({ driverName, children }: { driverName: string; childre
             className="fixed inset-x-0 z-30 mx-auto max-w-lg border-b border-ink-200 bg-white p-2 shadow-card"
             style={{ top: "calc(3.5rem + env(safe-area-inset-top))" }}
           >
+            <p className="px-3 pb-2 pt-1 text-sm font-semibold text-ink-900">{driverName}</p>
             {MENU.map((m) => (
               <Link
                 key={m.href}
