@@ -214,9 +214,16 @@ export type DriverRouteRow = {
   /** Whole round, commute included. */
   total_distance_m: number | null;
   total_duration_s: number | null;
-  /** First pickup to last delivery. */
+  /** First pickup to last drop, in the order being driven now. */
   working_distance_m: number | null;
   working_duration_s: number | null;
+  /** The same segment as the solver ordered it. Survives manual reordering. */
+  planned_distance_m: number | null;
+  planned_duration_s: number | null;
+  /** When the driver last dragged a stop; null while the round is as planned. */
+  reordered_at: string | null;
+  /** When the driver confirmed where they finish. Asked once a day. */
+  end_confirmed_at: string | null;
   /** Whether the ordering used road distances or fell back to straight lines. */
   ordered_by: "road" | "straight-line";
   optimized_at: string | null;
