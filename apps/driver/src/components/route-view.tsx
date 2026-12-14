@@ -4,15 +4,27 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
-  Check, Clock, CornerUpRight, Flag, MapPin, Navigation, Package,
-  Plus, Route as RouteIcon, TriangleAlert, Undo2, UserRoundPlus, X,
+  DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  ArrowRight, Check, Clock, CornerUpRight, Flag, GripVertical, House, MapPin, Navigation,
+  Package, Plus, Route as RouteIcon, TriangleAlert, Undo2, UserRoundPlus, X,
 } from "lucide-react";
 import { formatCurrency, formatDistance, formatDuration } from "@getmed/core/format";
 import {
   AddressAutocomplete, Alert, Badge, Button, Dialog, DialogContent, Field, HandlingBadges,
   Input, toast, type AddressValue,
 } from "@getmed/ui";
-import { addWaypoint, excludeStop, markWaypointDone, optimize, restoreStop, setEndpoint } from "@/lib/actions/route";
+import {
+  addWaypoint, confirmEndPoint, excludeStop, markWaypointDone, optimize, reorderStops,
+  restoreStop, setEndpoint,
+} from "@/lib/actions/route";
 import { directionsUrl } from "@/lib/maps";
 
 export type RouteStopProps = {
@@ -36,41 +48,65 @@ export type RouteStopProps = {
 export type RouteSummaryProps = {
   startLabel: string | null;
   endLabel: string | null;
-  totalDistanceM: number | null;
-  totalDurationS: number | null;
-  workingDistanceM: number | null;
-  workingDurationS: number | null;
+  endConfirmed: boolean;
+  /** First pickup to last drop, in the order being driven now. */
+  distanceM: number | null;
+  durationS: number | null;
+  /** The same segment, as the solver first ordered it. */
+  plannedDistanceM: number | null;
+  plannedDurationS: number | null;
   orderedBy: "road" | "straight-line";
   optimizedAt: string | null;
+  reorderedAt: string | null;
 };
 
 type Result = { ok: boolean; error?: string };
 type Run = (fn: () => Promise<Result>, done?: string) => void;
+type Pending = { added: number; removed: number };
 
 /**
- * The round, in the order to drive it.
+ * The round, in the order it will actually be driven.
  *
- * Two numbers on every delivery, and they are deliberately not the same
- * number: the position in the route, and the number written on the bag.
- * Re-optimizing moves the first and never the second, which is the only
- * reason a driver can write on a parcel before the day settles.
+ * Two figures, measuring the same thing: first pickup to last drop, as
+ * planned and as it stands now. The commute at either end still steers the
+ * ordering — the solver is given both — but it is not the driver's work and
+ * is not reported as though it were.
+ *
+ * Re-optimizing is offered only when there is something new to order,
+ * because otherwise it would hand back the round the driver has already
+ * adjusted. The rest of the time they move stops themselves and nothing
+ * re-sorts behind them: only the numbers are measured again.
  */
 export function RouteView({
-  route, stops, unplaceable, homeLabel,
+  route, stops, unplaceable, pending, homeLabel, homeLat, homeLng,
 }: {
   route: RouteSummaryProps;
   stops: RouteStopProps[];
   unplaceable: { id: string; reason: "unreachable" | "missing-pickup" }[];
+  pending: Pending;
   homeLabel: string | null;
+  homeLat: number | null;
+  homeLng: number | null;
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [busy, start] = useTransition();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RouteStopProps | null>(null);
   const [editing, setEditing] = useState<"start" | "end" | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const routed = stops.filter((s) => s.seq != null);
   const held = stops.filter((s) => s.seq == null);
+  // Mirrors the server list while a drop is in flight, so the stop stays
+  // where it was dropped instead of snapping back for a second.
+  const [order, setOrder] = useState<string[] | null>(null);
+  const ids = order ?? routed.map((s) => s.id);
+  const byId = new Map(routed.map((s) => [s.id, s]));
+  const list = ids.map((id) => byId.get(id)).filter((s): s is RouteStopProps => !!s);
+
+  const pendingCount = pending.added + pending.removed;
+  const neverOptimized = !route.optimizedAt;
+  const canOptimize = neverOptimized || pendingCount > 0;
 
   const run: Run = (fn, done) =>
     start(async () => {
@@ -80,8 +116,36 @@ export function RouteView({
         return;
       }
       if (done) toast.success(done);
+      setOrder(null);
       router.refresh();
     });
+
+  const sensors = useSensors(
+    // A short press before a drag starts, so scrolling the list with a
+    // thumb does not pick a stop up by accident.
+    useSensor(PointerSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const from = ids.indexOf(String(active.id));
+    const to = ids.indexOf(String(over.id));
+    if (from < 0 || to < 0) return;
+    const next = arrayMove(ids, from, to);
+    setOrder(next);
+    setSaving(true);
+    start(async () => {
+      const r = await reorderStops({ stopIds: next });
+      setSaving(false);
+      if (!r.ok) {
+        toast.error(r.error ?? "Could not save that order");
+        setOrder(null);
+      }
+      router.refresh();
+    });
+  };
 
   const optimizeFromHere = () => {
     if (!navigator.geolocation) {
@@ -109,34 +173,44 @@ export function RouteView({
             </Badge>
           ) : null}
         </div>
+        <p className="mt-0.5 text-xs text-ink-500">First pickup to last drop. Getting there and home again is not counted.</p>
 
         <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <Figure label="Whole round" sub={route.startLabel ?? homeLabel ? "start to end" : "no start set"} distance={route.totalDistanceM} duration={route.totalDurationS} />
-          <Figure label="Working" sub="1st pickup → last drop" distance={route.workingDistanceM} duration={route.workingDurationS} />
+          <Figure label="As planned" distance={route.plannedDistanceM} duration={route.plannedDurationS} />
+          <Figure
+            label="Now"
+            distance={route.distanceM}
+            duration={route.durationS}
+            highlight={route.reorderedAt != null}
+          />
         </div>
-
-        <div className="mt-3 space-y-1.5 text-xs">
-          <EndRow which="start" label={route.startLabel ?? homeLabel} onEdit={() => setEditing("start")} />
-          <EndRow which="end" label={route.endLabel ?? homeLabel} onEdit={() => setEditing("end")} />
-        </div>
+        <Delta route={route} />
 
         <div className="mt-3 flex gap-2">
-          <Button className="flex-1" loading={pending} loadingText="Working…" onClick={() => run(() => optimize({}), route.optimizedAt ? "Route updated" : "Route planned")}>
-            <RouteIcon /> {route.optimizedAt ? "Re-optimize" : "Optimize route"}
+          <Button
+            className="flex-1"
+            loading={busy && !saving}
+            loadingText="Working…"
+            disabled={!canOptimize}
+            onClick={() => run(() => optimize({}), neverOptimized ? "Route planned" : "Route re-ordered")}
+          >
+            <RouteIcon />
+            {neverOptimized ? "Optimize route" : pendingCount > 0 ? `Re-optimize (${pendingCount} new)` : "Route is optimized"}
           </Button>
-          <Button variant="outline" disabled={pending} onClick={optimizeFromHere} aria-label="Reorder what is left, starting from where I am now">
+          <Button variant="outline" disabled={busy} onClick={optimizeFromHere} aria-label="Reorder what is left, starting from where I am now">
             <Navigation />
           </Button>
-          <Button variant="outline" disabled={pending} onClick={() => setAdding(true)} aria-label="Add a stop that is not a delivery">
+          <Button variant="outline" disabled={busy} onClick={() => setAdding(true)} aria-label="Add a stop that is not a delivery">
             <Plus />
           </Button>
         </div>
-        {route.optimizedAt ? (
-          <p className="mt-2 text-[11px] text-ink-400">
-            Ordered {new Date(route.optimizedAt).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" })}
-            {" · "}work added since then is not in the order — tap again.
-          </p>
-        ) : null}
+        <p className="mt-2 text-[11px] text-ink-400">
+          {neverOptimized
+            ? "Nothing ordered yet."
+            : canOptimize
+              ? `${pending.added > 0 ? `${pending.added} new ` : ""}${pending.removed > 0 ? `${pending.added > 0 ? "and " : ""}${pending.removed} gone ` : ""}since this was ordered.`
+              : "Nothing new to order. Drag a stop to change the order yourself — it will not be re-sorted."}
+        </p>
       </section>
 
       {unplaceable.length ? (
@@ -147,16 +221,39 @@ export function RouteView({
         </Alert>
       ) : null}
 
-      {routed.length === 0 ? (
+      {list.length === 0 ? (
         <Alert tone="info">
           Nothing ordered yet. Once deliveries are assigned to you, tap <span className="font-semibold">Optimize route</span>.
         </Alert>
       ) : (
-        <ol className="list-none space-y-2">
-          {routed.map((s) => (
-            <StopCard key={s.id} stop={s} pending={pending} onRemove={() => setRemoving(s)} run={run} />
-          ))}
-        </ol>
+        <div className="space-y-2">
+          <Endpoint which="start" label={route.startLabel ?? homeLabel} onEdit={() => setEditing("start")} />
+
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis]}
+            onDragEnd={onDragEnd}
+          >
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+              <ol className="list-none space-y-2">
+                {list.map((s, i) => (
+                  <SortableStop
+                    key={s.id}
+                    stop={s}
+                    position={i + 1}
+                    pending={busy}
+                    onRemove={() => setRemoving(s)}
+                    run={run}
+                  />
+                ))}
+              </ol>
+            </SortableContext>
+          </DndContext>
+
+          <Endpoint which="end" label={route.endLabel} onEdit={() => setEditing("end")} />
+          {saving ? <p className="text-center text-xs text-ink-500">Measuring the new order…</p> : null}
+        </div>
       )}
 
       {held.length > 0 ? (
@@ -180,7 +277,7 @@ export function RouteView({
                       </Link>
                     </Button>
                   ) : null}
-                  <Button size="sm" variant="outline" disabled={pending} onClick={() => run(() => restoreStop(s.id), "Back in the route")}>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => restoreStop(s.id), "Back in the route")}>
                     <Undo2 /> Put back
                   </Button>
                 </span>
@@ -197,6 +294,13 @@ export function RouteView({
         </section>
       ) : null}
 
+      <EndPrompt
+        open={!route.endConfirmed}
+        homeLabel={homeLabel}
+        homeLat={homeLat}
+        homeLng={homeLng}
+        run={run}
+      />
       <AddWaypointDialog open={adding} onClose={() => setAdding(false)} run={run} />
       <RemoveDialog stop={removing} onClose={() => setRemoving(null)} run={run} />
       <EndpointDialog
@@ -209,53 +313,95 @@ export function RouteView({
   );
 }
 
-function Figure({ label, sub, distance, duration }: { label: string; sub: string; distance: number | null; duration: number | null }) {
+function Figure({
+  label, distance, duration, highlight,
+}: {
+  label: string;
+  distance: number | null;
+  duration: number | null;
+  highlight?: boolean;
+}) {
   return (
-    <div className="rounded-xl border border-ink-200 p-3">
+    <div className={`rounded-xl border p-3 ${highlight ? "border-brand-600 bg-brand-50" : "border-ink-200"}`}>
       <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-500">{label}</p>
       <p className="mt-0.5 text-lg font-bold text-ink-950">{formatDistance(distance)}</p>
       <p className="flex items-center gap-1 text-xs text-ink-600">
         <Clock className="size-3" /> {formatDuration(duration)}
       </p>
-      <p className="mt-0.5 text-[11px] text-ink-400">{sub}</p>
     </div>
   );
 }
 
-function EndRow({ which, label, onEdit }: { which: "start" | "end"; label: string | null; onEdit: () => void }) {
+/** Only once the two differ: otherwise it is a row of zeroes saying nothing. */
+function Delta({ route }: { route: RouteSummaryProps }) {
+  if (route.plannedDistanceM == null || route.distanceM == null) return null;
+  const metres = route.distanceM - route.plannedDistanceM;
+  if (Math.abs(metres) < 100) return null;
+  const longer = metres > 0;
+  return (
+    <p className={`mt-2 text-xs font-medium ${longer ? "text-amber-700" : "text-green-700"}`}>
+      Your order is {formatDistance(Math.abs(metres))} {longer ? "longer" : "shorter"} than the plan.
+    </p>
+  );
+}
+
+/** The two ends of the day, pinned where they belong in the list. */
+function Endpoint({ which, label, onEdit }: { which: "start" | "end"; label: string | null; onEdit: () => void }) {
   const Icon = which === "start" ? CornerUpRight : Flag;
   return (
-    <div className="flex items-center gap-2">
-      <Icon className="size-3.5 shrink-0 text-ink-400" />
-      <span className="min-w-0 flex-1 truncate text-ink-600">
-        <span className="font-medium text-ink-800">{which === "start" ? "Start" : "End"}:</span>{" "}
-        {label ?? <span className="text-red-700">not set</span>}
+    <div className="flex items-center gap-3 rounded-xl border border-dashed border-ink-300 bg-ink-50 px-3.5 py-2.5">
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink-200 text-ink-600">
+        <Icon className="size-4" />
       </span>
-      <button type="button" className="shrink-0 cursor-pointer font-semibold text-brand-700 underline" onClick={onEdit}>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
+          {which === "start" ? "Start" : "Finish"}
+        </span>
+        <span className="block truncate text-sm text-ink-800">
+          {label ?? <span className="text-ink-400">nowhere fixed</span>}
+        </span>
+      </span>
+      <button type="button" className="shrink-0 cursor-pointer text-xs font-semibold text-brand-700 underline" onClick={onEdit}>
         Change
       </button>
     </div>
   );
 }
 
-function StopCard({
-  stop, pending, onRemove, run,
+function SortableStop({
+  stop, position, pending, onRemove, run,
 }: {
   stop: RouteStopProps;
+  position: number;
   pending: boolean;
   onRemove: () => void;
   run: Run;
 }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: stop.id });
   const tone =
     stop.kind === "pickup"
       ? "bg-accent-500 text-ink-950"
       : stop.kind === "waypoint"
         ? "bg-ink-200 text-ink-700"
         : "bg-brand-600 text-white";
+
   return (
-    <li className="surface overflow-hidden">
-      <div className="flex gap-3 p-3.5">
-        <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-sm font-bold ${tone}`}>{stop.seq}</span>
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`surface overflow-hidden ${isDragging ? "z-10 opacity-90 shadow-pop" : ""}`}
+    >
+      <div className="flex gap-2 p-3.5">
+        <button
+          type="button"
+          className="-ml-1 cursor-grab touch-none self-start rounded-lg p-1 text-ink-400 active:cursor-grabbing"
+          aria-label={`Move ${stop.label}`}
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="size-5" />
+        </button>
+        <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-sm font-bold ${tone}`}>{position}</span>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <p className="font-semibold text-ink-950">
@@ -325,6 +471,94 @@ function StopCard({
   );
 }
 
+/**
+ * Asked once a day, before the round is ordered.
+ *
+ * Where the day ends changes the whole order, not just the last leg, and
+ * the usual way it comes out wrong is nobody ever being asked.
+ */
+function EndPrompt({
+  open, homeLabel, homeLat, homeLng, run,
+}: {
+  open: boolean;
+  homeLabel: string | null;
+  homeLat: number | null;
+  homeLng: number | null;
+  run: Run;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [text, setText] = useState("");
+  const [address, setAddress] = useState<AddressValue | null>(null);
+  const hasHome = homeLabel != null && homeLat != null && homeLng != null;
+
+  return (
+    <Dialog open={open} onOpenChange={() => undefined}>
+      <DialogContent
+        hideClose
+        title="Where do you finish today?"
+        description="It decides the order of the whole round, not just the last leg."
+      >
+        {picking || !hasHome ? (
+          <div className="space-y-3">
+            <AddressAutocomplete
+              value={text}
+              onChange={(t) => { setText(t); setAddress(null); }}
+              onSelect={(v) => { setAddress(v); setText(v.line); }}
+              placeholder="Search where you finish"
+              autoFocus
+            />
+            <Button
+              className="w-full"
+              disabled={!address?.lat || !address?.lng}
+              onClick={() => {
+                if (address) run(() => confirmEndPoint({ label: address.line, lat: address.lat ?? null, lng: address.lng ?? null }), "Saved");
+              }}
+            >
+              <Check /> Finish here today
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full"
+              onClick={() => run(() => confirmEndPoint({ label: null, lat: null, lng: null }), "No fixed finish")}
+            >
+              I finish wherever the last delivery leaves me
+            </Button>
+            {hasHome ? (
+              <Button variant="ghost" className="w-full" onClick={() => setPicking(false)}>Back</Button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <Button
+              className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
+              onClick={() => run(() => confirmEndPoint({ label: homeLabel, lat: homeLat, lng: homeLng }), "Finishing at home")}
+            >
+              <span className="flex items-center gap-2 font-semibold"><House className="size-4" /> Home</span>
+              <span className="text-xs font-normal opacity-80">{homeLabel}</span>
+            </Button>
+            <Button
+              variant="outline"
+              className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
+              onClick={() => setPicking(true)}
+            >
+              <span className="flex items-center gap-2 font-semibold"><ArrowRight className="size-4" /> Somewhere else</span>
+              <span className="text-xs font-normal text-ink-500">A depot, a second job, a school run.</span>
+            </Button>
+            <Button
+              variant="ghost"
+              className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
+              onClick={() => run(() => confirmEndPoint({ label: null, lat: null, lng: null }), "No fixed finish")}
+            >
+              <span className="font-semibold">Nowhere in particular</span>
+              <span className="text-xs font-normal text-ink-500">The round is ordered without a way back.</span>
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function AddWaypointDialog({ open, onClose, run }: { open: boolean; onClose: () => void; run: Run }) {
   const [label, setLabel] = useState("");
   const [text, setText] = useState("");
@@ -376,8 +610,8 @@ function AddWaypointDialog({ open, onClose, run }: { open: boolean; onClose: () 
  * Two reasons, because they are not the same promise.
  *
  * "Tomorrow" means the driver still has the parcel. "Handover" means
- * somebody else must be given it, which is dispatch's job to finish — so the
- * wording says so rather than letting the stop simply disappear.
+ * somebody else must be given it, which is not finished until the order
+ * moves — so the wording says so rather than letting the stop vanish.
  */
 function RemoveDialog({ stop, onClose, run }: { stop: RouteStopProps | null; onClose: () => void; run: Run }) {
   return (
@@ -425,7 +659,7 @@ function EndpointDialog({
 }) {
   const [text, setText] = useState("");
   const [address, setAddress] = useState<AddressValue | null>(null);
-  const word = which === "start" ? "start" : "end";
+  const word = which === "start" ? "start" : "finish";
 
   const reset = () => {
     setText("");

@@ -6,8 +6,8 @@ import { requireDriver } from "@getmed/core/auth";
 import { AppError } from "@getmed/core/errors";
 import { pickUpPharmacyOrders } from "@getmed/core/orders";
 import {
-  addRouteWaypoint, completeWaypoint, excludeRouteStop, loadDriverRoute,
-  optimizeDriverRoute, restoreRouteStop, setRouteEndpoints,
+  addRouteWaypoint, completeWaypoint, confirmRouteEnd, excludeRouteStop, loadDriverRoute,
+  optimizeDriverRoute, reorderRoute, restoreRouteStop, setRouteEndpoints,
 } from "@getmed/core/routing";
 
 type R<T = unknown> = ({ ok: true } & T) | { ok: false; error: string };
@@ -40,9 +40,9 @@ export async function optimize(input: unknown = {}): Promise<R> {
     const { driver, db } = await requireDriver();
     await optimizeDriverRoute(db, driver.id, {
       startAt: d.startAt ?? undefined,
-      // Four minutes a stop. Driving time alone is not delivery time, and
-      // across a full round the difference is hours rather than minutes.
-      serviceS: d.serviceS ?? 240,
+      // Driving time alone is not delivery time, and across a full round
+      // the difference is hours rather than minutes.
+      serviceS: d.serviceS ?? SERVICE_S,
     });
     revalidatePath("/route");
     revalidatePath("/map");
@@ -200,4 +200,56 @@ async function assertOwnStop(db: Awaited<ReturnType<typeof requireDriver>>["db"]
     .maybeSingle();
   const owner = (data as { driver_routes?: { driver_id?: string } } | null)?.driver_routes?.driver_id;
   if (!data || owner !== driverId) throw new AppError("That stop is not on your round", 403);
+}
+
+/** Four minutes a stop, the same figure the solver plans with. */
+const SERVICE_S = 240;
+
+const reorderSchema = z.object({
+  stopIds: z.array(z.string().uuid()).min(1).max(200),
+});
+
+/**
+ * Saves the order the driver dragged the stops into.
+ *
+ * Only the distance and time are recomputed. Re-sorting afterwards would
+ * undo the move they just made, which is the opposite of letting them make
+ * it.
+ */
+export async function reorderStops(input: unknown): Promise<R> {
+  try {
+    const d = reorderSchema.parse(input);
+    const { driver, db } = await requireDriver();
+    await reorderRoute(db, driver.id, d.stopIds, { serviceS: SERVICE_S });
+    revalidatePath("/route");
+    revalidatePath("/map");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const confirmEndSchema = z.object({
+  label: z.string().trim().max(240).nullable(),
+  lat: z.number().nullable(),
+  lng: z.number().nullable(),
+});
+
+/**
+ * Answers "where do you finish today?", once a day.
+ *
+ * A null label means nowhere fixed: the round is then ordered without a
+ * return leg, which is the right plan for a driver who stops wherever the
+ * last delivery leaves them.
+ */
+export async function confirmEndPoint(input: unknown): Promise<R> {
+  try {
+    const d = confirmEndSchema.parse(input);
+    const { driver, db } = await requireDriver();
+    await confirmRouteEnd(db, driver.id, d);
+    revalidatePath("/route");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
 }
