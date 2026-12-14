@@ -1,6 +1,7 @@
 import type { ServiceClient } from "@getmed/db/service";
 import type { DriverRouteRow, DriverRouteStopRow } from "@getmed/db/types";
 import { haversineM, routeCostMatrix, routeLegs, type LngLat } from "../geo/mapbox";
+import { AppError } from "../errors";
 import { isMisleadingLeg, optimizeRoute, type RouteStop } from "./optimize";
 
 /** A stop as the driver's screen needs it, with everything already joined. */
@@ -33,6 +34,14 @@ export type RouteView = {
   stops: RouteStopView[];
   /** Named rather than silently missing from the round. */
   unplaceable: { id: string; reason: "unreachable" | "missing-pickup" }[];
+  /**
+   * Work the stored round does not account for yet.
+   *
+   * What re-optimizing is FOR. With none of it, the solver would hand back
+   * the same order it already produced, so the button says so rather than
+   * costing a Directions call to prove it.
+   */
+  pending: { added: number; removed: number };
 };
 
 /** The driver's calendar day, as `YYYY-MM-DD`. */
@@ -149,6 +158,52 @@ export type OptimizeInput = {
 };
 
 /**
+ * The part of the day that is work: first pickup to last drop.
+ *
+ * Measured off the real road legs, never off the solver's cost matrix. The
+ * matrix is straight lines by default, which understates a city by a third,
+ * and this is now the only figure the driver is shown — reporting a
+ * straight-line number as if it were road distance would be a lie told in
+ * kilometres.
+ *
+ * A round with nothing left to collect has no pickup, so the segment starts
+ * at the first drop instead. Returning zero because the day is half done
+ * would be the wrong answer to the right question.
+ */
+export function workingSegment(
+  ordered: { kind: string }[],
+  legs: { distanceM: number; durationS: number }[],
+  hasStart: boolean,
+  serviceS: number,
+): { distanceM: number; durationS: number } {
+  const firstPickup = ordered.findIndex((r) => r.kind === "pickup");
+  const firstStop = firstPickup >= 0 ? firstPickup : ordered.findIndex((r) => r.kind === "delivery");
+  let lastDrop = -1;
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    if (ordered[i]!.kind === "delivery") {
+      lastDrop = i;
+      break;
+    }
+  }
+  if (firstStop < 0 || lastDrop < firstStop) return { distanceM: 0, durationS: 0 };
+
+  // legs[i] runs from legPoints[i] to legPoints[i + 1]; a start point shifts
+  // every stop one place along.
+  const offset = hasStart ? 1 : 0;
+  let distanceM = 0;
+  let durationS = 0;
+  for (let i = firstStop; i < lastDrop; i += 1) {
+    const leg = legs[offset + i];
+    if (!leg) continue;
+    distanceM += leg.distanceM;
+    durationS += leg.durationS + serviceS;
+  }
+  // The last drop is worked too.
+  durationS += serviceS;
+  return { distanceM: Math.round(distanceM), durationS: Math.round(durationS) };
+}
+
+/**
  * Orders today's round and stores it.
  *
  * Replaces the stops rather than patching them, because the ordering is the
@@ -241,9 +296,15 @@ export async function optimizeDriverRoute(
     }
   }
 
+  const serviceS = input.serviceS ?? 0;
   const totals = measured
-    ? { total_distance_m: measured.distanceM, total_duration_s: measured.durationS + (input.serviceS ?? 0) * ordered.length }
+    ? { total_distance_m: measured.distanceM, total_duration_s: measured.durationS + serviceS * ordered.length }
     : { total_distance_m: result.totalDistanceM, total_duration_s: result.totalDurationS };
+  // Road figures where we have them; the solver's own only as a last resort,
+  // and then it is straight lines and `ordered_by` already says so.
+  const working = measured
+    ? workingSegment(ordered, measured.legs, !!start, serviceS)
+    : { distanceM: result.workingDistanceM, durationS: result.workingDurationS };
 
   await db.from("driver_route_stops").delete().eq("route_id", route.id);
   const seqById = new Map(result.order.map((id, i) => [id, i + 1]));
@@ -267,8 +328,14 @@ export async function optimizeDriverRoute(
     .from("driver_routes")
     .update({
       ...totals,
-      working_distance_m: result.workingDistanceM,
-      working_duration_s: result.workingDurationS,
+      working_distance_m: working.distanceM,
+      working_duration_s: working.durationS,
+      // The baseline the driver's own changes get compared against. Reset
+      // here and nowhere else: re-optimizing is the one thing that makes a
+      // new plan.
+      planned_distance_m: working.distanceM,
+      planned_duration_s: working.durationS,
+      reordered_at: null,
       ordered_by: cost.source,
       optimized_at: new Date().toISOString(),
     })
@@ -277,6 +344,116 @@ export async function optimizeDriverRoute(
     .single();
 
   return buildView(saved ?? route, manifest, misleading, result.unplaceable, db);
+}
+
+
+/**
+ * Writes the order the driver dragged the stops into, and remeasures it.
+ *
+ * Deliberately not an optimization. A driver who moves a stop knows
+ * something the solver does not — a gate code, a lunch rush, a road closed
+ * this morning — and a round that quietly re-sorted itself afterwards would
+ * throw that away. So the order is taken as given and only the numbers are
+ * recomputed, against the same start and end the plan was made with.
+ *
+ * `planned_*` is untouched, which is the whole point: it is what the driver
+ * compares their own change against.
+ */
+export async function reorderRoute(
+  db: ServiceClient,
+  driverId: string,
+  stopIdsInOrder: string[],
+  options: { serviceS?: number } = {},
+  day = routeDay(),
+): Promise<RouteView> {
+  const route = await ensureRoute(db, driverId, day);
+  const { data: existing, error: loadErr } = await db
+    .from("driver_route_stops").select("*").eq("route_id", route.id);
+  if (loadErr) throw loadErr;
+
+  const byId = new Map((existing ?? []).map((r) => [r.id, r]));
+  const routed = (existing ?? []).filter((r) => r.seq != null);
+
+  // Every routed stop, each exactly once. A partial list would renumber some
+  // stops and leave others pointing at positions that no longer exist.
+  const seen = new Set<string>();
+  for (const id of stopIdsInOrder) {
+    const row = byId.get(id);
+    if (!row || row.seq == null) throw new AppError("That stop is not in today's round", 409);
+    if (seen.has(id)) throw new AppError("A stop was listed twice", 400);
+    seen.add(id);
+  }
+  if (seen.size !== routed.length) throw new AppError("The round changed while you were moving it", 409);
+
+  for (let i = 0; i < stopIdsInOrder.length; i += 1) {
+    const { error } = await db
+      .from("driver_route_stops").update({ seq: i + 1 }).eq("id", stopIdsInOrder[i]!);
+    if (error) throw error;
+  }
+
+  const ordered = stopIdsInOrder.map((id) => byId.get(id)!);
+  const start: LngLat | null =
+    route.start_lat != null && route.start_lng != null ? { lat: route.start_lat, lng: route.start_lng } : null;
+  const end: LngLat | null =
+    route.end_lat != null && route.end_lng != null ? { lat: route.end_lat, lng: route.end_lng } : null;
+  const legPoints: LngLat[] = [
+    ...(start ? [start] : []),
+    ...ordered.filter((r) => r.lat != null && r.lng != null).map((r) => ({ lat: r.lat!, lng: r.lng! })),
+    ...(end ? [end] : []),
+  ];
+  const measured = legPoints.length >= 2 ? await routeLegs(legPoints) : null;
+
+  const serviceS = options.serviceS ?? 0;
+  const placed = ordered.filter((r) => r.lat != null && r.lng != null);
+  const working = measured
+    ? workingSegment(placed, measured.legs, !!start, serviceS)
+    : { distanceM: route.working_distance_m ?? 0, durationS: route.working_duration_s ?? 0 };
+
+  const { data: saved } = await db
+    .from("driver_routes")
+    .update({
+      working_distance_m: working.distanceM,
+      working_duration_s: working.durationS,
+      ...(measured
+        ? { total_distance_m: measured.distanceM, total_duration_s: measured.durationS + serviceS * placed.length }
+        : {}),
+      reordered_at: new Date().toISOString(),
+    })
+    .eq("id", route.id)
+    .select("*")
+    .single();
+
+  const manifest = await loadManifest(db, driverId);
+  return buildView(saved ?? route, manifest, new Set(), [], db);
+}
+
+/**
+ * Records where the driver finishes, and that they were asked.
+ *
+ * The asking is the point. A round optimized against the wrong end point is
+ * ordered wrongly all the way through, and the usual way that happens is
+ * nobody ever being given the chance to say.
+ */
+export async function confirmRouteEnd(
+  db: ServiceClient,
+  driverId: string,
+  end: { label: string | null; lat: number | null; lng: number | null },
+  day = routeDay(),
+): Promise<DriverRouteRow> {
+  const route = await ensureRoute(db, driverId, day);
+  const { data, error } = await db
+    .from("driver_routes")
+    .update({
+      end_label: end.label,
+      end_lat: end.lat,
+      end_lng: end.lng,
+      end_confirmed_at: new Date().toISOString(),
+    })
+    .eq("id", route.id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 /** Reads today's round back without reordering anything. */
@@ -332,7 +509,17 @@ async function buildView(
   // Routed stops in order, then everything held back, so the screen reads
   // as the day followed by the exceptions.
   view.sort((a, b) => (a.seq ?? 1e9) - (b.seq ?? 1e9) || a.label.localeCompare(b.label));
-  return { route, stops: view, unplaceable };
+
+  // What the stored round and the live manifest disagree about. A delivery
+  // assigned since the last optimization has no stop; a stop whose order has
+  // been moved to another driver has no manifest row. Either is a reason to
+  // order the day again, and nothing else is.
+  const stopOrderIds = new Set((stops ?? []).filter((s) => s.order_id).map((s) => s.order_id!));
+  const manifestIds = new Set(manifest.map((o) => o.id));
+  const added = manifest.filter((o) => !stopOrderIds.has(o.id)).length;
+  const removed = [...stopOrderIds].filter((id) => !manifestIds.has(id)).length;
+
+  return { route, stops: view, unplaceable, pending: { added, removed } };
 }
 
 /**

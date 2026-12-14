@@ -14,8 +14,19 @@ export function DialogContent({
   children,
   title,
   description,
+  hideClose,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string }) {
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  title: string;
+  description?: string;
+  /**
+   * Drops the close button, for a dialog that must be answered.
+   *
+   * A cross that cannot close anything is worse than no cross: it reads as
+   * a way out and silently is not one.
+   */
+  hideClose?: boolean;
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-ink-950/40 backdrop-blur-[2px] data-[state=open]:animate-fade-in" />
@@ -34,9 +45,11 @@ export function DialogContent({
             <DialogPrimitive.Title className="text-lg font-semibold text-ink-900">{title}</DialogPrimitive.Title>
             {description ? <DialogPrimitive.Description className="mt-1 text-sm text-ink-500">{description}</DialogPrimitive.Description> : null}
           </div>
-          <DialogPrimitive.Close className="rounded-md p-1 text-ink-500 transition-soft hover:bg-ink-100 focus-ring" aria-label="Close">
-            <X className="size-5" />
-          </DialogPrimitive.Close>
+          {hideClose ? null : (
+            <DialogPrimitive.Close className="rounded-md p-1 text-ink-500 transition-soft hover:bg-ink-100 focus-ring" aria-label="Close">
+              <X className="size-5" />
+            </DialogPrimitive.Close>
+          )}
         </div>
         {children}
       </DialogPrimitive.Content>
