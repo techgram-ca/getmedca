@@ -367,31 +367,25 @@ export async function reorderRoute(
   day = routeDay(),
 ): Promise<RouteView> {
   const route = await ensureRoute(db, driverId, day);
+
+  // One call, one transaction, every check inside it. Done row by row from
+  // here the positions collide the instant two stops share one — which is
+  // exactly what reordering is — and a half-applied renumber leaves a round
+  // nobody chose.
+  const { error: reorderErr } = await db.rpc("reorder_route_stops", {
+    p_route_id: route.id,
+    p_stop_ids: stopIdsInOrder,
+  });
+  if (reorderErr) {
+    // The function raises the sentence the driver should read.
+    throw new AppError(reorderErr.message || "Could not save that order", 409);
+  }
+
   const { data: existing, error: loadErr } = await db
     .from("driver_route_stops").select("*").eq("route_id", route.id);
   if (loadErr) throw loadErr;
-
   const byId = new Map((existing ?? []).map((r) => [r.id, r]));
-  const routed = (existing ?? []).filter((r) => r.seq != null);
-
-  // Every routed stop, each exactly once. A partial list would renumber some
-  // stops and leave others pointing at positions that no longer exist.
-  const seen = new Set<string>();
-  for (const id of stopIdsInOrder) {
-    const row = byId.get(id);
-    if (!row || row.seq == null) throw new AppError("That stop is not in today's round", 409);
-    if (seen.has(id)) throw new AppError("A stop was listed twice", 400);
-    seen.add(id);
-  }
-  if (seen.size !== routed.length) throw new AppError("The round changed while you were moving it", 409);
-
-  for (let i = 0; i < stopIdsInOrder.length; i += 1) {
-    const { error } = await db
-      .from("driver_route_stops").update({ seq: i + 1 }).eq("id", stopIdsInOrder[i]!);
-    if (error) throw error;
-  }
-
-  const ordered = stopIdsInOrder.map((id) => byId.get(id)!);
+  const ordered = stopIdsInOrder.map((id) => byId.get(id)).filter((r): r is DriverRouteStopRow => !!r);
   const start: LngLat | null =
     route.start_lat != null && route.start_lng != null ? { lat: route.start_lat, lng: route.start_lng } : null;
   const end: LngLat | null =

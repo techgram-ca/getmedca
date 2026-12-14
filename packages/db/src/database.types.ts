@@ -888,6 +888,9 @@ export type Database = {
       report_pharmacy_quality: { Args: { p_days: number }; Returns: ReportPharmacyQualityRow[] };
       report_revenue_by_type: { Args: { p_days: number }; Returns: ReportRevenueTypeRow[] };
       report_zone: { Args: Record<string, never>; Returns: string };
+      /* Renumbers one route's stops atomically; the positions swap in
+         transit, so the uniqueness is deferred to the commit. */
+      reorder_route_stops: { Args: { p_route_id: string; p_stop_ids: string[] }; Returns: number };
     };
     Enums: {
       user_role: UserRole;

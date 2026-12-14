@@ -34,7 +34,10 @@ export default async function OrdersPage() {
   });
 
   const groups = new Map<string, PharmacyGroup>();
-  for (const o of orders.filter((x) => x.status === "ready_for_delivery" || x.status === "assigned")) {
+  // Only `assigned` reaches here — the query above asks for assigned and
+  // picked_up — but saying so beats a condition that implies a third
+  // state the driver never sees.
+  for (const o of orders.filter((x) => x.status === "assigned")) {
     let g = groups.get(o.pharmacy_id);
     if (!g) {
       g = {
