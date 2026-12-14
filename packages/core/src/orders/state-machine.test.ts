@@ -103,3 +103,17 @@ test("both ways out of an assigned delivery are offered to dispatch", () => {
   assert.ok(admin.includes("unassign_driver"));
   assert.deepEqual(availableActions("assigned", "manager"), admin);
 });
+
+test("a pickup happens from 'assigned', never from the ready queue", () => {
+  // Collecting used to query orders with status 'ready_for_delivery' AND a
+  // driver on them, which is a pair no order ever holds: assigning one moves
+  // it to 'assigned'. Every "Pick up all" found an empty counter. The query
+  // reads this list now, so the two cannot drift apart again.
+  assert.deepEqual([...TRANSITIONS.pick_up.from], ["assigned"]);
+  assert.equal(canTransition("pick_up", "assigned", "driver"), true);
+  assert.equal(canTransition("pick_up", "ready_for_delivery", "driver"), false);
+});
+
+test("assigning a driver lands on exactly the status a pickup starts from", () => {
+  assert.ok(TRANSITIONS.pick_up.from.includes(TRANSITIONS.assign_driver.to));
+});
