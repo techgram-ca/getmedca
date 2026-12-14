@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ClipboardList, Map, Settings, Truck } from "lucide-react";
-import { cn } from "@getmed/ui";
+import { RefreshButton, cn } from "@getmed/ui";
 
 const TABS = [
   { href: "/", label: "Tasks", icon: ClipboardList },
@@ -17,8 +17,18 @@ const TABS = [
  * Built for one hand on a phone, because that is where dispatch happens —
  * standing up, between calls, not at a desk.
  */
-export function AppShell({ managerName, children }: { managerName: string; children: React.ReactNode }) {
+export function AppShell({
+  managerName,
+  loadedAt,
+  children,
+}: {
+  managerName: string;
+  /** When the server last built this page, for the staleness clock. */
+  loadedAt: number;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
+  const router = useRouter();
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 bg-brand-600 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
@@ -27,13 +37,16 @@ export function AppShell({ managerName, children }: { managerName: string; child
             <p className="text-xs/4 text-white/70">GetMed Dispatch</p>
             <p className="truncate font-semibold">{managerName}</p>
           </div>
-          <Link
-            href="/settings"
-            aria-label="Settings"
-            className="rounded-lg p-2 text-white no-underline hover:bg-white/10"
-          >
-            <Settings className="size-5" />
-          </Link>
+          <div className="flex shrink-0 items-center gap-1">
+            <RefreshButton loadedAt={loadedAt} onRefresh={() => router.refresh()} />
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              className="rounded-lg p-2 text-white no-underline hover:bg-white/10"
+            >
+              <Settings className="size-5" />
+            </Link>
+          </div>
         </div>
       </header>
 

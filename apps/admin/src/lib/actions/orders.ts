@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@getmed/core/auth";
 import { AppError } from "@getmed/core/errors";
-import { assignDriver, ensureOrderRoute, returnToDelivery, setDeliveryZone, updateEscalation } from "@getmed/core/orders";
+import { assignDriver, ensureOrderRoute, reassignDelivery, returnToDelivery, setDeliveryZone, unassignDriver, updateEscalation } from "@getmed/core/orders";
 import type { DeliveryZone } from "@getmed/db/types";
 
 type R = { ok: true } | { ok: false; error: string };
@@ -22,6 +22,21 @@ const wrap = async (fn: (adminId: string) => Promise<unknown>): Promise<R> => {
 
 export async function assignDriverAction(orderId: string, driverId: string) {
   return wrap((admin) => assignDriver(orderId, driverId, admin));
+}
+
+/**
+ * Moves a delivery to a different driver, before or after pickup.
+ *
+ * Separate from assigning because after pickup it is not an assignment: the
+ * parcel exists, in a car, and this records who owes it to the patient now.
+ */
+export async function reassignDriverAction(orderId: string, driverId: string) {
+  return wrap((admin) => reassignDelivery(orderId, driverId, admin));
+}
+
+/** Takes a delivery back off its driver and into the ready queue. */
+export async function unassignDriverAction(orderId: string) {
+  return wrap((admin) => unassignDriver(orderId, admin));
 }
 
 export type RouteResult =

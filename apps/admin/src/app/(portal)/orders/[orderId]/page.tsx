@@ -32,10 +32,12 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
   ]);
   const billed = charges.reduce((sum, c) => sum + c.amount, 0);
   const r = escalationReason(o!);
-  const canAssign = o!.status === "ready_for_delivery" || o!.status === "assigned";
+  const canAssign = ["ready_for_delivery", "assigned", "picked_up"].includes(o!.status);
+  // The service refuses on a missing PRICE, not a missing zone: a staff
+  // order is priced by hand and may carry no zone at all.
+  const needsPrice = o!.delivery_fee_charged == null;
   // The price is settled before pickup; afterwards it is final.
   const pricingLocked = !["accepted", "ready_for_delivery", "assigned"].includes(o!.status);
-  const needsDeliveryType = !o!.delivery_type;
 
   return (
     <div>
@@ -114,16 +116,27 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
           <Card>
             <CardHeader><CardTitle>2 · Driver assignment</CardTitle></CardHeader>
             <CardContent>
-              {needsDeliveryType ? (
-                <Alert tone="warning">Set the delivery zone above before assigning a driver.</Alert>
+              {needsPrice ? (
+                <Alert tone="warning">Set the delivery price above before assigning a driver.</Alert>
               ) : canAssign ? (
-                <DriverAssign orderId={o!.id} currentDriverId={o!.assigned_driver_id} drivers={drivers ?? []} />
+                <DriverAssign
+                  orderId={o!.id}
+                  currentDriverId={o!.assigned_driver_id}
+                  currentDriverName={o!.driver?.name ?? null}
+                  status={o!.status}
+                  drivers={drivers ?? []}
+                />
               ) : (
                 <p className="text-sm text-ink-500">
                   {o!.driver ? `Assigned to ${o!.driver.name}.` : "Drivers can be assigned once the pharmacy marks the order ready for delivery."}
                 </p>
               )}
-              {o!.reassigned_at ? <p className="mt-2 text-xs text-ink-500">Reassigned driver-to-driver {formatDate(o!.reassigned_at)}.</p> : null}
+              {o!.reassigned_at ? (
+                <p className="mt-2 text-xs text-ink-500">
+                  Moved to another driver {formatDate(o!.reassigned_at)}
+                  {o!.reassigned_by ? " by the driver who had it" : " by GetMed staff"}. The history below says who.
+                </p>
+              ) : null}
             </CardContent>
           </Card>
 

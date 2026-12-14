@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { availableActions, canTransition, pharmacyCanModify } from "./state-machine.ts";
+import { TRANSITIONS, availableActions, canTransition, pharmacyCanModify } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -65,4 +65,41 @@ test("the pharmacy's row actions are exactly what it may do", () => {
   assert.deepEqual(availableActions("accepted", "pharmacy"), ["mark_ready", "cancel"]);
   assert.deepEqual(availableActions("ready_for_delivery", "pharmacy"), ["cancel"]);
   assert.deepEqual(availableActions("delivered", "pharmacy"), [], "a delivered order offers nothing");
+});
+
+test("dispatch can take a delivery back off a driver before pickup", () => {
+  assert.equal(canTransition("unassign_driver", "assigned", "admin"), true);
+  assert.equal(canTransition("unassign_driver", "assigned", "manager"), true);
+});
+
+test("a collected parcel cannot be un-collected", () => {
+  // The bag is in a car. Clearing the driver would leave a record saying
+  // nobody has it while somebody does; moving it to another driver is the
+  // only honest option, and that keeps the status.
+  assert.equal(canTransition("unassign_driver", "picked_up", "admin"), false);
+  assert.equal(canTransition("unassign_driver", "picked_up", "manager"), false);
+});
+
+test("nobody unassigns a delivery that was never assigned, or one already finished", () => {
+  for (const from of ["pending", "accepted", "ready_for_delivery", "delivered", "failed", "cancelled", "rejected", "timed_out"] as const) {
+    assert.equal(canTransition("unassign_driver", from, "admin"), false, from);
+  }
+});
+
+test("only dispatch unassigns — not the pharmacy, the driver or the clock", () => {
+  assert.equal(canTransition("unassign_driver", "assigned", "pharmacy"), false);
+  assert.equal(canTransition("unassign_driver", "assigned", "driver"), false);
+  assert.equal(canTransition("unassign_driver", "assigned", "system"), false);
+});
+
+test("unassigning lands back in the ready queue, where it can be assigned again", () => {
+  assert.equal(TRANSITIONS.unassign_driver.to, "ready_for_delivery");
+  assert.equal(canTransition("assign_driver", TRANSITIONS.unassign_driver.to, "manager"), true);
+});
+
+test("both ways out of an assigned delivery are offered to dispatch", () => {
+  const admin = availableActions("assigned", "admin");
+  assert.ok(admin.includes("assign_driver"));
+  assert.ok(admin.includes("unassign_driver"));
+  assert.deepEqual(availableActions("assigned", "manager"), admin);
 });

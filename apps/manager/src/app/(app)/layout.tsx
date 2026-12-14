@@ -24,7 +24,14 @@ export default async function ManagerLayout({ children }: { children: React.Reac
     throw err;
   }
   return (
-    <AppShell managerName={ctx.manager.name}>
+    <AppShell
+      managerName={ctx.manager.name}
+      // Read once per request on the server, not during a React render: this
+      // is a dynamic page, so it is a fresh number every time the board is
+      // built, and that is exactly what the staleness clock is measuring.
+      // eslint-disable-next-line react-hooks/purity
+      loadedAt={Date.now()}
+    >
       {/* In the shell, not on the board: a dispatcher who has not turned
           notifications on is the one person this app is useless to when
           their phone is in a pocket. */}
