@@ -1,5 +1,6 @@
 export { cn } from "./lib/cn";
 export { useDebounce } from "./lib/use-debounce";
+export { useAutoRefresh, REFRESH_MESSAGE } from "./lib/use-auto-refresh";
 export * from "./components/button";
 export * from "./components/input";
 export * from "./components/field";

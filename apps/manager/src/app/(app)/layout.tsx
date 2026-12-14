@@ -4,6 +4,7 @@ import { logout } from "@/lib/actions/auth";
 import { requireManager } from "@getmed/core/auth";
 import { NoAccess, PushOptIn } from "@getmed/ui";
 import { AppShell } from "@/components/app-shell";
+import { LiveDispatch } from "@/components/live-dispatch";
 import { savePushSubscription } from "@/lib/actions/push";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ export default async function ManagerLayout({ children }: { children: React.Reac
           className="mb-0"
         />
       </div>
+      <LiveDispatch />
       {children}
     </AppShell>
   );
