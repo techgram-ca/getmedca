@@ -24,7 +24,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     throw err;
   }
   return (
-    <AppShell driverName={ctx.driver.name}>
+    <AppShell
+      driverName={ctx.driver.name}
+      // Read once per request on the server, not during a React render: this
+      // is a dynamic page, so it is a fresh number every time the round is
+      // built, and that is what the staleness clock measures.
+      // eslint-disable-next-line react-hooks/purity
+      loadedAt={Date.now()}
+    >
       {/* Whether this phone is subscribed is read from the phone, not
           from the driver's row: a driver signed in on two is subscribed on
           each separately. */}

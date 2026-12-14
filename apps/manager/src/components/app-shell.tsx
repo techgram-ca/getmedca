@@ -1,10 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ClipboardList, Map, Settings, Truck } from "lucide-react";
-import { cn } from "@getmed/ui";
-import { RefreshButton } from "./refresh-button";
+import { RefreshButton, cn } from "@getmed/ui";
 
 const TABS = [
   { href: "/", label: "Tasks", icon: ClipboardList },
@@ -29,6 +28,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 bg-brand-600 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
@@ -38,7 +38,7 @@ export function AppShell({
             <p className="truncate font-semibold">{managerName}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <RefreshButton loadedAt={loadedAt} />
+            <RefreshButton loadedAt={loadedAt} onRefresh={() => router.refresh()} />
             <Link
               href="/settings"
               aria-label="Settings"
