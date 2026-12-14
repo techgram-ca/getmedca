@@ -13,6 +13,7 @@ export type OrderAction =
   | "reject"
   | "mark_ready"
   | "assign_driver"
+  | "unassign_driver"
   | "pick_up"
   | "deliver"
   | "fail"
@@ -31,6 +32,10 @@ export const TRANSITIONS: Record<OrderAction, Transition> = {
   reject: { from: ["pending"], to: "rejected", actors: ["pharmacy"] },
   mark_ready: { from: ["accepted"], to: "ready_for_delivery", actors: ["pharmacy"] },
   assign_driver: { from: ["ready_for_delivery", "assigned"], to: "assigned", actors: ["admin", "manager"] },
+  // Puts a delivery back in the ready queue. Only before pickup: once a
+  // parcel is in a car it cannot be un-collected, and a record saying nobody
+  // has it while a driver does is worse than no record.
+  unassign_driver: { from: ["assigned"], to: "ready_for_delivery", actors: ["admin", "manager"] },
   pick_up: { from: ["assigned"], to: "picked_up", actors: ["driver"] },
   deliver: { from: ["picked_up"], to: "delivered", actors: ["driver"] },
   fail: { from: ["picked_up"], to: "failed", actors: ["driver"] },

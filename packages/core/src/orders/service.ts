@@ -712,6 +712,146 @@ export async function assignDriver(
   return updated;
 }
 
+/**
+ * Takes the order off whichever driver's planned round still holds it.
+ *
+ * Best effort on purpose. The delivery has already moved by the time this
+ * runs, and a leftover stop is a line on a route screen that the next
+ * optimization clears anyway — not a reason to fail a reassignment and
+ * leave dispatch unsure whether it happened.
+ */
+async function dropRouteStop(db: ServiceClient, orderId: string): Promise<void> {
+  const { error } = await db.from("driver_route_stops").delete().eq("order_id", orderId);
+  if (error) console.error("[orders] route stop not cleared", error.message);
+}
+
+/** Tells a driver a delivery is no longer theirs, so they stop driving to it. */
+async function tellDriverItIsGone(
+  db: ServiceClient,
+  driverId: string,
+  orderId: string,
+  body: string,
+): Promise<void> {
+  await pushToDriver(db, driverId, {
+    title: `Delivery ${shortId(orderId)} is no longer yours`,
+    body,
+    url: "/",
+  });
+}
+
+/**
+ * Puts a delivery back in the ready queue with no driver on it.
+ *
+ * Before pickup only, which the state machine enforces: a parcel already in
+ * a car cannot be un-collected, and a record saying nobody has it while a
+ * driver does is worse than no record at all. For that case the delivery is
+ * moved to another driver instead.
+ *
+ * The driver who had it is told, because the thing that actually stops a
+ * wasted trip is their phone buzzing, not a row changing in a table.
+ */
+export async function unassignDriver(
+  orderId: string,
+  actorId: string,
+  ctx: Ctx = {},
+  actor: "admin" | "manager" = "admin",
+) {
+  const db = dbOf(ctx);
+  const order = await loadOrder(db, orderId);
+  const previousId = order.assigned_driver_id;
+  const { data: previous } = previousId
+    ? await db.from("drivers").select("name").eq("id", previousId).maybeSingle()
+    : { data: null };
+
+  const updated = await transition(db, order, "unassign_driver", actor, actorId, {
+    assigned_driver_id: null,
+    assigned_at: null,
+  }, previous?.name ? `taken off ${previous.name}` : null);
+
+  await dropRouteStop(db, orderId);
+  if (previousId) {
+    await tellDriverItIsGone(db, previousId, orderId, "Dispatch has taken it back. Nothing to do.");
+  }
+  return updated;
+}
+
+/**
+ * Moves a delivery from one driver to another, as staff rather than as the
+ * driver handing it over.
+ *
+ * Two different acts wear one name here. Before pickup it is an ordinary
+ * assignment, so it goes through the same transition as any other and the
+ * new driver is notified the same way. After pickup the parcel is in
+ * somebody's car: the status must not move, because the delivery really has
+ * been collected, and all this records is who is now responsible for it.
+ * The bag still has to change hands in the street — nothing here moves it,
+ * and the screens that offer this say so.
+ *
+ * `reassigned_by` is left alone after pickup. It is a foreign key to
+ * drivers, meaning "the driver who handed this over", and no driver did:
+ * the order history carries the admin or dispatcher who really did it.
+ */
+export async function reassignDelivery(
+  orderId: string,
+  toDriverId: string,
+  actorId: string,
+  ctx: Ctx = {},
+  actor: "admin" | "manager" = "admin",
+) {
+  const db = dbOf(ctx);
+  const order = await loadOrder(db, orderId);
+  const fromId = order.assigned_driver_id;
+  if (!fromId) throw new AppError("This delivery has no driver to move", 409);
+  if (fromId === toDriverId) throw new AppError("That is already the driver on it");
+
+  if (order.status === "assigned") {
+    const updated = await assignDriver(orderId, toDriverId, actorId, { db }, actor);
+    await dropRouteStop(db, orderId);
+    await tellDriverItIsGone(db, fromId, orderId, "Dispatch moved it to another driver.");
+    return updated;
+  }
+
+  if (order.status !== "picked_up") {
+    throw new AppError("This delivery can no longer be moved to another driver", 409);
+  }
+
+  const { data: target } = await db.from("drivers").select("*").eq("id", toDriverId).eq("active", true).maybeSingle();
+  if (!target) throw new NotFoundError("Driver not found or inactive");
+  const { data: previous } = await db.from("drivers").select("name").eq("id", fromId).maybeSingle();
+
+  const { data, error } = await db
+    .from("orders")
+    .update({ assigned_driver_id: toDriverId, reassigned_at: new Date().toISOString() })
+    .eq("id", orderId)
+    // Guards the pair that matters: still this driver's, still in a car.
+    .eq("assigned_driver_id", fromId)
+    .eq("status", "picked_up")
+    .select("*")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new AppError("Someone else moved this delivery first", 409);
+
+  await logEvent(db, order, "reassign", null, actor, actorId, `${previous?.name ?? "a driver"} → ${target.name}`);
+  await dropRouteStop(db, orderId);
+
+  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
+  await Promise.all([
+    notify(db, "driver.assigned", { phone: target.phone, email: target.email }, {
+      orderId: shortId(orderId),
+      pharmacyName: pharmacy?.name,
+      pharmacyAddress: [pharmacy?.address_line, pharmacy?.city].filter(Boolean).join(", "),
+      deliveryAddress: [order.delivery_address_line, order.delivery_city].filter(Boolean).join(", "),
+    }),
+    pushToDriver(db, toDriverId, {
+      title: "Delivery moved to you",
+      body: `Bag ${data.bag_number ?? "—"} is with ${previous?.name ?? "another driver"}. Arrange the handover.`,
+      url: `/orders/${orderId}`,
+    }),
+    tellDriverItIsGone(db, fromId, orderId, `${target.name} is taking it. Hand the bag over.`),
+  ]);
+  return data;
+}
+
 /** Driver marks pickup. From here the pharmacy has no write access (enforced by the state machine). */
 export async function pickUpOrder(orderId: string, driverId: string, ctx: Ctx = {}) {
   const db = dbOf(ctx);
