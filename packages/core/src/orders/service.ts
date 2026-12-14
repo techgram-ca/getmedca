@@ -886,13 +886,19 @@ export async function pickUpPharmacyOrders(
   ctx: Ctx = {},
 ): Promise<{ orderId: string; bagNumber: number }[]> {
   const db = dbOf(ctx);
-  const { data: waiting } = await db
+  // The statuses a pickup can actually happen from, taken from the state
+  // machine rather than written out again here. This asked for
+  // `ready_for_delivery`, which an order with a driver on it never is — it
+  // became `assigned` the moment it was given to them — so the query matched
+  // nothing and every "Pick up all" reported an empty counter.
+  const { data: waiting, error } = await db
     .from("orders")
     .select("id")
     .eq("pharmacy_id", pharmacyId)
     .eq("assigned_driver_id", driverId)
-    .eq("status", "ready_for_delivery")
+    .in("status", [...TRANSITIONS.pick_up.from])
     .order("created_at");
+  if (error) throw error;
   const pending = waiting ?? [];
   if (!pending.length) {
     // Not an error: a second tap, or a colleague who got there first.
