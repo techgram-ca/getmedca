@@ -20,7 +20,12 @@ export default async function SettingsPage() {
       </Card>
       <Card>
         <CardHeader><CardTitle>Platform settings</CardTitle><CardDescription>Applied at query time — no reprocessing needed. Delivery prices live on the Pricing page.</CardDescription></CardHeader>
-        <CardContent><PlatformSettingsForm searchResultLimit={Number(s.search_result_limit)} slaMinutes={s.sla_minutes} /></CardContent>
+        <CardContent><PlatformSettingsForm
+          searchResultLimit={Number(s.search_result_limit)}
+          slaMinutes={s.sla_minutes}
+          routePickupMinutes={Number(s.route_pickup_minutes)}
+          routeDeliveryMinutes={Number(s.route_delivery_minutes)}
+        /></CardContent>
       </Card>
       <Card>
         <CardHeader>

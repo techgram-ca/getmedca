@@ -1,12 +1,20 @@
 import { requireDriver } from "@getmed/core/auth";
-import { loadDriverRoute } from "@getmed/core/routing";
+import { loadDriverRoute, routeServiceTimes, serviceSecondsFor } from "@getmed/core/routing";
 import { RouteView } from "@/components/route-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function RoutePage() {
   const { driver, db } = await requireDriver();
-  const view = await loadDriverRoute(db, driver.id);
+  const [view, service] = await Promise.all([loadDriverRoute(db, driver.id), routeServiceTimes(db)]);
+
+  // How much of the estimate is standing still. Shown because "the time
+  // looks wrong" is almost always this and nothing on the screen said so:
+  // the figure is driving plus a few minutes a stop, and across a round
+  // the few minutes are the larger surprise.
+  const atStops = view.stops
+    .filter((st) => st.seq != null && st.completedAt == null)
+    .reduce((n, st) => n + serviceSecondsFor(st.kind, service), 0);
 
   return (
     <RouteView
@@ -26,6 +34,7 @@ export default async function RoutePage() {
         orderedBy: view.route.ordered_by,
         optimizedAt: view.route.optimized_at,
         reorderedAt: view.route.reordered_at,
+        serviceS: atStops,
       }}
       stops={view.stops.map((s) => ({
         id: s.id,

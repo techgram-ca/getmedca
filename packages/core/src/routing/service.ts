@@ -2,7 +2,8 @@ import type { ServiceClient } from "@getmed/db/service";
 import type { DriverRouteRow, DriverRouteStopRow } from "@getmed/db/types";
 import { haversineM, routeCostMatrix, routeLegs, type LngLat } from "../geo/mapbox";
 import { AppError } from "../errors";
-import { isMisleadingLeg, optimizeRoute, type RouteStop } from "./optimize";
+import { isMisleadingLeg, optimizeRoute, serviceSecondsFor, type RouteStop, type ServiceTimes } from "./optimize";
+import { getPlatformSettings } from "../settings";
 import { IN_FLIGHT_STATUSES } from "../orders/state-machine";
 
 /** A stop as the driver's screen needs it, with everything already joined. */
@@ -152,8 +153,12 @@ export async function ensureRoute(db: ServiceClient, driverId: string, day = rou
 export type OptimizeInput = {
   /** Overrides the saved start for this run only; the stored one is unchanged. */
   startAt?: LngLat & { label?: string };
-  /** Seconds per stop for parking, walking and handing over. */
-  serviceS?: number;
+  /**
+   * What each kind of stop costs on top of the drive. Left out, the saved
+   * platform setting is read — which is where it should come from, so that
+   * changing it re-plans every round without a deploy.
+   */
+  service?: ServiceTimes;
   /** Order on real road distances rather than straight lines. Costs elements. */
   useRoads?: boolean;
 };
@@ -175,7 +180,7 @@ export function workingSegment(
   ordered: { kind: string }[],
   legs: { distanceM: number; durationS: number }[],
   hasStart: boolean,
-  serviceS: number,
+  service: ServiceTimes,
 ): { distanceM: number; durationS: number } {
   const firstPickup = ordered.findIndex((r) => r.kind === "pickup");
   const firstStop = firstPickup >= 0 ? firstPickup : ordered.findIndex((r) => r.kind === "delivery");
@@ -197,11 +202,25 @@ export function workingSegment(
     const leg = legs[offset + i];
     if (!leg) continue;
     distanceM += leg.distanceM;
-    durationS += leg.durationS + serviceS;
+    durationS += leg.durationS + serviceSecondsFor(ordered[i]!.kind, service);
   }
-  // The last drop is worked too.
-  durationS += serviceS;
+  // The last drop is worked too, and it is always a delivery.
+  durationS += service.deliveryS;
   return { distanceM: Math.round(distanceM), durationS: Math.round(durationS) };
+}
+
+/**
+ * What a stop costs beyond driving to it, as the admin has set it.
+ *
+ * Read here rather than passed in from the driver app, so that changing it in
+ * Admin → Settings re-plans every driver's next round without a deploy. It
+ * used to be a constant in one server action, which meant the only way to
+ * find the number was to read the source and the only way to change it was
+ * to ship.
+ */
+export async function routeServiceTimes(db: ServiceClient): Promise<ServiceTimes> {
+  const s = await getPlatformSettings(db);
+  return { pickupS: s.route_pickup_minutes * 60, deliveryS: s.route_delivery_minutes * 60 };
 }
 
 /**
@@ -220,6 +239,7 @@ export async function optimizeDriverRoute(
 ): Promise<RouteView> {
   const route = await ensureRoute(db, driverId, day);
   const manifest = await loadManifest(db, driverId);
+  const service = input.service ?? (await routeServiceTimes(db));
 
   // Decisions a person made, carried across the rebuild.
   const { data: previous } = await db
@@ -269,7 +289,7 @@ export async function optimizeDriverRoute(
 
   const cost = placed.length ? await routeCostMatrix(points, input.useRoads ?? false) : { distanceM: [], durationS: [], source: "road" as const };
   const result = placed.length
-    ? optimizeRoute(placed, cost, { serviceS: input.serviceS ?? 0 })
+    ? optimizeRoute(placed, cost, { service })
     : { order: [], totalDistanceM: 0, totalDurationS: 0, workingDistanceM: 0, workingDurationS: 0, unplaceable: [] };
 
   // Real roads over the chosen order, whatever decided it. This is where
@@ -297,14 +317,17 @@ export async function optimizeDriverRoute(
     }
   }
 
-  const serviceS = input.serviceS ?? 0;
   const totals = measured
-    ? { total_distance_m: measured.distanceM, total_duration_s: measured.durationS + serviceS * ordered.length }
+    ? {
+        total_distance_m: measured.distanceM,
+        total_duration_s:
+          measured.durationS + ordered.reduce((n, r) => n + serviceSecondsFor(r.kind, service), 0),
+      }
     : { total_distance_m: result.totalDistanceM, total_duration_s: result.totalDurationS };
   // Road figures where we have them; the solver's own only as a last resort,
   // and then it is straight lines and `ordered_by` already says so.
   const working = measured
-    ? workingSegment(ordered, measured.legs, !!start, serviceS)
+    ? workingSegment(ordered, measured.legs, !!start, service)
     : { distanceM: result.workingDistanceM, durationS: result.workingDurationS };
 
   await db.from("driver_route_stops").delete().eq("route_id", route.id);
@@ -364,7 +387,7 @@ export async function reorderRoute(
   db: ServiceClient,
   driverId: string,
   stopIdsInOrder: string[],
-  options: { serviceS?: number } = {},
+  options: { service?: ServiceTimes } = {},
   day = routeDay(),
 ): Promise<RouteView> {
   const route = await ensureRoute(db, driverId, day);
@@ -398,10 +421,10 @@ export async function reorderRoute(
   ];
   const measured = legPoints.length >= 2 ? await routeLegs(legPoints) : null;
 
-  const serviceS = options.serviceS ?? 0;
+  const service = options.service ?? (await routeServiceTimes(db));
   const placed = ordered.filter((r) => r.lat != null && r.lng != null);
   const working = measured
-    ? workingSegment(placed, measured.legs, !!start, serviceS)
+    ? workingSegment(placed, measured.legs, !!start, service)
     : { distanceM: route.working_distance_m ?? 0, durationS: route.working_duration_s ?? 0 };
 
   const { data: saved } = await db
@@ -410,7 +433,11 @@ export async function reorderRoute(
       working_distance_m: working.distanceM,
       working_duration_s: working.durationS,
       ...(measured
-        ? { total_distance_m: measured.distanceM, total_duration_s: measured.durationS + serviceS * placed.length }
+        ? {
+            total_distance_m: measured.distanceM,
+            total_duration_s:
+              measured.durationS + placed.reduce((n, r) => n + serviceSecondsFor(r.kind, service), 0),
+          }
         : {}),
       reordered_at: new Date().toISOString(),
     })

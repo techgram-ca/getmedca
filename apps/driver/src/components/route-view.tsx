@@ -58,6 +58,8 @@ export type RouteSummaryProps = {
   orderedBy: "road" | "straight-line";
   optimizedAt: string | null;
   reorderedAt: string | null;
+  /** How much of the time above is spent at stops rather than driving. */
+  serviceS: number;
 };
 
 type Result = { ok: boolean; error?: string };
@@ -184,6 +186,11 @@ export function RouteView({
             highlight={route.reorderedAt != null}
           />
         </div>
+        {route.serviceS > 0 ? (
+          <p className="mt-2 text-xs text-ink-500">
+            Includes {formatDuration(route.serviceS)} at stops. The rest is driving.
+          </p>
+        ) : null}
         <Delta route={route} />
 
         <div className="mt-3 flex gap-2">
