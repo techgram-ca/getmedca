@@ -1,5 +1,9 @@
 import { z } from "zod";
+import { businessDay, shiftDay } from "../format";
 import { addressSchema, optionalNumberField, phoneSchema } from "./common";
+
+/** How far ahead a pharmacy may book. Beyond this it is not a delivery yet. */
+const MAX_DAYS_AHEAD = 60;
 
 /** One row of the pharmacy's "Add order" form. Several rows may be submitted at once. */
 export const manualOrderRowSchema = z.object({
@@ -13,6 +17,19 @@ export const manualOrderRowSchema = z.object({
   transferFromPharmacyName: z.string().trim().max(150).optional().or(z.literal("")),
   transferFromPhone: z.string().trim().max(30).optional().or(z.literal("")),
   transferPrescriptionNumber: z.string().trim().max(60).optional().or(z.literal("")),
+  /**
+   * The day the pharmacy wants it delivered. Blank means as soon as
+   * possible. Compared against today in the business time zone, not the
+   * browser's: a pharmacy on a laptop set to another zone should not be
+   * told that this morning is in the past.
+   */
+  scheduledFor: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date")
+    .refine((d) => d >= businessDay(), "That day has already passed")
+    .refine((d) => d <= shiftDay(businessDay(), MAX_DAYS_AHEAD), `Book at most ${MAX_DAYS_AHEAD} days ahead`)
+    .optional()
+    .or(z.literal("")),
   /** Pharmacy attests the patient consented (by phone / in person) to delivery via GetMed. */
   consentConfirmed: z.literal(true, { error: "Confirm the patient consented" }),
   /** How the bag has to be handled — the same three answers marking an order ready asks. */

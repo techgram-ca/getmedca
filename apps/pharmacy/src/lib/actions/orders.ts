@@ -74,6 +74,13 @@ export async function createManualOrdersAction(input: unknown): Promise<ManualOr
         transferFromPharmacyName: row.transferFromPharmacyName || null,
         transferFromPhone: row.transferFromPhone || null,
         transferPrescriptionNumber: row.transferPrescriptionNumber || null,
+        scheduledFor: row.scheduledFor || null,
+        // These were collected by the form, validated, and then left out of
+        // this call — so a pharmacy ticking "keep refrigerated" on a manual
+        // order sent a driver out knowing nothing about it.
+        requiresRefrigeration: row.requiresRefrigeration,
+        hasNarcotics: row.hasNarcotics,
+        cashToCollect: row.cashToCollect ?? null,
       });
       created.push(o.id);
     }
