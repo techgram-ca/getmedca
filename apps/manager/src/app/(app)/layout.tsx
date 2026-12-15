@@ -36,14 +36,16 @@ export default async function ManagerLayout({ children }: { children: React.Reac
       {/* In the shell, not on the board: a dispatcher who has not turned
           notifications on is the one person this app is useless to when
           their phone is in a pocket. */}
-      <div className="px-3 pt-3">
-        <PushOptIn
-          vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY}
-          message="Get notified on this device when an order comes in or changes."
-          save={savePushSubscription}
-          className="mb-0"
-        />
-      </div>
+      {/* The spacing belongs to the prompt, not to a wrapper around it.
+          PushOptIn renders nothing once notifications are on, which is most
+          of the time — and the wrapper's padding stayed behind as a white
+          band between the header and the board. */}
+      <PushOptIn
+        vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY}
+        message="Get notified on this device when an order comes in or changes."
+        save={savePushSubscription}
+        className="mx-3 mt-3 mb-0"
+      />
       <LiveDispatch />
       {children}
     </AppShell>

@@ -34,7 +34,12 @@ export function RefreshButton({
   className?: string;
 }) {
   const [pending, start] = useTransition();
-  const [now, setNow] = useState(() => Date.now());
+  // Seeded from the prop, not the clock. Reading the clock here makes the
+  // first render differ between the server and the browser whenever more
+  // than a few seconds pass between them: the server writes "just now", the
+  // browser hydrates with "2m ago", and React throws the tree away and
+  // renders it again. The interval corrects it within fifteen seconds.
+  const [now, setNow] = useState(loadedAt);
 
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 15_000);

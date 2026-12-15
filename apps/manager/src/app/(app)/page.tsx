@@ -49,6 +49,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   return (
     <TaskBoard
       day={selected}
+      today={businessDay()}
       unassigned={groupForDispatch((outstanding ?? []).map(toStop), "pharmacy")}
       assigned={groupForDispatch((working ?? []).map(toStop), "pharmacy-and-driver")}
       completed={groupForDispatch((finished ?? []).map(toStop), "pharmacy-and-driver")}
