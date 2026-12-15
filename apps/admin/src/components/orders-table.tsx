@@ -26,7 +26,7 @@ import { useDateWindow } from "@/lib/use-date-window";
 import { assignDriverAction, setDeliveryZoneAction } from "@/lib/actions/orders";
 
 const STATUSES: OrderStatus[] = [
-  "pending", "accepted", "ready_for_delivery", "assigned", "picked_up",
+  "pending", "accepted", "ready_for_delivery", "assigned", "picked_up", "out_for_delivery",
   "delivered", "failed", "rejected", "cancelled", "timed_out",
 ];
 

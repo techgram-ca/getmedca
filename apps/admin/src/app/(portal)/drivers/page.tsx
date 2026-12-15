@@ -2,11 +2,12 @@ import Link from "next/link";
 import { Car, Plus } from "lucide-react";
 import { requireAdmin } from "@getmed/core/auth";
 import { Badge, Button, EmptyState, PageHeader, TBody, TD, TH, THead, TR, Table } from "@getmed/ui";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export default async function DriversPage() {
   const { db } = await requireAdmin();
   const { data: drivers } = await db.from("drivers").select("*").order("active", { ascending: false }).order("name");
-  const { data: active } = await db.from("orders_admin").select("assigned_driver_id").in("status", ["assigned", "picked_up"]);
+  const { data: active } = await db.from("orders_admin").select("assigned_driver_id").in("status", [...IN_FLIGHT_STATUSES]);
   const load = new Map<string, number>();
   for (const o of active ?? []) if (o.assigned_driver_id) load.set(o.assigned_driver_id, (load.get(o.assigned_driver_id) ?? 0) + 1);
   return (

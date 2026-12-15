@@ -8,9 +8,10 @@ import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./cha
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
 import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
+import { dispatchPush } from "../notifications/dispatch-push";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
-import { ESCALATION_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
 
 type Ctx = { db?: ServiceClient };
 
@@ -97,18 +98,38 @@ async function transition(
  * nobody has unlocked, and an order id and a pharmacy are enough to act on.
  */
 async function notifyDispatch(db: ServiceClient, order: OrderRow, to: OrderStatus, actorId: string | null) {
-  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
-  const where = [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ");
+  const [pharmacy, driverName] = await Promise.all([
+    loadPharmacy(db, order.pharmacy_id),
+    driverNameOf(db, order.assigned_driver_id),
+  ]);
   await pushToManagers(
     db,
     {
-      title: `${statusLabel(to)} — ${shortId(order.id)}`,
-      body: where || "Order updated",
+      ...dispatchPush(to, {
+        reference: shortId(order.id),
+        pharmacyName: pharmacy?.name,
+        driverName,
+        city: order.delivery_city,
+      }),
       url: `/?order=${order.id}`,
       tag: `order-${order.id}`,
     },
     { exceptUserId: actorId },
   );
+}
+
+/**
+ * The driver's name for a notification, or null.
+ *
+ * Looked up rather than carried, because the one thing every one of these
+ * messages needs is who did it, and the order only holds an id. Failure is
+ * null and not an exception: a nameless notification still beats a status
+ * change that threw on its way to a lock screen.
+ */
+async function driverNameOf(db: ServiceClient, driverId: string | null): Promise<string | null> {
+  if (!driverId) return null;
+  const { data } = await db.from("drivers").select("name").eq("id", driverId).maybeSingle();
+  return data?.name ?? null;
 }
 
 function assertPharmacyOwns(order: OrderRow, pharmacyId: string) {
@@ -217,9 +238,14 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
     // Dispatch watches an order from the moment it exists, not from the
     // moment it needs a driver: a pharmacy sitting on one is their problem
     // before it is anyone's.
+    // No transition fires when an order is created, so the hook never sees
+    // this one — and it is the first thing dispatch wants to know about.
     pushToManagers(db, {
-      title: `New order ${shortId(orderId)}`,
-      body: [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ") || "Awaiting the pharmacy",
+      ...dispatchPush("pending", {
+        reference: shortId(orderId),
+        pharmacyName: pharmacy?.name,
+        city: order.delivery_city,
+      }),
       url: `/?order=${orderId}`,
       tag: `order-${orderId}`,
     }),
@@ -369,8 +395,12 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       tag: `order-${data.id}`,
     }),
     pushToManagers(db, {
-      title: `Ready for a driver — ${shortId(data.id)}`,
-      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      ...dispatchPush("ready_for_delivery", {
+        reference: shortId(data.id),
+        pharmacyName: pharmacy.name,
+        city: data.delivery_city,
+        handlingNote,
+      }),
       url: `/?order=${data.id}`,
       tag: `order-${data.id}`,
     }, { exceptUserId: userId }),
@@ -470,8 +500,12 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
     // sees it — yet this is the one a dispatcher most needs, because it is
     // already waiting for a driver.
     pushToManagers(db, {
-      title: `Ready for a driver — ${shortId(data.id)}`,
-      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      ...dispatchPush("ready_for_delivery", {
+        reference: shortId(data.id),
+        pharmacyName: pharmacy.name,
+        city: data.delivery_city,
+        handlingNote,
+      }),
       url: `/?order=${data.id}`,
       tag: `order-${data.id}`,
     }),
@@ -722,7 +756,12 @@ export async function assignDriver(
       pharmacyAddress: [pharmacy?.address_line, pharmacy?.city].filter(Boolean).join(", "),
       deliveryAddress: [order.delivery_address_line, order.delivery_city].filter(Boolean).join(", "),
     }),
-    pushToDriver(db, driverId, { title: "New delivery assigned", body: `Pickup at ${pharmacy?.name ?? "pharmacy"}`, url: `/orders/${orderId}` }),
+    pushToDriver(db, driverId, {
+      title: `New order assigned for ${pharmacy?.name ?? "a pharmacy"}`,
+      body: [shortId(orderId), order.delivery_city].filter(Boolean).join(" · "),
+      url: `/orders/${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return updated;
 }
@@ -826,7 +865,7 @@ export async function reassignDelivery(
     return updated;
   }
 
-  if (order.status !== "picked_up") {
+  if (!IN_CAR_STATUSES.includes(order.status)) {
     throw new AppError("This delivery can no longer be moved to another driver", 409);
   }
 
@@ -840,7 +879,7 @@ export async function reassignDelivery(
     .eq("id", orderId)
     // Guards the pair that matters: still this driver's, still in a car.
     .eq("assigned_driver_id", fromId)
-    .eq("status", "picked_up")
+    .in("status", [...IN_CAR_STATUSES])
     .select("*")
     .maybeSingle();
   if (error) throw error;
@@ -872,15 +911,66 @@ export async function pickUpOrder(orderId: string, driverId: string, ctx: Ctx = 
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
   assertDriverAssigned(order, driverId);
-  const updated = await transition(db, order, "pick_up", "driver", driverId, { picked_up_at: new Date().toISOString() });
-  const { data: driver } = await db.from("drivers").select("name").eq("id", driverId).maybeSingle();
-  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
+  // No text to the patient here. The parcel is off the counter, but it may
+  // sit in the car for an hour while the driver works through the other
+  // pharmacies — "on its way" would be a lie, and the one that mattered
+  // would arrive too early to mean anything. startDelivery sends it.
+  return transition(db, order, "pick_up", "driver", driverId, { picked_up_at: new Date().toISOString() });
+}
+
+/**
+ * The driver sets off: this is the moment the patient is told.
+ *
+ * Separate from pickup because the two are hours apart on a round of twenty,
+ * and a patient told "out for delivery" expects a doorbell, not a text to
+ * file away until lunchtime.
+ */
+export async function startDelivery(orderId: string, driverId: string, ctx: Ctx = {}) {
+  const db = dbOf(ctx);
+  const order = await loadOrder(db, orderId);
+  assertDriverAssigned(order, driverId);
+  const updated = await transition(db, order, "start_delivery", "driver", driverId, {
+    out_for_delivery_at: new Date().toISOString(),
+  });
+  const [{ data: driver }, pharmacy] = await Promise.all([
+    db.from("drivers").select("name").eq("id", driverId).maybeSingle(),
+    loadPharmacy(db, order.pharmacy_id),
+  ]);
   await notify(db, "order.out_for_delivery", { phone: order.patient_phone }, {
     orderId: shortId(orderId),
     driverName: driver?.name,
+    pharmacyName: pharmacy?.name,
     estimatedTime: pharmacy?.estimated_delivery_time ?? "shortly",
   }, { channels: ["sms"] });
   return updated;
+}
+
+/**
+ * Several at once, because a driver leaving a counter with six bags starts
+ * six deliveries, not one.
+ *
+ * One at a time through the same transition, so the history and the patient's
+ * text are identical however it was started. A delivery that cannot start —
+ * someone moved it, it is already going — is reported rather than aborting
+ * the rest: five started and one explained beats nothing happening.
+ */
+export async function startDeliveries(
+  orderIds: string[],
+  driverId: string,
+  ctx: Ctx = {},
+): Promise<{ started: string[]; failed: { orderId: string; error: string }[] }> {
+  const db = dbOf(ctx);
+  const started: string[] = [];
+  const failed: { orderId: string; error: string }[] = [];
+  for (const id of orderIds) {
+    try {
+      await startDelivery(id, driverId, { db });
+      started.push(id);
+    } catch (e) {
+      failed.push({ orderId: id, error: e instanceof AppError ? e.message : "Could not start this delivery" });
+    }
+  }
+  return { started, failed };
 }
 
 /**
@@ -1118,7 +1208,7 @@ export async function reassignDriver(orderId: string, fromDriverId: string, toDr
   const order = await loadOrder(db, orderId);
   assertDriverAssigned(order, fromDriverId);
   if (fromDriverId === toDriverId) throw new AppError("Choose a different driver");
-  if (!["assigned", "picked_up"].includes(order.status)) throw new AppError("This order can no longer be reassigned", 409);
+  if (!IN_FLIGHT_STATUSES.includes(order.status)) throw new AppError("This order can no longer be reassigned", 409);
   const { data: target } = await db.from("drivers").select("*").eq("id", toDriverId).eq("active", true).maybeSingle();
   if (!target) throw new NotFoundError("Driver not found or inactive");
   const { data, error } = await db
@@ -1139,7 +1229,12 @@ export async function reassignDriver(orderId: string, fromDriverId: string, toDr
       pharmacyAddress: [pharmacy?.address_line, pharmacy?.city].filter(Boolean).join(", "),
       deliveryAddress: [order.delivery_address_line, order.delivery_city].filter(Boolean).join(", "),
     }),
-    pushToDriver(db, toDriverId, { title: "Delivery handed to you", body: `Pickup at ${pharmacy?.name ?? "pharmacy"}`, url: `/orders/${orderId}` }),
+    pushToDriver(db, toDriverId, {
+      title: `Order handed to you for ${pharmacy?.name ?? "a pharmacy"}`,
+      body: [shortId(orderId), order.delivery_city].filter(Boolean).join(" · "),
+      url: `/orders/${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return data;
 }

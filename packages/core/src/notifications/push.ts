@@ -257,3 +257,44 @@ export async function pushHealth(db: ServiceClient, userId?: string | null): Pro
   };
   return health;
 }
+
+
+/**
+ * Why nothing arrived, in words the person holding the phone can act on.
+ *
+ * One map, because the same five failures reach an admin, a dispatcher and a
+ * driver, and the version that lived in the admin app told nobody else
+ * anything. Each line names the thing to do, not the thing that broke.
+ */
+export function pushFailureMessage(outcome: PushOutcome): string {
+  const why: Record<PushFailure, string> = {
+    no_vapid:
+      "This deployment has no notification keys. Generate a pair with `npx web-push generate-vapid-keys`, set NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT on this project, and redeploy.",
+    vapid_invalid: `The notification keys are set but were rejected: ${outcome.detail ?? "no detail"}. Check the public key was pasted whole and that VAPID_SUBJECT starts with mailto:.`,
+    no_devices:
+      "No device is registered for your account. Open this app from your Home Screen and turn notifications on, then try again.",
+    lookup_failed: `The push_subscriptions table could not be read: ${outcome.detail ?? "no detail"}. Migration 0029 may not have run on this database.`,
+    all_failed: `The push service refused every device: ${outcome.detail ?? "no detail"}. If that mentions VAPID or a 403, this device is registered against an older key — turn notifications off and on again.`,
+    no_recipients: "Your account could not be resolved as a recipient.",
+  };
+  return outcome.failure ? why[outcome.failure] : "Nothing was delivered, and no reason was reported.";
+}
+
+/**
+ * Sends a test to one account and says what happened, in those words.
+ *
+ * The point is the failure path, not the success one: every way this can go
+ * wrong used to be the same silence.
+ */
+export async function sendTestTo(db: ServiceClient, userId: string | null | undefined): Promise<{ ok: boolean; message: string }> {
+  const r = await pushToUser(db, userId, {
+    title: "GetMed test notification",
+    body: "If you can see this, notifications are working on this device.",
+    url: "/",
+    tag: "getmed-test",
+  });
+  if (r.delivered > 0) {
+    return { ok: true, message: `Sent to ${r.delivered} device${r.delivered === 1 ? "" : "s"}. It should appear within a few seconds.` };
+  }
+  return { ok: false, message: pushFailureMessage(r) };
+}

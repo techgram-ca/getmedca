@@ -3,6 +3,7 @@ import type { DriverRouteRow, DriverRouteStopRow } from "@getmed/db/types";
 import { haversineM, routeCostMatrix, routeLegs, type LngLat } from "../geo/mapbox";
 import { AppError } from "../errors";
 import { isMisleadingLeg, optimizeRoute, type RouteStop } from "./optimize";
+import { IN_FLIGHT_STATUSES } from "../orders/state-machine";
 
 /** A stop as the driver's screen needs it, with everything already joined. */
 export type RouteStopView = {
@@ -62,7 +63,7 @@ async function loadManifest(db: ServiceClient, driverId: string) {
     .from("orders_dispatch")
     .select("*")
     .eq("assigned_driver_id", driverId)
-    .in("status", ["assigned", "picked_up"]);
+    .in("status", [...IN_FLIGHT_STATUSES]);
   return data ?? [];
 }
 

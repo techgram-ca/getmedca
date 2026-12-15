@@ -2,12 +2,13 @@ import { notFound } from "next/navigation";
 import { requireDriver } from "@getmed/core/auth";
 import { shortId } from "@getmed/core/format";
 import { ReassignForm } from "@/components/reassign-form";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export default async function ReassignPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
   const { driver, db } = await requireDriver();
   const { data: o } = await db.from("orders_driver").select("id, status").eq("id", orderId).eq("assigned_driver_id", driver.id).maybeSingle();
-  if (!o || !["assigned", "picked_up"].includes(o.status)) notFound();
+  if (!o || !IN_FLIGHT_STATUSES.includes(o.status)) notFound();
   const { data: others } = await db.from("drivers").select("id, name, phone, vehicle_make, vehicle_model").eq("active", true).neq("id", driver.id).order("name");
   return (
     <div>
