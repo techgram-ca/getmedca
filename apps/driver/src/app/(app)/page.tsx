@@ -1,14 +1,17 @@
 import { requireDriver } from "@getmed/core/auth";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 import { OrdersByPharmacy, type PharmacyGroup, type DriverOrder } from "@/components/orders-by-pharmacy";
 
 export const dynamic = "force-dynamic";
 
 /**
- * What to collect, and what is already in the car.
+ * The round, in the order the day happens: what is already out, what is in
+ * the car waiting to go, and what still has to be collected.
  *
- * Grouped by pharmacy because that is how collecting happens: a driver
- * stands at one counter and takes everything waiting there. A flat list of
- * orders makes them find the same pharmacy five times.
+ * Grouped by pharmacy only where collecting happens, because that is how
+ * collecting happens: a driver stands at one counter and takes everything
+ * waiting there. Once the parcels are in the car the counter stops mattering
+ * — they are driving to addresses now — so the other two sections are flat.
  */
 export default async function OrdersPage() {
   const { driver, db } = await requireDriver();
@@ -16,7 +19,7 @@ export default async function OrdersPage() {
     .from("orders_dispatch")
     .select("*")
     .eq("assigned_driver_id", driver.id)
-    .in("status", ["assigned", "picked_up"]);
+    .in("status", [...IN_FLIGHT_STATUSES]);
 
   const orders = data ?? [];
   const toOrder = (o: (typeof orders)[number]): DriverOrder => ({
@@ -26,6 +29,9 @@ export default async function OrdersPage() {
     notes: o.delivery_notes,
     bagNumber: o.bag_number,
     status: o.status,
+    pharmacyName: o.pharmacy_name,
+    lat: o.delivery_lat,
+    lng: o.delivery_lng,
     handling: {
       refrigeration: o.requires_refrigeration,
       narcotics: o.has_narcotics,
@@ -35,9 +41,6 @@ export default async function OrdersPage() {
   });
 
   const groups = new Map<string, PharmacyGroup>();
-  // Only `assigned` reaches here — the query above asks for assigned and
-  // picked_up — but saying so beats a condition that implies a third
-  // state the driver never sees.
   for (const o of orders.filter((x) => x.status === "assigned")) {
     let g = groups.get(o.pharmacy_id);
     if (!g) {
@@ -54,12 +57,15 @@ export default async function OrdersPage() {
     g.orders.push(toOrder(o));
   }
 
-  const inCar = orders.filter((o) => o.status === "picked_up").map(toOrder);
+  const byBag = (a: DriverOrder, b: DriverOrder) => (a.bagNumber ?? 1e9) - (b.bagNumber ?? 1e9);
+  const delivering = orders.filter((o) => o.status === "out_for_delivery").map(toOrder).sort(byBag);
+  const inCar = orders.filter((o) => o.status === "picked_up").map(toOrder).sort(byBag);
 
   return (
     <OrdersByPharmacy
+      delivering={delivering}
       groups={[...groups.values()].sort((a, b) => a.name.localeCompare(b.name))}
-      inCar={inCar.sort((a, b) => (a.bagNumber ?? 1e9) - (b.bagNumber ?? 1e9))}
+      inCar={inCar}
     />
   );
 }

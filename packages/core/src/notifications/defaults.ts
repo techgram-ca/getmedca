@@ -30,7 +30,7 @@ export const EVENT_DEFINITIONS: readonly EventDefinition[] = [
   { event: "order.rejected", label: "Order rejected", recipient: "admin", placeholders: ["orderId", "pharmacyName", "patientName", "patientPhone", "rejectionReason"], required: ["orderId", "patientPhone"], editable: true },
   { event: "order.cancelled", label: "Order cancelled after accepting", recipient: "admin", placeholders: ["orderId", "pharmacyName", "patientName", "patientPhone", "cancellationReason"], required: ["orderId", "patientPhone"], editable: true },
   { event: "order.status", label: "Order status update", recipient: "patient", placeholders: ["orderId", "status", "pharmacyName", "estimatedTime"], required: ["orderId", "status"], editable: true },
-  { event: "order.out_for_delivery", label: "Order out for delivery", recipient: "patient", placeholders: ["orderId", "driverName", "estimatedTime"], required: ["orderId"], editable: true },
+  { event: "order.out_for_delivery", label: "Order out for delivery", recipient: "patient", placeholders: ["orderId", "pharmacyName", "driverName", "estimatedTime"], required: ["orderId"], editable: true },
   { event: "order.delivery_failed", label: "Delivery failed", recipient: "admin", placeholders: ["orderId", "pharmacyName", "patientName", "patientPhone", "failureReason"], required: ["orderId", "patientPhone"], editable: true },
   { event: "consultation.new", label: "Consultation request received", recipient: "pharmacy", placeholders: ["pharmacyName", "patientName", "issue"], required: ["patientName"], editable: true },
   { event: "driver.assigned", label: "Driver assigned", recipient: "driver", placeholders: ["orderId", "pharmacyName", "pharmacyAddress", "deliveryAddress"], required: ["orderId", "pharmacyAddress", "deliveryAddress"], editable: true },
@@ -62,8 +62,8 @@ export const TEMPLATE_DEFAULTS: Record<NotificationEvent, Record<NotificationCha
     email: { subject: "Your GetMed order {orderId}: {status}", text: "Your order {orderId} with {pharmacyName} is now {status}.\nEstimated time: {estimatedTime}.", enabled: false },
   },
   "order.out_for_delivery": {
-    sms: { subject: null, text: "GetMed: Your order {orderId} is out for delivery with {driverName}. Estimated arrival: {estimatedTime}.", enabled: true },
-    email: { subject: "Your GetMed order {orderId} is on its way", text: "Your order {orderId} is out for delivery with {driverName}. Estimated arrival: {estimatedTime}.", enabled: false },
+    sms: { subject: null, text: "GetMed: Your order {orderId} from {pharmacyName} is out for delivery with {driverName}. Estimated arrival: {estimatedTime}.", enabled: true },
+    email: { subject: "Your GetMed order {orderId} is on its way", text: "Your order {orderId} from {pharmacyName} is out for delivery with {driverName}. Estimated arrival: {estimatedTime}.", enabled: false },
   },
   "order.delivery_failed": {
     sms: { subject: null, text: "GetMed ALERT: Delivery failed for order {orderId} ({pharmacyName}). Reason: {failureReason}. Patient {patientName} {patientPhone}.", enabled: true },

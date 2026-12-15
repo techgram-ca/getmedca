@@ -8,7 +8,7 @@ export default async function FailPage({ params }: { params: Promise<{ orderId: 
   const { driver, db } = await requireDriver();
   const { data: o } = await db.from("orders_driver").select("id, status").eq("id", orderId).eq("assigned_driver_id", driver.id).maybeSingle();
   if (!o) notFound();
-  if (o.status !== "picked_up") redirect(`/orders/${orderId}`);
+  if (o.status !== "out_for_delivery") redirect(`/orders/${orderId}`);
   return (
     <div>
       <h1 className="text-lg font-semibold">Delivery failed</h1>

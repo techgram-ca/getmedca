@@ -4,7 +4,9 @@ import { Camera, Navigation, Phone, Users, XCircle } from "lucide-react";
 import { requireDriver } from "@getmed/core/auth";
 import { formatCurrency, shortId } from "@getmed/core/format";
 import { Button, Card, CardContent, HandlingBadges, StatusBadge } from "@getmed/ui";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 import { PickupButton } from "@/components/pickup-button";
+import { StartDeliveryButton } from "@/components/start-delivery-button";
 import { directionsUrl, staticMap } from "@/lib/maps";
 
 export default async function DriverOrderPage({ params }: { params: Promise<{ orderId: string }> }) {
@@ -16,7 +18,7 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
   const deliveryAddr = [o.delivery_address_line, o.delivery_city, o.delivery_postal_code].filter(Boolean).join(", ");
   const pickupMap = staticMap(o.pharmacy_lat, o.pharmacy_lng);
   const dropMap = staticMap(o.delivery_lat, o.delivery_lng);
-  const active = o.status === "assigned" || o.status === "picked_up";
+  const active = IN_FLIGHT_STATUSES.includes(o.status);
 
   return (
     <div className="space-y-4">
@@ -25,7 +27,7 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
       <Card>
         {pickupMap ? <img src={pickupMap} alt="" className="h-40 w-full rounded-t-2xl object-cover" /> : null}
         <CardContent>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">1 · Pickup</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">1 · Collect</p>
           <p className="mt-1 font-medium">{o.pharmacy_name}</p>
           <p className="text-sm text-ink-600">{pharmacyAddr}</p>
           <div className="mt-3 flex gap-2">
@@ -61,7 +63,8 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
       {active ? (
         <div className="space-y-2">
           {o.status === "assigned" ? <PickupButton orderId={o.id} /> : null}
-          {o.status === "picked_up" ? (
+          {o.status === "picked_up" ? <StartDeliveryButton orderId={o.id} /> : null}
+          {o.status === "out_for_delivery" ? (
             <>
               <Button asChild size="lg" className="w-full"><Link href={`/orders/${o.id}/deliver`}><Camera /> Complete delivery</Link></Button>
               <Button asChild size="lg" variant="outline" className="w-full"><Link href={`/orders/${o.id}/fail`}><XCircle /> Delivery failed</Link></Button>

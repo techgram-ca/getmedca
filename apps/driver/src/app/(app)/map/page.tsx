@@ -1,6 +1,8 @@
 import { requireDriver } from "@getmed/core/auth";
 import { loadDriverRoute } from "@getmed/core/routing";
 import { DriverMap, type DriverMapPoint } from "@/components/driver-map";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
+import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,7 @@ export default async function MapPage() {
   const { driver, db } = await requireDriver();
 
   const [{ data: rows }, view] = await Promise.all([
-    db.from("orders_dispatch").select("*").eq("assigned_driver_id", driver.id).in("status", ["assigned", "picked_up"]),
+    db.from("orders_dispatch").select("*").eq("assigned_driver_id", driver.id).in("status", [...IN_FLIGHT_STATUSES]),
     loadDriverRoute(db, driver.id),
   ]);
 
@@ -76,7 +78,7 @@ export default async function MapPage() {
       seq: seqByOrder.get(r.id) ?? null,
       bagNumber: r.bag_number,
       parcelCount: 0,
-      inCar: r.status === "picked_up",
+      inCar: IN_CAR_STATUSES.includes(r.status),
       done: false,
       cold: r.requires_refrigeration,
     });

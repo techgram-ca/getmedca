@@ -1,7 +1,7 @@
 "use server";
 
 import { requireManager } from "@getmed/core/auth";
-import { parsePushSubscription } from "@getmed/core/notifications";
+import { parsePushSubscription, sendTestTo } from "@getmed/core/notifications";
 
 type R = { ok: true } | { ok: false; error: string };
 
@@ -33,5 +33,15 @@ export async function savePushSubscription(subscription: unknown, userAgent?: st
     return { ok: true };
   } catch {
     return { ok: false, error: "Could not turn notifications on" };
+  }
+}
+
+/** Proves notifications reach this dispatcher's phone, or says what is wrong. */
+export async function sendTestPush(): Promise<{ ok: boolean; message: string }> {
+  try {
+    const { session, db } = await requireManager();
+    return await sendTestTo(db, session.userId);
+  } catch {
+    return { ok: false, message: "Could not send the test notification" };
   }
 }

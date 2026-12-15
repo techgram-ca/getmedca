@@ -1,5 +1,6 @@
 import { requireManager } from "@getmed/core/auth";
 import { DispatchMap, type MapPoint } from "@/components/dispatch-map";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function MapPage() {
   const { data: rows } = await db
     .from("orders_dispatch")
     .select("*")
-    .in("status", ["ready_for_delivery", "assigned", "picked_up"]);
+    .in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES]);
 
   const points: MapPoint[] = [];
   const seenPharmacies = new Set<string>();
