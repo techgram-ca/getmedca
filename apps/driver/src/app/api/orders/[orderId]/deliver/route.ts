@@ -5,6 +5,18 @@ import { deliverOrder } from "@getmed/core/orders";
 import { uploadDataUrl, uploadPrivate } from "@getmed/core/storage";
 import { handler } from "@/lib/api";
 
+/**
+ * One collection answer off the form. Absent means the driver was never asked
+ * — deliverOrder decides what the order actually owed, so a wrong answer here
+ * cannot invent an obligation.
+ */
+function answer(fd: FormData, what: "cash" | "prescription") {
+  const raw = fd.get(`collected_${what}`);
+  const collected = raw === "yes" ? true : raw === "no" ? false : null;
+  const note = fd.get(`collected_${what}_note`);
+  return { collected, note: typeof note === "string" ? note : null };
+}
+
 /** Proof of delivery: photo + signature + optional note → private bucket → status delivered. */
 export const POST = handler(async (req: Request, ctx: { params: Promise<{ orderId: string }> }) => {
   const { orderId } = await ctx.params;
@@ -20,6 +32,16 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ orderI
     uploadPrivate(db, "proof-of-delivery", `${orderId}/photo`, photo, true),
     uploadDataUrl(db, "proof-of-delivery", `${orderId}/signature`, signature),
   ]);
-  const order = await deliverOrder(orderId, driver.id, { photoPath, signaturePath, note }, { db });
+  const order = await deliverOrder(
+    orderId,
+    driver.id,
+    {
+      photoPath,
+      signaturePath,
+      note,
+      collection: { cash: answer(fd, "cash"), prescription: answer(fd, "prescription") },
+    },
+    { db },
+  );
   return NextResponse.json({ ok: true, status: order.status });
 });

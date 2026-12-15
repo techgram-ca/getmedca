@@ -1,4 +1,4 @@
-import { Banknote, Pill, Snowflake } from "lucide-react";
+import { Banknote, FileText, Pill, Snowflake } from "lucide-react";
 import { cn } from "../lib/cn";
 
 export type Handling = {
@@ -6,6 +6,8 @@ export type Handling = {
   hasNarcotics: boolean;
   /** Null when nothing is collected at the door. */
   cashToCollect: string | null;
+  /** The driver has to bring the paper prescription back. */
+  collectPrescription?: boolean;
 };
 
 /**
@@ -19,8 +21,8 @@ export type Handling = {
  * given a row of reassuring empty badges to read past.
  */
 export function HandlingBadges({ handling, className }: { handling: Handling; className?: string }) {
-  const { requiresRefrigeration, hasNarcotics, cashToCollect } = handling;
-  if (!requiresRefrigeration && !hasNarcotics && !cashToCollect) return null;
+  const { requiresRefrigeration, hasNarcotics, cashToCollect, collectPrescription } = handling;
+  if (!requiresRefrigeration && !hasNarcotics && !cashToCollect && !collectPrescription) return null;
 
   return (
     <div className={cn("flex flex-wrap gap-2", className)}>
@@ -37,6 +39,11 @@ export function HandlingBadges({ handling, className }: { handling: Handling; cl
       {cashToCollect ? (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-success-100 px-3 py-1 text-xs font-semibold text-green-900">
           <Banknote className="size-3.5" /> Collect {cashToCollect}
+        </span>
+      ) : null}
+      {collectPrescription ? (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-800">
+          <FileText className="size-3.5" /> Collect original prescription
         </span>
       ) : null}
     </div>

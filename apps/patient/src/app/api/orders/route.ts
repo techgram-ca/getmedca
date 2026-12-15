@@ -70,6 +70,13 @@ export const POST = handler(async (req: Request) => {
       transfer_from_phone: input.transferFromPhone || null,
       transfer_from_fax: input.transferFromFax || null,
       transfer_prescription_number: input.transferPrescriptionNumber || null,
+      otc_items: input.orderType === "otc" ? input.otcItems || null : null,
+      prescription_already_sent: input.prescriptionAlreadySent ?? false,
+      // A patient who uploaded a photo of their prescription still holds the
+      // paper, and the pharmacy needs it. Set here rather than asked for:
+      // the upload IS the answer, and a second question about it would only
+      // be got wrong.
+      collect_prescription: prescriptionPath != null,
       consent_given_at: new Date().toISOString(),
     },
     { db },

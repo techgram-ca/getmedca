@@ -14,7 +14,7 @@ type Tbl<Row, Insert = Partial<Row>> = {
 /** `manager` is dispatch staff: assigns drivers, enters orders for pharmacies. */
 export type UserRole = "admin" | "pharmacy" | "driver" | "manager";
 export type PharmacyStatus = "pending" | "approved" | "inactive";
-export type OrderType = "new" | "transfer";
+export type OrderType = "new" | "transfer" | "otc";
 export type OrderStatus =
   | "pending"
   | "accepted"
@@ -171,6 +171,11 @@ export type OrderDispatchRow = {
   dispatch_day: string;
   /** The day it was delivered or failed, in the business time zone. */
   finished_day: string | null;
+  order_type: OrderType;
+  /** The driver must bring the paper prescription back. */
+  collect_prescription: boolean;
+  /** What an over-the-counter order asked for. */
+  otc_items: string | null;
 };
 
 export type ManagerRow = {
@@ -313,6 +318,12 @@ export type ReportRevenueTypeRow = { bucket: string; deliveries: number; revenue
 export type OrderRow = {
   /** The day the pharmacy asked for; null means as soon as possible. */
   scheduled_for: string | null;
+  /** What an over-the-counter order asked for, in the patient's own words. */
+  otc_items: string | null;
+  /** The pharmacy already has the prescription, so the upload was not required. */
+  prescription_already_sent: boolean;
+  /** The driver must bring the paper prescription back. */
+  collect_prescription: boolean;
   id: string;
   pharmacy_id: string;
   order_type: OrderType;
@@ -407,6 +418,12 @@ export type OrderEventRow = {
 };
 
 export type ProofOfDeliveryRow = {
+  /** Whether the driver came away with the money. Null when none was owed. */
+  collected_cash: boolean | null;
+  collected_cash_note: string | null;
+  /** Whether they came away with the paper. Null when none was due. */
+  collected_prescription: boolean | null;
+  collected_prescription_note: string | null;
   id: string;
   order_id: string;
   photo_path: string;
@@ -745,6 +762,9 @@ export type OrderAdminRow = Pick<
   | "requires_refrigeration"
   | "has_narcotics"
   | "cash_to_collect"
+  | "collect_prescription"
+  | "otc_items"
+  | "prescription_already_sent"
 >;
 
 export type OrderDriverRow = Pick<
@@ -753,7 +773,7 @@ export type OrderDriverRow = Pick<
   | "delivery_address_line" | "delivery_city" | "delivery_postal_code" | "delivery_notes"
   | "assigned_driver_id" | "failure_reason" | "reassigned_at" | "reassigned_by"
   | "assigned_at" | "picked_up_at" | "delivered_at" | "failed_at" | "created_at" | "updated_at"
-  | "requires_refrigeration" | "has_narcotics" | "cash_to_collect"
+  | "requires_refrigeration" | "has_narcotics" | "cash_to_collect" | "collect_prescription"
 > & {
   delivery_lat: number | null;
   delivery_lng: number | null;

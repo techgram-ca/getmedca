@@ -31,18 +31,16 @@ const today = businessDay();
 
 type Row = {
   key: number;
-  orderType: "new" | "transfer";
+  orderType: "new" | "otc";
   patientName: string;
   patientPhone: string;
   patientDob: string;
   scheduledFor: string;
+  collectPrescription: boolean;
   addressText: string;
   address: AddressValue | null;
   deliveryNotes: string;
   allergies: string;
-  transferFromPharmacyName: string;
-  transferFromPhone: string;
-  transferPrescriptionNumber: string;
   consentConfirmed: boolean;
   requiresRefrigeration: boolean;
   hasNarcotics: boolean;
@@ -52,8 +50,8 @@ type Row = {
 
 let nextKey = 1;
 const blank = (): Row => ({
-  key: nextKey++, orderType: "new", patientName: "", patientPhone: "", patientDob: "", scheduledFor: "", addressText: "", address: null,
-  deliveryNotes: "", allergies: "", transferFromPharmacyName: "", transferFromPhone: "", transferPrescriptionNumber: "", consentConfirmed: false,
+  key: nextKey++, orderType: "new", patientName: "", patientPhone: "", patientDob: "", scheduledFor: "", collectPrescription: false, addressText: "", address: null,
+  deliveryNotes: "", allergies: "", consentConfirmed: false,
   requiresRefrigeration: false, hasNarcotics: false, cashToCollect: "",
 });
 
@@ -114,12 +112,10 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
           patientPhone: row.patientPhone,
           patientDob: row.patientDob,
           scheduledFor: row.scheduledFor,
+          collectPrescription: row.collectPrescription,
           deliveryAddress: { line: row.address?.line ?? row.addressText, city: row.address?.city ?? null, postalCode: row.address?.postalCode ?? null, lat: row.address?.lat ?? null, lng: row.address?.lng ?? null },
           deliveryNotes: row.deliveryNotes,
           allergies: row.allergies,
-          transferFromPharmacyName: row.transferFromPharmacyName,
-          transferFromPhone: row.transferFromPhone,
-          transferPrescriptionNumber: row.transferPrescriptionNumber,
           consentConfirmed: row.consentConfirmed,
           requiresRefrigeration: row.requiresRefrigeration,
           hasNarcotics: row.hasNarcotics,
@@ -143,7 +139,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(); }}>
         <DialogContent
           title="Add order"
-          description="For prescriptions you took by phone or in store. They skip the patient's OTP step and go straight to ready for delivery — once you add it, there is nothing else for you to do."
+          description="For orders you took by phone or in store, prescription or over the counter. They skip the patient's OTP step and go straight to ready for delivery — once you add it, there is nothing else for you to do."
           className="max-w-3xl max-h-[90vh] overflow-y-auto"
         >
           <div className="relative">
@@ -162,35 +158,20 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                     {rows.length > 1 ? <Button type="button" size="sm" variant="ghost" className="text-danger-500" onClick={() => setRows((rs) => rs.filter((_, idx) => idx !== i))}><Trash2 /> Remove</Button> : null}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Type" htmlFor={`type-${row.key}`}>
-                      <Select id={`type-${row.key}`} value={row.orderType} onChange={(e) => update(i, { orderType: e.target.value as Row["orderType"] })}>
-                        <option value="new">New prescription</option>
-                        <option value="transfer">Transfer</option>
-                      </Select>
-                    </Field>
-                    <Field
-                      label="Deliver on"
-                      htmlFor={`scheduledFor-${row.key}`}
-                      optional
-                      error={fe("scheduledFor")}
-                      hint="Leave blank to send it out as soon as a driver is free."
-                    >
-                      <Input
-                        id={`scheduledFor-${row.key}`}
-                        type="date"
-                        min={today}
-                        value={row.scheduledFor}
-                        onChange={(e) => update(i, { scheduledFor: e.target.value })}
-                      />
+                    <Field label="Patient name" htmlFor={`patientName-${row.key}`} required error={fe("patientName")}>
+                      <Input id={`patientName-${row.key}`} value={row.patientName} onChange={(e) => update(i, { patientName: e.target.value })} invalid={!!fe("patientName")} />
                     </Field>
                     <Field label="Date of birth" htmlFor={`patientDob-${row.key}`} optional error={fe("patientDob")}>
                       <Input id={`patientDob-${row.key}`} type="date" value={row.patientDob} onChange={(e) => update(i, { patientDob: e.target.value })} />
                     </Field>
-                    <Field label="Patient name" htmlFor={`patientName-${row.key}`} required error={fe("patientName")}>
-                      <Input id={`patientName-${row.key}`} value={row.patientName} onChange={(e) => update(i, { patientName: e.target.value })} invalid={!!fe("patientName")} />
-                    </Field>
                     <Field label="Mobile phone" htmlFor={`patientPhone-${row.key}`} required error={fe("patientPhone")} hint="Receives SMS delivery updates.">
                       <Input id={`patientPhone-${row.key}`} type="tel" value={row.patientPhone} onChange={(e) => update(i, { patientPhone: e.target.value })} invalid={!!fe("patientPhone")} />
+                    </Field>
+                    <Field label="Type" htmlFor={`type-${row.key}`}>
+                      <Select id={`type-${row.key}`} value={row.orderType} onChange={(e) => update(i, { orderType: e.target.value as Row["orderType"] })}>
+                        <option value="new">Prescription</option>
+                        <option value="otc">Over the counter</option>
+                      </Select>
                     </Field>
                     <Field label="Delivery address" htmlFor={`deliveryAddress-${row.key}`} required className="sm:col-span-2" error={fe("deliveryAddress")}>
                       <AddressAutocomplete
@@ -203,19 +184,28 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                       />
                       <DeliveryQuote {...quotes.stateFor(row.address)} className="mt-2" />
                     </Field>
-                    {row.orderType === "transfer" ? (
-                      <>
-                        <Field label="Current pharmacy" htmlFor={`tfp-${row.key}`}><Input id={`tfp-${row.key}`} value={row.transferFromPharmacyName} onChange={(e) => update(i, { transferFromPharmacyName: e.target.value })} /></Field>
-                        <Field label="Their phone / Rx #" htmlFor={`tph-${row.key}`}>
-                          <div className="flex gap-2">
-                            <Input id={`tph-${row.key}`} placeholder="Phone" value={row.transferFromPhone} onChange={(e) => update(i, { transferFromPhone: e.target.value })} />
-                            <Input placeholder="Rx #" aria-label="Prescription number" value={row.transferPrescriptionNumber} onChange={(e) => update(i, { transferPrescriptionNumber: e.target.value })} />
-                          </div>
-                        </Field>
-                      </>
-                    ) : null}
-                    <Field label="Delivery notes" htmlFor={`notes-${row.key}`} optional><Input id={`notes-${row.key}`} placeholder="Unit, buzzer, drop-off instructions" value={row.deliveryNotes} onChange={(e) => update(i, { deliveryNotes: e.target.value })} /></Field>
-                    <Field label="Allergies / notes for driver" htmlFor={`all-${row.key}`} optional><Textarea id={`all-${row.key}`} rows={1} value={row.allergies} onChange={(e) => update(i, { allergies: e.target.value })} /></Field>
+                    <Field
+                      label="Deliver on"
+                      htmlFor={`scheduledFor-${row.key}`}
+                      optional
+                      error={fe("scheduledFor")}
+                      hint="Leave blank to send it out as soon as a driver is free."
+                      className="sm:col-span-2"
+                    >
+                      <Input
+                        id={`scheduledFor-${row.key}`}
+                        type="date"
+                        min={today}
+                        value={row.scheduledFor}
+                        onChange={(e) => update(i, { scheduledFor: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Delivery notes" htmlFor={`notes-${row.key}`} optional>
+                      <Textarea id={`notes-${row.key}`} rows={3} placeholder="Unit, buzzer, drop-off instructions" value={row.deliveryNotes} onChange={(e) => update(i, { deliveryNotes: e.target.value })} />
+                    </Field>
+                    <Field label="Notes for driver" htmlFor={`all-${row.key}`} optional>
+                      <Textarea id={`all-${row.key}`} rows={3} placeholder="Anything the driver should know at the door" value={row.allergies} onChange={(e) => update(i, { allergies: e.target.value })} />
+                    </Field>
                     <div className="sm:col-span-2">
                       <HandlingFields
                         row={row}
@@ -228,7 +218,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                   </div>
                   <label className="mt-3 flex items-start gap-2 text-xs text-ink-700">
                     <Checkbox checked={row.consentConfirmed} onCheckedChange={(v) => update(i, { consentConfirmed: v === true })} className="mt-0.5" />
-                    <span>The patient consented to delivery through GetMed and to receiving SMS updates at this number.{fe("consentConfirmed") ? <span className="block text-danger-500">{fe("consentConfirmed")}</span> : null}</span>
+                    <span>The customer agreed to have this delivered by GetMed, and to GetMed texting them updates about the delivery on this number.{fe("consentConfirmed") ? <span className="block text-danger-500">{fe("consentConfirmed")}</span> : null}</span>
                   </label>
                 </fieldset>
               );
@@ -286,9 +276,9 @@ function HandlingFields({
   idSuffix,
   error,
 }: {
-  row: { requiresRefrigeration: boolean; hasNarcotics: boolean; cashToCollect: string };
+  row: { requiresRefrigeration: boolean; hasNarcotics: boolean; collectPrescription: boolean; cashToCollect: string };
   refrigerationFee: number;
-  onChange: (patch: { requiresRefrigeration?: boolean; hasNarcotics?: boolean; cashToCollect?: string }) => void;
+  onChange: (patch: { requiresRefrigeration?: boolean; hasNarcotics?: boolean; collectPrescription?: boolean; cashToCollect?: string }) => void;
   idSuffix: string;
   error?: string;
 }) {
@@ -305,6 +295,10 @@ function HandlingFields({
         <label className="flex items-center gap-2">
           <Checkbox checked={row.hasNarcotics} onCheckedChange={(v) => onChange({ hasNarcotics: v === true })} />
           <span>Controlled substance</span>
+        </label>
+        <label className="flex items-center gap-2">
+          <Checkbox checked={row.collectPrescription} onCheckedChange={(v) => onChange({ collectPrescription: v === true })} />
+          <span>Collect original prescription</span>
         </label>
         <label className="flex items-center gap-2">
           <span className="text-ink-700">Cash to collect</span>

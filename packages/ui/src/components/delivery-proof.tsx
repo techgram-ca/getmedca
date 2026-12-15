@@ -1,4 +1,5 @@
-import { StickyNote } from "lucide-react";
+import type { ReactNode } from "react";
+import { Banknote, Check, FileText, StickyNote, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./card";
 
 export type DeliveryProofView = {
@@ -7,6 +8,11 @@ export type DeliveryProofView = {
   note: string | null;
   capturedAt: string;
   driverName: string | null;
+  /** Null when nothing of that kind was owed, so the driver was never asked. */
+  collectedCash?: boolean | null;
+  collectedCashNote?: string | null;
+  collectedPrescription?: boolean | null;
+  collectedPrescriptionNote?: string | null;
 };
 
 /**
@@ -65,6 +71,24 @@ export function DeliveryProofCard({
           </figure>
         </div>
 
+        {proof.collectedCash != null || proof.collectedPrescription != null ? (
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Collected at the door</p>
+            <Collected
+              icon={<Banknote className="size-4" />}
+              what="Cash"
+              collected={proof.collectedCash}
+              note={proof.collectedCashNote}
+            />
+            <Collected
+              icon={<FileText className="size-4" />}
+              what="Original prescription"
+              collected={proof.collectedPrescription}
+              note={proof.collectedPrescriptionNote}
+            />
+          </div>
+        ) : null}
+
         {proof.note ? (
           <div className="flex gap-3 rounded-xl bg-ink-50 px-4 py-3">
             <StickyNote className="mt-0.5 size-4 shrink-0 text-brand-600" />
@@ -76,5 +100,36 @@ export function DeliveryProofCard({
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * One answer the driver gave. Renders nothing when the order owed nothing of
+ * that kind — an absent row means the question was never put, which is not the
+ * same as a no and should not read like one.
+ */
+function Collected({
+  icon,
+  what,
+  collected,
+  note,
+}: {
+  icon: ReactNode;
+  what: string;
+  collected: boolean | null | undefined;
+  note: string | null | undefined;
+}) {
+  if (collected == null) return null;
+  return (
+    <div className={`flex gap-3 rounded-xl px-4 py-3 ${collected ? "bg-success-100" : "bg-warning-100"}`}>
+      <span className={`mt-0.5 shrink-0 ${collected ? "text-green-900" : "text-amber-900"}`}>{icon}</span>
+      <div>
+        <p className={`flex items-center gap-1.5 text-sm font-semibold ${collected ? "text-green-900" : "text-amber-900"}`}>
+          {collected ? <Check className="size-4" /> : <X className="size-4" />}
+          {what} {collected ? "collected" : "not collected"}
+        </p>
+        {note ? <p className="mt-1 whitespace-pre-wrap text-sm text-ink-800">{note}</p> : null}
+      </div>
+    </div>
   );
 }

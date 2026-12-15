@@ -2,7 +2,10 @@ import { z } from "zod";
 import type { FormFieldConfigRow } from "@getmed/db/types";
 import { addressSchema, phoneSchema, uuidSchema } from "./common";
 
-export const orderTypeSchema = z.enum(["new", "transfer"]);
+export const orderTypeSchema = z.enum(["new", "transfer", "otc"]);
+
+/** The most a patient can list in one over-the-counter order. */
+const OTC_ITEMS_MAX = 2000;
 
 /** Fields shared by New + Transfer. Uploads arrive as multipart files and are validated separately. */
 export const orderBaseSchema = z.object({
@@ -23,7 +26,19 @@ export const orderBaseSchema = z.object({
   transferFromPhone: z.string().trim().max(30).optional().or(z.literal("")),
   transferFromFax: z.string().trim().max(30).optional().or(z.literal("")),
   transferPrescriptionNumber: z.string().trim().max(60).optional().or(z.literal("")),
+  /** What an over-the-counter order is asking for, in the patient's words. */
+  otcItems: z.string().trim().max(OTC_ITEMS_MAX).optional().or(z.literal("")),
+  /**
+   * The patient says the pharmacy already has the prescription — faxed by
+   * the prescriber, dropped in, sent on from somewhere else. It makes the
+   * upload optional for them without weakening the rule for anyone else.
+   */
+  prescriptionAlreadySent: z.boolean().optional().default(false),
   consent: z.literal(true, { error: "You must consent to continue" }),
+}).superRefine((v, ctx) => {
+  if (v.orderType === "otc" && !v.otcItems) {
+    ctx.addIssue({ code: "custom", path: ["otcItems"], message: "List what you need" });
+  }
 });
 export type OrderFormInput = z.infer<typeof orderBaseSchema>;
 
@@ -39,7 +54,10 @@ export function applyFieldConfig(
   config: FormFieldConfigRow[],
 ): Record<string, string> {
   const errors: Record<string, string> = {};
-  const applies = input.orderType === "new" ? "new_order" : "transfer";
+  // Over-the-counter has no prescription to configure, so it borrows the
+  // new-order rules for the fields it does share — name, phone, notes —
+  // and the prescription case below refuses to apply to it.
+  const applies = input.orderType === "transfer" ? "transfer" : "new_order";
   for (const f of config) {
     if (f.applies_to !== applies || !f.required) continue;
     switch (f.field_key) {
@@ -47,7 +65,11 @@ export function applyFieldConfig(
         if (!input.patientDob) errors.patientDob = "Date of birth is required";
         break;
       case "prescription_file":
-        if (input.orderType === "new" && !uploads.prescription) errors.prescription = "Upload your prescription";
+        // Only a new prescription needs one, and only from a patient who has
+        // not already sent it to the pharmacy another way.
+        if (input.orderType === "new" && !input.prescriptionAlreadySent && !uploads.prescription) {
+          errors.prescription = "Upload your prescription";
+        }
         break;
       case "insurance":
         if (!uploads.insurance && !(input.insuranceProvider && input.insuranceMemberId))

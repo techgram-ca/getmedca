@@ -22,7 +22,7 @@ export type RouteStopView = {
   patientName: string | null;
   patientPhone: string | null;
   notes: string | null;
-  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null };
+  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
   /** Pickups only: how many parcels are waiting at this counter. */
   parcelCount: number;
   /** Road distance to this stop was far above the straight line to it. */
@@ -494,6 +494,7 @@ async function buildView(
         refrigeration: order?.requires_refrigeration ?? false,
         narcotics: order?.has_narcotics ?? false,
         cash: order?.cash_to_collect ?? null,
+        prescription: order?.collect_prescription ?? false,
       },
       parcelCount: s.kind === "pickup" ? (waiting.get(s.pharmacy_id ?? "") ?? 0) : 0,
       misleadingLeg: s.misleading_leg || misleading.has(stopKey(s)),

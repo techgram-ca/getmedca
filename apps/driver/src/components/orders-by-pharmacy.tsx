@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Banknote, Check, ChevronRight, MapPin, Navigation, Package, Pill, Snowflake } from "lucide-react";
+import { Banknote, Check, ChevronRight, FileText, MapPin, Navigation, Package, Pill, Snowflake } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
-import { Alert, Badge, Button, Dialog, DialogContent, EmptyState, toast } from "@getmed/ui";
+import { Alert, Badge, Button, Dialog, DialogContent, EmptyState, SLIDE_ITEM, SlideRail, cn, toast } from "@getmed/ui";
 import { pickUpAll } from "@/lib/actions/route";
 import { directionsUrl } from "@/lib/maps";
 
@@ -16,7 +16,7 @@ export type DriverOrder = {
   notes: string | null;
   bagNumber: number | null;
   status: string;
-  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null };
+  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
 };
 
 export type PharmacyGroup = {
@@ -75,28 +75,24 @@ export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; i
           <ul className="space-y-3">
             {groups.map((g) => (
               <li key={g.pharmacyId} className="surface overflow-hidden">
-                <div className="p-4 pb-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-ink-950">{g.name}</p>
-                      <p className="mt-0.5 flex items-start gap-1 text-xs text-ink-500">
-                        <MapPin className="mt-0.5 size-3 shrink-0" />
-                        <span>{g.address ?? "No address"}</span>
-                      </p>
-                    </div>
-                    <Badge tone="brand">{g.orders.length}</Badge>
+                <div className="flex items-start justify-between gap-2 p-4 pb-0">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink-950">{g.name}</p>
+                    <p className="mt-0.5 flex items-start gap-1 text-xs text-ink-500">
+                      <MapPin className="mt-0.5 size-3 shrink-0" />
+                      <span>{g.address ?? "No address"}</span>
+                    </p>
                   </div>
-
-                  <ul className="mt-3 space-y-1.5 border-t border-ink-100 pt-3">
-                    {g.orders.map((o) => (
-                      <li key={o.id} className="text-sm">
-                        <span className="font-medium text-ink-800">{o.patientName}</span>
-                        <span className="block truncate text-xs text-ink-500">{o.address}</span>
-                        <Handling handling={o.handling} />
-                      </li>
-                    ))}
-                  </ul>
+                  <Badge tone="brand">{g.orders.length}</Badge>
                 </div>
+
+                <SlideRail count={g.orders.length}>
+                  {g.orders.map((o) => (
+                    <div key={o.id} className={cn(SLIDE_ITEM, "rounded-xl border border-ink-200 p-3")}>
+                      <Delivery order={o} slots={slotsFor(g.orders)} />
+                    </div>
+                  ))}
+                </SlideRail>
 
                 <div className="flex gap-2 border-t border-ink-100 p-3">
                   <Button
@@ -129,16 +125,14 @@ export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; i
           <ul className="space-y-2">
             {inCar.map((o) => (
               <li key={o.id}>
-                <Link href={`/orders/${o.id}`} className="surface flex items-center gap-3 p-3.5 no-underline transition-soft active:scale-[0.99]">
+                <Link href={`/orders/${o.id}`} className="surface flex items-start gap-3 p-3.5 no-underline transition-soft active:scale-[0.99]">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-100 text-base font-bold text-brand-800">
                     {o.bagNumber ?? "–"}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-ink-950">{o.patientName}</span>
-                    <span className="block truncate text-xs text-ink-500">{o.address}</span>
-                    <Handling handling={o.handling} />
+                    <Delivery order={o} slots={slotsFor(inCar)} />
                   </span>
-                  <ChevronRight className="size-5 shrink-0 text-ink-400" />
+                  <ChevronRight className="mt-2.5 size-5 shrink-0 text-ink-400" />
                 </Link>
               </li>
             ))}
@@ -170,11 +164,52 @@ export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; i
   );
 }
 
+/**
+ * Which lines a card reserves room for.
+ *
+ * A card is only readable if the same thing sits in the same place on every
+ * delivery in it. One delivery with a note used to push the address of the
+ * one beside it out of line, so the eye had to find it again on every swipe.
+ * Room is kept for whatever ANY delivery in the group needs — and for nothing
+ * none of them needs, so a card of plain deliveries stays short.
+ */
+function slotsFor(orders: DriverOrder[]) {
+  return {
+    notes: orders.some((o) => o.notes),
+    handling: orders.some(
+      (o) => o.handling.refrigeration || o.handling.narcotics || o.handling.cash || o.handling.prescription,
+    ),
+  };
+}
+
+function Delivery({ order, slots }: { order: DriverOrder; slots: ReturnType<typeof slotsFor> }) {
+  return (
+    <>
+      <span className="block text-sm font-medium text-ink-900">{order.patientName}</span>
+      <span className="mt-0.5 flex min-h-8 items-start gap-1 text-xs text-ink-500">
+        <MapPin className="mt-0.5 size-3 shrink-0" />
+        <span className="line-clamp-2">{order.address}</span>
+      </span>
+      {slots.notes ? (
+        <span className="mt-1 line-clamp-2 block min-h-8 text-xs italic text-ink-500" title={order.notes ?? undefined}>
+          {order.notes}
+        </span>
+      ) : null}
+      {slots.handling ? (
+        <span className="mt-1 block min-h-6">
+          <Handling handling={order.handling} />
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function Handling({ handling }: { handling: DriverOrder["handling"] }) {
   const items = [
     handling.refrigeration ? { icon: Snowflake, label: "Cold chain" } : null,
     handling.narcotics ? { icon: Pill, label: "Narcotics" } : null,
     handling.cash ? { icon: Banknote, label: `Collect ${formatCurrency(Number(handling.cash))}` } : null,
+    handling.prescription ? { icon: FileText, label: "Collect prescription" } : null,
   ].filter((x): x is { icon: typeof Snowflake; label: string } => !!x);
   if (!items.length) return null;
   return (
