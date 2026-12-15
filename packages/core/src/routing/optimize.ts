@@ -40,9 +40,26 @@ export type CostMatrix = {
   durationS: (number | null)[][];
 };
 
+/**
+ * Seconds a stop takes beyond driving to it: parking, walking, handing over.
+ *
+ * Two numbers because they are two jobs. A counter where the driver queues,
+ * checks six bags off and writes numbers on them is not the same length as
+ * handing one parcel to somebody at a door, and a single figure has to be
+ * wrong about one of them.
+ */
+export type ServiceTimes = { pickupS: number; deliveryS: number };
+
+/** Driving time only. The default, so a caller must opt in to padding. */
+export const NO_SERVICE: ServiceTimes = { pickupS: 0, deliveryS: 0 };
+
+export function serviceSecondsFor(kind: string, times: ServiceTimes): number {
+  return kind === "pickup" ? times.pickupS : times.deliveryS;
+}
+
 export type OptimizeOptions = {
-  /** Seconds added per stop for parking, walking and handing over. */
-  serviceS?: number;
+  /** What each kind of stop costs on top of the drive. */
+  service?: ServiceTimes;
   /** Bound on the improvement passes. Reached only on very long rounds. */
   maxPasses?: number;
 };
@@ -77,7 +94,7 @@ export function optimizeRoute(
   cost: CostMatrix,
   options: OptimizeOptions = {},
 ): OptimizedRoute {
-  const serviceS = options.serviceS ?? 0;
+  const service = options.service ?? NO_SERVICE;
   const maxPasses = options.maxPasses ?? 8;
 
   const END = stops.length + 1;
@@ -185,7 +202,7 @@ export function optimizeRoute(
   for (const id of seq) {
     const i = indexOf.get(id)!;
     totalDistanceM += leg(prev, i) ?? 0;
-    totalDurationS += (legTime(prev, i) ?? 0) + serviceS;
+    totalDurationS += (legTime(prev, i) ?? 0) + serviceSecondsFor(byId.get(id)?.kind ?? "delivery", service);
     prev = i;
   }
   totalDistanceM += leg(prev, END) ?? 0;
@@ -208,9 +225,10 @@ export function optimizeRoute(
       const a = indexOf.get(seq[i]!)!;
       const b = indexOf.get(seq[i + 1]!)!;
       workingDistanceM += leg(a, b) ?? 0;
-      workingDurationS += (legTime(a, b) ?? 0) + serviceS;
+      workingDurationS += (legTime(a, b) ?? 0) + serviceSecondsFor(byId.get(seq[i]!)?.kind ?? "delivery", service);
     }
-    workingDurationS += serviceS; // the last delivery is worked too
+    // The last delivery is worked too, and it is always a delivery.
+    workingDurationS += service.deliveryS;
   }
 
   return {

@@ -7,15 +7,44 @@ import { Alert, Button, Field, FormError, Input, Textarea, toast } from "@getmed
 import { changePassword, type AuthState } from "@/lib/actions/auth";
 import { saveLaunchState, savePlatformSettings } from "@/lib/actions/config";
 
-export function PlatformSettingsForm({ searchResultLimit, slaMinutes }: { searchResultLimit: number; slaMinutes: number }) {
+export function PlatformSettingsForm({
+  searchResultLimit,
+  slaMinutes,
+  routePickupMinutes,
+  routeDeliveryMinutes,
+}: {
+  searchResultLimit: number;
+  slaMinutes: number;
+  routePickupMinutes: number;
+  routeDeliveryMinutes: number;
+}) {
   const router = useRouter();
-  const [v, setV] = useState({ searchResultLimit, slaMinutes });
+  const [v, setV] = useState({ searchResultLimit, slaMinutes, routePickupMinutes, routeDeliveryMinutes });
   const [pending, start] = useTransition();
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await savePlatformSettings(v); if (r.ok) { toast.success("Settings saved"); router.refresh(); } else toast.error(r.error); }); }}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Pharmacies to show" htmlFor="limit" hint="Patient search returns this many nearest, or fewer if fewer exist."><Input id="limit" type="number" min={1} max={50} step="1" value={v.searchResultLimit} onChange={(e) => setV({ ...v, searchResultLimit: Number(e.target.value) })} /></Field>
         <Field label="Pharmacy SLA (minutes)" htmlFor="sla" hint="Time to accept/reject before timing out."><Input id="sla" type="number" min={5} max={240} value={v.slaMinutes} onChange={(e) => setV({ ...v, slaMinutes: Number(e.target.value) })} /></Field>
+      </div>
+      {/* The two numbers that decide what a driver's round is estimated at.
+          They are not driving time: Mapbox supplies that. These are what the
+          stop itself costs, and across twenty of them they are the larger
+          half of the difference between an estimate and a day. */}
+      <div className="rounded-xl border border-ink-200 p-3">
+        <p className="text-sm font-medium text-ink-900">Time at a stop</p>
+        <p className="mb-3 mt-0.5 text-xs text-ink-500">
+          Added to each stop on a driver&#39;s planned route, on top of the driving time. Changing these re-plans
+          every round from the next time a driver optimises it.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="At a pharmacy (minutes)" htmlFor="pickup-min" hint="Parking, queueing, checking the bags off. Covers the whole visit, however many parcels.">
+            <Input id="pickup-min" type="number" min={0} max={60} step="1" value={v.routePickupMinutes} onChange={(e) => setV({ ...v, routePickupMinutes: Number(e.target.value) })} />
+          </Field>
+          <Field label="At a door (minutes)" htmlFor="drop-min" hint="Parking, walking up, handing over, signature. Zero plans on driving time alone.">
+            <Input id="drop-min" type="number" min={0} max={60} step="1" value={v.routeDeliveryMinutes} onChange={(e) => setV({ ...v, routeDeliveryMinutes: Number(e.target.value) })} />
+          </Field>
+        </div>
       </div>
       <Button type="submit" loading={pending}>Save settings</Button>
     </form>

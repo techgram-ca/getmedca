@@ -88,13 +88,26 @@ export async function setSupportResolved(id: string, resolved: boolean): Promise
 }
 
 // ---- Platform settings ----
-const settingsSchema = z.object({ searchResultLimit: z.coerce.number().int().min(1).max(50), slaMinutes: z.coerce.number().int().min(5).max(240) });
+const settingsSchema = z.object({
+  searchResultLimit: z.coerce.number().int().min(1).max(50),
+  slaMinutes: z.coerce.number().int().min(5).max(240),
+  // Zero is allowed and means "plan on driving time alone"; the upper bound
+  // matches the database's own check, so a typo is refused here with a
+  // readable message rather than there with a constraint name.
+  routePickupMinutes: z.coerce.number().int().min(0).max(60),
+  routeDeliveryMinutes: z.coerce.number().int().min(0).max(60),
+});
 
 export async function savePlatformSettings(input: unknown): Promise<R> {
   try {
     const d = settingsSchema.parse(input);
     const { db } = await requireAdmin();
-    await updatePlatformSettings(db, { search_result_limit: d.searchResultLimit, sla_minutes: d.slaMinutes });
+    await updatePlatformSettings(db, {
+      search_result_limit: d.searchResultLimit,
+      sla_minutes: d.slaMinutes,
+      route_pickup_minutes: d.routePickupMinutes,
+      route_delivery_minutes: d.routeDeliveryMinutes,
+    });
     revalidatePath("/settings");
     return { ok: true };
   } catch (e) { return fail(e); }

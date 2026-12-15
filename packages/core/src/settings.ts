@@ -14,6 +14,9 @@ export const DEFAULT_SETTINGS: PlatformSettingsRow = {
   remote_quote_span: 6,
   failed_delivery_fee_percent: 100,
   default_refrigeration_fee: 0,
+  // The four minutes the route planner has always used, now visible.
+  route_pickup_minutes: 4,
+  route_delivery_minutes: 4,
   launched_at: null,
   launch_message: null,
   updated_at: new Date(0).toISOString(),
@@ -62,6 +65,8 @@ export async function updatePlatformSettings(
     | "launch_message"
     | "default_remote_per_km"
     | "default_refrigeration_fee"
+    | "route_pickup_minutes"
+    | "route_delivery_minutes"
     | "remote_quote_span">>,
 ): Promise<PlatformSettingsRow> {
   const { data, error } = await db
