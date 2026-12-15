@@ -165,6 +165,12 @@ export type OrderDispatchRow = {
   driver_phone: string | null;
   /** What is written on the parcel; null until it is picked up. */
   bag_number: number | null;
+  /** The day the pharmacy asked for. Null means as soon as possible. */
+  scheduled_for: string | null;
+  /** The day this sits on the board. Does not move when a delivery runs late. */
+  dispatch_day: string;
+  /** The day it was delivered or failed, in the business time zone. */
+  finished_day: string | null;
 };
 
 export type ManagerRow = {
@@ -305,6 +311,8 @@ export type ReportPharmacyQualityRow = {
 export type ReportRevenueTypeRow = { bucket: string; deliveries: number; revenue: number };
 
 export type OrderRow = {
+  /** The day the pharmacy asked for; null means as soon as possible. */
+  scheduled_for: string | null;
   id: string;
   pharmacy_id: string;
   order_type: OrderType;
@@ -888,6 +896,7 @@ export type Database = {
       report_pharmacy_quality: { Args: { p_days: number }; Returns: ReportPharmacyQualityRow[] };
       report_revenue_by_type: { Args: { p_days: number }; Returns: ReportRevenueTypeRow[] };
       report_zone: { Args: Record<string, never>; Returns: string };
+      local_zone: { Args: Record<string, never>; Returns: string };
       /* Renumbers one route's stops atomically; the positions swap in
          transit, so the uniqueness is deferred to the commit. */
       reorder_route_stops: { Args: { p_route_id: string; p_stop_ids: string[] }; Returns: number };

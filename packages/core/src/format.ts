@@ -120,6 +120,32 @@ export function statusLabel(status: string): string {
 // ---------------------------------------------------------------------
 
 /** `YYYY-MM-DD` in local time, the format an `<input type="date">` expects. */
+/** The business time zone. Every day boundary on every screen uses it. */
+export const BUSINESS_ZONE = "America/Toronto";
+
+/**
+ * Today, as the business reckons it, in `YYYY-MM-DD`.
+ *
+ * Not the server's today. These run on machines in UTC, where the day rolls
+ * over at seven in the evening here — so a dispatcher opening the board
+ * after dinner was shown tomorrow, empty, and a delivery completed that
+ * evening was filed under the next day.
+ *
+ * `en-CA` is the locale that formats a date as `YYYY-MM-DD`, which is the
+ * shape the board and the database both speak.
+ */
+export function businessDay(d: Date = new Date(), timeZone: string = BUSINESS_ZONE): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+/** The day `days` either side of a `YYYY-MM-DD`, staying a calendar day. */
+export function shiftDay(day: string, days: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const moved = new Date(Date.UTC(y!, (m ?? 1) - 1, d ?? 1));
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+}
+
 export function dateInputValue(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

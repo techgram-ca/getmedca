@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Snowflake, Pill, Banknote, Truck, UserMinus } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Snowflake, Pill, Banknote, Truck, UserMinus } from "lucide-react";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
+import { businessDay, formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
 import { Badge, Button, EmptyState, Select, cn, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
@@ -23,25 +24,24 @@ const time = (iso: string | null) => {
 };
 
 export function TaskBoard({
-  day, unassigned, assigned, completed, drivers,
+  day, unassigned, assigned, completed, drivers, backlog,
 }: {
   day: string;
   unassigned: DispatchTask[];
   assigned: DispatchTask[];
   completed: DispatchTask[];
   drivers: Driver[];
+  /** Still out from an earlier day, so a date filter cannot hide it. */
+  backlog: { count: number; oldestDay: string | null };
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("unassigned");
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
 
-  const shiftDay = (delta: number) => {
-    const d = new Date(`${day}T12:00:00`);
-    d.setDate(d.getDate() + delta);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    router.push(`/?day=${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
-  };
+  const goToDay = (next: string) => router.push(`/?day=${next}`);
+  const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
+  const isToday = day === businessDay();
 
   const counts = {
     unassigned: unassigned.reduce((n, t) => n + unassignedCount(t), 0),
@@ -55,13 +55,19 @@ export function TaskBoard({
         {/* The date steers Assigned and Completed. Unassigned is a backlog,
             not a day, so it is never hidden by the date being wrong. */}
         <div className="mb-3 flex items-center justify-center gap-2">
-          <button aria-label="Previous day" onClick={() => shiftDay(-1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
+          <button aria-label="Previous day" onClick={() => stepDay(-1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
             <ChevronLeft className="size-5" />
           </button>
-          <span className="min-w-36 text-center text-sm font-semibold">
-            {new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}
-          </span>
-          <button aria-label="Next day" onClick={() => shiftDay(1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
+          <button
+            type="button"
+            onClick={() => goToDay(businessDay())}
+            disabled={isToday}
+            className="min-w-36 cursor-pointer rounded-lg px-2 py-0.5 text-center text-sm font-semibold hover:bg-white/10 disabled:cursor-default disabled:hover:bg-transparent"
+          >
+            {formatDateOnly(`${day}T12:00:00Z`)}
+            {isToday ? null : <span className="block text-[10px] font-medium text-white/70">tap for today</span>}
+          </button>
+          <button aria-label="Next day" onClick={() => stepDay(1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
             <ChevronRight className="size-5" />
           </button>
         </div>
@@ -81,12 +87,28 @@ export function TaskBoard({
             </button>
           ))}
         </div>
-        {tab === "unassigned" ? (
+        {tab === "completed" ? (
+          <p className="mt-2 text-center text-[11px] text-white/70">Finished on this day. Tap one to see the proof.</p>
+        ) : (
           <p className="mt-2 text-center text-[11px] text-white/70">
-            Everything still waiting, any day — oldest pickup first.
+            Raised on this day, or asked for it. A late delivery stays on the day it was raised.
           </p>
-        ) : null}
+        )}
       </div>
+
+      {backlog.count > 0 && tab !== "completed" ? (
+        <button
+          type="button"
+          onClick={() => backlog.oldestDay && goToDay(backlog.oldestDay)}
+          className="flex w-full cursor-pointer items-center gap-2 border-b border-warning-500/30 bg-warning-100 px-4 py-2.5 text-left text-xs font-medium text-amber-900"
+        >
+          <AlertTriangle className="size-4 shrink-0" />
+          <span className="flex-1">
+            {backlog.count} {backlog.count === 1 ? "delivery is" : "deliveries are"} still out from an earlier day.
+          </span>
+          <span className="shrink-0 underline">Oldest</span>
+        </button>
+      ) : null}
 
       <div className="space-y-3 p-3">
         {tasks.length === 0 ? (
@@ -218,13 +240,25 @@ function TaskCard({
         {task.stops.map((stop, i) => (
           <div key={stop.orderId} className="w-[85%] shrink-0 snap-start rounded-xl border border-ink-200 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
+              {/* Every stop opens, not just the finished ones: a dispatcher
+                  on the phone about a delivery still out needs the same
+                  history and the same numbers. */}
+              <Link
+                href={`/orders/${stop.orderId}`}
+                className="flex items-center gap-1.5 text-xs font-semibold text-ink-500 no-underline hover:text-brand-700"
+              >
                 <span className="rounded bg-brand-100 px-1.5 py-0.5 font-bold text-brand-800">D{i + 1}</span>
-                <span className="font-mono">{stop.reference}</span>
-              </span>
+                <span className="font-mono underline">{stop.reference}</span>
+              </Link>
               <StatusChip status={stop.status} />
             </div>
-            <p className="mt-2 text-sm font-medium text-ink-900">{stop.patientName}</p>
+            {readOnly ? (
+              <Link href={`/orders/${stop.orderId}`} className="mt-2 block text-sm font-medium text-ink-900 no-underline hover:text-brand-700">
+                {stop.patientName}
+              </Link>
+            ) : (
+              <p className="mt-2 text-sm font-medium text-ink-900">{stop.patientName}</p>
+            )}
             <p className="mt-0.5 flex items-start gap-1 text-xs text-ink-600">
               <MapPin className="mt-0.5 size-3 shrink-0" />
               <span>{stop.address}{stop.city ? `, ${stop.city}` : ""}{stop.postalCode ? ` ${stop.postalCode}` : ""}</span>

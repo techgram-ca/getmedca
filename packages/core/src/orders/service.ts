@@ -237,6 +237,14 @@ export type ManualOrderInput = {
   transferFromPharmacyName?: string | null;
   transferFromPhone?: string | null;
   transferPrescriptionNumber?: string | null;
+  /**
+   * The day the pharmacy wants it delivered, `YYYY-MM-DD`.
+   *
+   * Omitted means as soon as possible. A pharmacy holding a prescription
+   * for Thursday can say so, instead of entering it on Thursday morning or
+   * letting it sit on the dispatch board for three days looking late.
+   */
+  scheduledFor?: string | null;
   /** The same three handling answers marking an order ready asks for. */
   requiresRefrigeration?: boolean;
   hasNarcotics?: boolean;
@@ -295,6 +303,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       created_by: userId,
       created_reason: reason,
       status: "ready_for_delivery",
+      scheduled_for: input.scheduledFor || null,
       accepted_at: now,
       ready_at: now,
       phone_verified_at: now,
@@ -397,6 +406,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       source: "manual",
       created_by: userId,
       status: "ready_for_delivery",
+      scheduled_for: input.scheduledFor || null,
       accepted_at: now,
       ready_at: now,
       phone_verified_at: now,
