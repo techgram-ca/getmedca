@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireManager } from "@getmed/core/auth";
 import { Button, Card, CardContent } from "@getmed/ui";
+import { NotificationSettings } from "@/components/notification-settings";
 import { PasswordForm } from "@/components/password-form";
 import { logout } from "@/lib/actions/auth";
 
@@ -20,6 +21,10 @@ export default async function SettingsPage() {
         <p className="font-medium">{manager.name}</p>
         <p className="text-ink-500">{session.email} · {manager.phone}</p>
         <p className="mt-2 text-xs text-ink-400">To change your name, email or phone, ask an admin.</p>
+      </CardContent></Card>
+
+      <Card><CardContent>
+        <NotificationSettings vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY} />
       </CardContent></Card>
 
       <Card><CardContent>

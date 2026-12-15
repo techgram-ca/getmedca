@@ -3,6 +3,7 @@
 import * as React from "react";
 import { BellRing, Share, X } from "lucide-react";
 import { Button } from "./button";
+import { subscribeThisDevice } from "./push-device";
 import { toast } from "./toaster";
 
 /** The VAPID public key is base64url text; PushManager wants the bytes. */
@@ -10,6 +11,27 @@ function decodeVapidKey(base64: string): Uint8Array {
   const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
   const raw = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from([...raw], (c) => c.charCodeAt(0));
+}
+
+/**
+ * Whether a live subscription was made with the key this deployment now uses.
+ *
+ * A subscription is bound to the VAPID key it was created with. Rotate the
+ * key, or deploy an app with a different one, and the browser keeps a
+ * subscription that still looks perfectly healthy from in here — while every
+ * send to it is refused by the push service with a 403 that only the server
+ * log ever sees. Nothing in the UI changes, nobody is told, and the phone
+ * simply never buzzes again.
+ */
+function madeWithCurrentKey(sub: PushSubscription, vapidKey: string): boolean {
+  const applied = sub.options?.applicationServerKey;
+  // No way to tell: treat it as fine rather than throwing away a working
+  // subscription on a browser that does not expose this.
+  if (!applied) return true;
+  const want = decodeVapidKey(vapidKey);
+  const have = new Uint8Array(applied);
+  if (have.length !== want.length) return false;
+  return have.every((b, i) => b === want[i]);
 }
 
 /** Installed to the home screen, rather than open in a browser tab. */
@@ -73,6 +95,27 @@ export function PushOptIn({
       if (!reg) return settle("hidden");
 
       const existing = await reg.pushManager.getSubscription().catch(() => null);
+      if (existing && !madeWithCurrentKey(existing, vapidKey)) {
+        // Bound to a key this deployment no longer uses, so it can never
+        // receive anything again. Thrown away here so the code below offers
+        // a fresh one, rather than leaving a subscription that looks on and
+        // is not.
+        await existing.unsubscribe().catch(() => undefined);
+        if (Notification.permission === "granted") {
+          // Permission is already given, so there is nothing to ask: swap it
+          // silently and say nothing. A person who turned notifications on
+          // months ago should not have to turn them on again because we
+          // changed a key.
+          const fresh = await reg.pushManager
+            .subscribe({ userVisibleOnly: true, applicationServerKey: decodeVapidKey(vapidKey) as BufferSource })
+            .catch(() => null);
+          if (fresh) {
+            void save(fresh.toJSON(), navigator.userAgent);
+            return settle("hidden");
+          }
+        }
+        return settle(Notification.permission === "denied" ? "hidden" : "offer");
+      }
       if (existing) {
         // Already on. Re-saved rather than assumed: the row can have been
         // cleared at the far end after a failed delivery, and this is the
@@ -89,32 +132,19 @@ export function PushOptIn({
 
   const enable = async () => {
     setBusy(true);
-    try {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: decodeVapidKey(vapidKey!) as BufferSource,
-      });
-      const r = await save(sub.toJSON(), navigator.userAgent);
-      if (!r.ok) {
-        // Kept out of the database, so it must not stay on in the browser:
-        // otherwise this never offers again and nothing is ever sent.
-        await sub.unsubscribe().catch(() => undefined);
-        toast.error(r.error ?? "Could not turn notifications on");
-        return;
-      }
-      setState("hidden");
-      toast.success("Notifications are on for this device");
-    } catch {
-      toast.error(
-        Notification.permission === "denied"
-          ? "Notifications are blocked for this site in your browser settings"
-          : "Could not turn notifications on",
-      );
-      setState("hidden");
-    } finally {
-      setBusy(false);
+    // Through the shared path, so this banner and the settings panel cannot
+    // drift into subscribing two different ways.
+    const r = await subscribeThisDevice(vapidKey!, save);
+    setBusy(false);
+    if (!r.ok) {
+      toast.error(r.error ?? "Could not turn notifications on");
+      // A refusal from the browser is final until they change a setting;
+      // an error from the server is worth another tap.
+      if (typeof Notification !== "undefined" && Notification.permission !== "default") setState("hidden");
+      return;
     }
+    setState("hidden");
+    toast.success("Notifications are on for this device");
   };
 
   if (state === "checking" || state === "hidden") return null;

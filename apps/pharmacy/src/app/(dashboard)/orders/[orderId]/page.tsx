@@ -52,7 +52,19 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
       />
       {locked && IN_CAR_STATUSES.includes(o.status) ? <Alert tone="info" className="mb-6"><span className="inline-flex items-center gap-2"><Lock className="size-4" /> The driver has picked up this order. It can no longer be modified or cancelled.</span></Alert> : null}
       {o.status === "rejected" || o.status === "cancelled" || o.status === "timed_out" ? (
-        <Alert tone="warning" className="mb-6" title={`${statusLabel(o.status)} — GetMed support is handling the patient`}>
+        <Alert
+          tone="warning"
+          className="mb-6"
+          // Nobody is waiting on GetMed for an order the pharmacy entered and
+          // then cancelled themselves: there is no patient on our side who
+          // was promised anything. Saying support is handling it invents a
+          // follow-up that will never happen. The reason stands on its own.
+          title={
+            o.source === "manual"
+              ? statusLabel(o.status)
+              : `${statusLabel(o.status)} — GetMed support is handling the patient`
+          }
+        >
           {o.rejection_reason ?? o.cancellation_reason ?? "No pharmacy response within the SLA."}
         </Alert>
       ) : null}

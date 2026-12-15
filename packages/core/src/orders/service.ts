@@ -8,6 +8,7 @@ import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./cha
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
 import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
+import { dispatchPush } from "../notifications/dispatch-push";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
 import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
@@ -97,18 +98,38 @@ async function transition(
  * nobody has unlocked, and an order id and a pharmacy are enough to act on.
  */
 async function notifyDispatch(db: ServiceClient, order: OrderRow, to: OrderStatus, actorId: string | null) {
-  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
-  const where = [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ");
+  const [pharmacy, driverName] = await Promise.all([
+    loadPharmacy(db, order.pharmacy_id),
+    driverNameOf(db, order.assigned_driver_id),
+  ]);
   await pushToManagers(
     db,
     {
-      title: `${statusLabel(to)} — ${shortId(order.id)}`,
-      body: where || "Order updated",
+      ...dispatchPush(to, {
+        reference: shortId(order.id),
+        pharmacyName: pharmacy?.name,
+        driverName,
+        city: order.delivery_city,
+      }),
       url: `/?order=${order.id}`,
       tag: `order-${order.id}`,
     },
     { exceptUserId: actorId },
   );
+}
+
+/**
+ * The driver's name for a notification, or null.
+ *
+ * Looked up rather than carried, because the one thing every one of these
+ * messages needs is who did it, and the order only holds an id. Failure is
+ * null and not an exception: a nameless notification still beats a status
+ * change that threw on its way to a lock screen.
+ */
+async function driverNameOf(db: ServiceClient, driverId: string | null): Promise<string | null> {
+  if (!driverId) return null;
+  const { data } = await db.from("drivers").select("name").eq("id", driverId).maybeSingle();
+  return data?.name ?? null;
 }
 
 function assertPharmacyOwns(order: OrderRow, pharmacyId: string) {
@@ -217,9 +238,14 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
     // Dispatch watches an order from the moment it exists, not from the
     // moment it needs a driver: a pharmacy sitting on one is their problem
     // before it is anyone's.
+    // No transition fires when an order is created, so the hook never sees
+    // this one — and it is the first thing dispatch wants to know about.
     pushToManagers(db, {
-      title: `New order ${shortId(orderId)}`,
-      body: [pharmacy?.name, order.delivery_city].filter(Boolean).join(" → ") || "Awaiting the pharmacy",
+      ...dispatchPush("pending", {
+        reference: shortId(orderId),
+        pharmacyName: pharmacy?.name,
+        city: order.delivery_city,
+      }),
       url: `/?order=${orderId}`,
       tag: `order-${orderId}`,
     }),
@@ -369,8 +395,12 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       tag: `order-${data.id}`,
     }),
     pushToManagers(db, {
-      title: `Ready for a driver — ${shortId(data.id)}`,
-      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      ...dispatchPush("ready_for_delivery", {
+        reference: shortId(data.id),
+        pharmacyName: pharmacy.name,
+        city: data.delivery_city,
+        handlingNote,
+      }),
       url: `/?order=${data.id}`,
       tag: `order-${data.id}`,
     }, { exceptUserId: userId }),
@@ -470,8 +500,12 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
     // sees it — yet this is the one a dispatcher most needs, because it is
     // already waiting for a driver.
     pushToManagers(db, {
-      title: `Ready for a driver — ${shortId(data.id)}`,
-      body: [pharmacy.name, data.delivery_city].filter(Boolean).join(" → ") + (handlingNote ? ` · ${handlingNote}` : ""),
+      ...dispatchPush("ready_for_delivery", {
+        reference: shortId(data.id),
+        pharmacyName: pharmacy.name,
+        city: data.delivery_city,
+        handlingNote,
+      }),
       url: `/?order=${data.id}`,
       tag: `order-${data.id}`,
     }),
@@ -722,7 +756,12 @@ export async function assignDriver(
       pharmacyAddress: [pharmacy?.address_line, pharmacy?.city].filter(Boolean).join(", "),
       deliveryAddress: [order.delivery_address_line, order.delivery_city].filter(Boolean).join(", "),
     }),
-    pushToDriver(db, driverId, { title: "New delivery assigned", body: `Pickup at ${pharmacy?.name ?? "pharmacy"}`, url: `/orders/${orderId}` }),
+    pushToDriver(db, driverId, {
+      title: `New order assigned for ${pharmacy?.name ?? "a pharmacy"}`,
+      body: [shortId(orderId), order.delivery_city].filter(Boolean).join(" · "),
+      url: `/orders/${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return updated;
 }
@@ -1190,7 +1229,12 @@ export async function reassignDriver(orderId: string, fromDriverId: string, toDr
       pharmacyAddress: [pharmacy?.address_line, pharmacy?.city].filter(Boolean).join(", "),
       deliveryAddress: [order.delivery_address_line, order.delivery_city].filter(Boolean).join(", "),
     }),
-    pushToDriver(db, toDriverId, { title: "Delivery handed to you", body: `Pickup at ${pharmacy?.name ?? "pharmacy"}`, url: `/orders/${orderId}` }),
+    pushToDriver(db, toDriverId, {
+      title: `Order handed to you for ${pharmacy?.name ?? "a pharmacy"}`,
+      body: [shortId(orderId), order.delivery_city].filter(Boolean).join(" · "),
+      url: `/orders/${orderId}`,
+      tag: `order-${orderId}`,
+    }),
   ]);
   return data;
 }
