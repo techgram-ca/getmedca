@@ -47,6 +47,7 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
               requiresRefrigeration: o.requires_refrigeration,
               hasNarcotics: o.has_narcotics,
               cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+              collectPrescription: o.collect_prescription,
             }}
           />
           {o.delivery_notes ? <p className="mt-2 rounded-lg bg-accent-50 px-3 py-2 text-sm text-accent-800">{o.delivery_notes}</p> : null}

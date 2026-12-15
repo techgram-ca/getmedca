@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FileText, Lock } from "lucide-react";
 import { requirePharmacy } from "@getmed/core/auth";
-import { formatCurrency, formatDate, formatDateOnly, formatDistance, shortId, statusLabel } from "@getmed/core/format";
+import { formatCurrency, formatDate, formatDateOnly, formatDistance, orderTypeLabel, shortId, statusLabel } from "@getmed/core/format";
 import { loadDeliveryProof, orderCharges } from "@getmed/core/orders";
 import { pharmacyCanModify } from "@getmed/core/orders/state-machine";
 import { getPlatformSettings } from "@getmed/core/settings";
@@ -43,9 +43,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
           requiresRefrigeration: o.requires_refrigeration,
           hasNarcotics: o.has_narcotics,
           cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+          collectPrescription: o.collect_prescription,
         }}
       />{o.source === "manual" ? <Badge tone="accent">Manual</Badge> : null}</span>}
-        description={`${o.order_type === "transfer" ? "Prescription transfer" : "New prescription"} · ${o.source === "manual" ? "entered by your pharmacy" : "submitted online"} ${formatDate(o.phone_verified_at)}`}
+        description={`${orderTypeLabel(o.order_type)} · ${o.source === "manual" ? "entered by your pharmacy" : "submitted online"} ${formatDate(o.phone_verified_at)}`}
         actions={o.status === "pending" ? <SlaCountdown since={o.phone_verified_at ?? o.created_at} minutes={o.sla_minutes ?? settings.sla_minutes} /> : null}
       />
       {locked && o.status === "picked_up" ? <Alert tone="info" className="mb-6"><span className="inline-flex items-center gap-2"><Lock className="size-4" /> The driver has picked up this order. It can no longer be modified or cancelled.</span></Alert> : null}

@@ -111,6 +111,26 @@ export const ORDER_STATUS_LABELS: Record<string, string> = {
   timed_out: "Timed out",
 };
 
+/**
+ * What kind of order this is, in words.
+ *
+ * One place, because it was a `=== "transfer" ? … : …` in eight of them and
+ * every one of those would have called an over-the-counter order a new
+ * prescription.
+ */
+export function orderTypeLabel(type: string | null | undefined): string {
+  if (type === "transfer") return "Prescription transfer";
+  if (type === "otc") return "Over the counter";
+  return "New prescription";
+}
+
+/** The same thing where there is room for two words. */
+export function orderTypeShort(type: string | null | undefined): string {
+  if (type === "transfer") return "Transfer";
+  if (type === "otc") return "OTC";
+  return "New Rx";
+}
+
 export function statusLabel(status: string): string {
   return ORDER_STATUS_LABELS[status] ?? status;
 }

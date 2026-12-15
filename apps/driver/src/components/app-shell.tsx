@@ -46,36 +46,36 @@ export function AppShell({
 
   return (
     <div className="mx-auto flex min-h-screen max-w-lg flex-col">
-      <header
-        className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-ink-200 bg-white/90 px-3 backdrop-blur"
-        style={{ paddingTop: "env(safe-area-inset-top)" }}
-      >
+      {open ? (
         <button
           type="button"
-          aria-label="Menu"
-          aria-expanded={open}
-          className="cursor-pointer rounded-lg p-2 text-ink-700 hover:bg-ink-100"
-          onClick={() => setOpenAt(open ? null : pathname)}
-        >
-          {open ? <X className="size-5" /> : <Menu className="size-5" />}
-        </button>
-        <Logo size="sm" />
-        <RefreshButton loadedAt={loadedAt} onRefresh={() => router.refresh()} tone="dark" />
-      </header>
+          aria-label="Close menu"
+          className="fixed inset-0 z-20 cursor-default bg-ink-950/20"
+          onClick={close}
+        />
+      ) : null}
 
-      {open ? (
-        <>
+      {/* Header and menu share one sticky box so the menu hangs off the
+          header's real bottom edge. It used to be positioned at a hardcoded
+          3.5rem, which was wrong on any phone whose notch made the bar
+          taller than that. */}
+      <div className="sticky top-0 z-30">
+        <header className="flex items-center justify-between border-b border-ink-200 bg-white/90 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur">
           <button
             type="button"
-            aria-label="Close menu"
-            className="fixed inset-0 z-20 cursor-default bg-ink-950/20"
-            onClick={close}
-          />
-          <nav
-            aria-label="More"
-            className="fixed inset-x-0 z-30 mx-auto max-w-lg border-b border-ink-200 bg-white p-2 shadow-card"
-            style={{ top: "calc(3.5rem + env(safe-area-inset-top))" }}
+            aria-label="Menu"
+            aria-expanded={open}
+            className="cursor-pointer rounded-lg p-2 text-ink-700 hover:bg-ink-100"
+            onClick={() => setOpenAt(open ? null : pathname)}
           >
+            {open ? <X className="size-5" /> : <Menu className="size-5" />}
+          </button>
+          <Logo size="sm" />
+          <RefreshButton loadedAt={loadedAt} onRefresh={() => router.refresh()} tone="dark" />
+        </header>
+
+        {open ? (
+          <nav aria-label="More" className="border-b border-ink-200 bg-white p-2 shadow-card">
             <p className="px-3 pb-2 pt-1 text-sm font-semibold text-ink-900">{driverName}</p>
             {MENU.map((m) => (
               <Link
@@ -95,14 +95,15 @@ export function AppShell({
               </button>
             </form>
           </nav>
-        </>
-      ) : null}
+        ) : null}
+      </div>
 
-      <main className="flex-1 px-4 py-4 pb-24">{children}</main>
+      {/* Clears the bottom bar, which is as tall as its own content plus
+          whatever the phone reserves under it. */}
+      <main className="flex-1 px-4 py-4 pb-[max(6rem,calc(5rem+env(safe-area-inset-bottom)))]">{children}</main>
 
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white pb-[env(safe-area-inset-bottom)]"
         aria-label="Driver app"
       >
         <div className="mx-auto grid max-w-lg grid-cols-3">

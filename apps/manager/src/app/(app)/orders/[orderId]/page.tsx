@@ -65,6 +65,7 @@ export default async function ManagerOrderDetail({ params }: { params: Promise<{
             requiresRefrigeration: o.requires_refrigeration,
             hasNarcotics: o.has_narcotics,
             cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+            collectPrescription: o.collect_prescription,
           }}
         />
       </div>

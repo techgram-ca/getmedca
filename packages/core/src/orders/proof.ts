@@ -8,6 +8,11 @@ export type DeliveryProof = {
   note: string | null;
   capturedAt: string;
   driverName: string | null;
+  /** Null when the order owed nothing of that kind, so nothing was asked. */
+  collectedCash: boolean | null;
+  collectedCashNote: string | null;
+  collectedPrescription: boolean | null;
+  collectedPrescriptionNote: string | null;
 };
 
 /**
@@ -21,7 +26,9 @@ export type DeliveryProof = {
 export async function loadDeliveryProof(db: ServiceClient, orderId: string): Promise<DeliveryProof | null> {
   const { data } = await db
     .from("proof_of_delivery")
-    .select("photo_path, signature_path, note, created_at, drivers(name)")
+    .select(
+      "photo_path, signature_path, note, created_at, collected_cash, collected_cash_note, collected_prescription, collected_prescription_note, drivers(name)",
+    )
     .eq("order_id", orderId)
     .maybeSingle();
   if (!data) return null;
@@ -37,5 +44,9 @@ export async function loadDeliveryProof(db: ServiceClient, orderId: string): Pro
     note: row.note,
     capturedAt: row.created_at,
     driverName: row.drivers?.name ?? null,
+    collectedCash: row.collected_cash,
+    collectedCashNote: row.collected_cash_note,
+    collectedPrescription: row.collected_prescription,
+    collectedPrescriptionNote: row.collected_prescription_note,
   };
 }

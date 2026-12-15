@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CheckCircle2, Clock, MessageSquare, Truck } from "lucide-react";
-import { shortId } from "@getmed/core/format";
+import { orderTypeLabel, shortId } from "@getmed/core/format";
 import { Avatar, Button, Card, CardContent } from "@getmed/ui";
 import { getOrderSummary, toChrome } from "@/lib/order-summary";
 
@@ -27,7 +27,7 @@ export default async function SuccessPage({ searchParams }: { searchParams: Prom
           <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-ink-950">Your order is with the pharmacy</h1>
           <p className="mt-2 text-ink-500">
             Reference <span className="font-mono font-bold text-ink-950">{shortId(order.id)}</span> ·{" "}
-            {order.order_type === "transfer" ? "Prescription transfer" : "New prescription"}
+            {orderTypeLabel(order.order_type)}
           </p>
         </div>
 

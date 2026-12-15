@@ -1,8 +1,9 @@
 import { createServiceClient, type ServiceClient } from "@getmed/db/service";
 import type { DeliveryZone, OrderInsert, OrderRow, OrderStatus } from "@getmed/db/types";
 import { AppError, ForbiddenError, InvalidTransitionError, NotFoundError } from "../errors";
-import { formatCurrency, shortId, statusLabel } from "../format";
+import { formatCurrency, orderTypeLabel, shortId, statusLabel } from "../format";
 import { inngest, orderCreated, orderResponded } from "../inngest/client";
+import { resolveCollection, type CollectionAnswers } from "./collection";
 import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
@@ -209,7 +210,7 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
     // not accepted inside the SLA window they are the one who picks it up.
     pushToAdmins(db, {
       title: `New order ${shortId(orderId)}`,
-      body: `${pharmacy?.name ?? "A pharmacy"} · ${order.order_type === "transfer" ? "transfer" : "new prescription"}`,
+      body: `${pharmacy?.name ?? "A pharmacy"} · ${orderTypeLabel(order.order_type).toLowerCase()}`,
       url: `/orders/${orderId}`,
       tag: `order-${orderId}`,
     }),
@@ -227,7 +228,7 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
 }
 
 export type ManualOrderInput = {
-  orderType: "new" | "transfer";
+  orderType: "new" | "transfer" | "otc";
   patientName: string;
   patientPhone: string;
   patientDob?: string | null;
@@ -245,9 +246,11 @@ export type ManualOrderInput = {
    * letting it sit on the dispatch board for three days looking late.
    */
   scheduledFor?: string | null;
-  /** The same three handling answers marking an order ready asks for. */
+  /** The handling answers marking an order ready asks for. */
   requiresRefrigeration?: boolean;
   hasNarcotics?: boolean;
+  /** The driver brings the paper prescription back from the patient. */
+  collectPrescription?: boolean;
   cashToCollect?: number | null;
 };
 
@@ -319,6 +322,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       allergies: input.allergies || null,
       requires_refrigeration: input.requiresRefrigeration ?? false,
       has_narcotics: input.hasNarcotics ?? false,
+      collect_prescription: input.collectPrescription ?? false,
       cash_to_collect: input.cashToCollect ?? null,
       transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
       transfer_from_phone: input.transferFromPhone || null,
@@ -422,6 +426,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       allergies: input.allergies || null,
       requires_refrigeration: input.requiresRefrigeration ?? false,
       has_narcotics: input.hasNarcotics ?? false,
+      collect_prescription: input.collectPrescription ?? false,
       cash_to_collect: input.cashToCollect ?? null,
       transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
       transfer_from_phone: input.transferFromPhone || null,
@@ -949,7 +954,12 @@ export async function pickUpPharmacyOrders(
 export async function deliverOrder(
   orderId: string,
   driverId: string,
-  proof: { photoPath: string; signaturePath: string; note?: string | null },
+  proof: {
+    photoPath: string;
+    signaturePath: string;
+    note?: string | null;
+    collection?: Partial<CollectionAnswers>;
+  },
   ctx: Ctx = {},
 ) {
   const db = dbOf(ctx);
@@ -958,6 +968,13 @@ export async function deliverOrder(
   const updated = await transition(db, order, "deliver", "driver", driverId, {
     delivered_at: new Date().toISOString(),
   });
+  // Resolved against the order, not the client: a driver cannot record a
+  // collection this delivery never asked for, and an unanswered question
+  // stays null rather than becoming a no.
+  const collection = resolveCollection(
+    { cash: order.cash_to_collect, prescription: order.collect_prescription },
+    proof.collection ?? {},
+  );
   await db.from("proof_of_delivery").upsert(
     {
       order_id: orderId,
@@ -965,6 +982,7 @@ export async function deliverOrder(
       signature_path: proof.signaturePath,
       note: proof.note?.trim() || null,
       driver_id: driverId,
+      ...collection,
     },
     { onConflict: "order_id" },
   );
