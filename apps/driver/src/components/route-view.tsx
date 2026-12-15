@@ -42,7 +42,7 @@ export type RouteStopProps = {
   patientName: string | null;
   parcelCount: number;
   misleadingLeg: boolean;
-  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null };
+  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
 };
 
 export type RouteSummaryProps = {
@@ -425,6 +425,7 @@ function SortableStop({
               requiresRefrigeration: stop.handling.refrigeration,
               hasNarcotics: stop.handling.narcotics,
               cashToCollect: stop.handling.cash != null ? formatCurrency(Number(stop.handling.cash)) : null,
+              collectPrescription: stop.handling.prescription,
             }}
           />
           {stop.misleadingLeg ? (

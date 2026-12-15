@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Clock, DollarSign, Inbox, MessageSquare, Package } from "lucide-react";
 import { requirePharmacy } from "@getmed/core/auth";
-import { formatCurrency, shortId, timeAgo } from "@getmed/core/format";
+import { formatCurrency, orderTypeShort, shortId, timeAgo } from "@getmed/core/format";
 import { Button, Card, CardContent, EmptyState, PageHeader, Stat, StatusBadge } from "@getmed/ui";
 import { OrderActions } from "@/components/order-actions";
 import { SlaCountdown } from "@/components/sla-countdown";
@@ -46,7 +46,7 @@ export default async function DashboardPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Link href={`/orders/${o.id}`} className="font-mono text-sm font-semibold hover:text-brand-700">{shortId(o.id)}</Link>
                         <StatusBadge status={o.status} />
-                        <span className="text-xs uppercase tracking-wide text-ink-500">{o.order_type === "transfer" ? "Transfer" : "New Rx"}</span>
+                        <span className="text-xs uppercase tracking-wide text-ink-500">{orderTypeShort(o.order_type)}</span>
                       </div>
                       <p className="mt-1 text-sm">{o.patient_name} · {o.patient_phone}</p>
                       <p className="text-xs text-ink-500">{[o.delivery_address_line, o.delivery_city].filter(Boolean).join(", ")} · received {timeAgo(o.phone_verified_at ?? o.created_at)}</p>

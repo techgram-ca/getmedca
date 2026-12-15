@@ -7,7 +7,7 @@ const MAX_DAYS_AHEAD = 60;
 
 /** One row of the pharmacy's "Add order" form. Several rows may be submitted at once. */
 export const manualOrderRowSchema = z.object({
-  orderType: z.enum(["new", "transfer"]),
+  orderType: z.enum(["new", "transfer", "otc"]),
   patientName: z.string().trim().min(2, "Enter the patient's name").max(120),
   patientPhone: phoneSchema,
   patientDob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").optional().or(z.literal("")),
@@ -35,6 +35,8 @@ export const manualOrderRowSchema = z.object({
   /** How the bag has to be handled — the same three answers marking an order ready asks. */
   requiresRefrigeration: z.boolean().optional().default(false),
   hasNarcotics: z.boolean().optional().default(false),
+  /** The driver brings the paper prescription back from the patient. */
+  collectPrescription: z.boolean().optional().default(false),
   /** Blank means nothing is collected, which is not the same as collecting $0. */
   cashToCollect: optionalNumberField(z.number().min(0, "Enter zero or more").max(100000), "Enter the amount to collect").optional(),
 });

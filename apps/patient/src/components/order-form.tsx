@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ArrowLeftRight, ArrowRight, CheckCircle2, FileText, FileUp, Lock, MapPin } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, CheckCircle2, FileText, FileUp, Lock, MapPin, ShoppingBasket } from "lucide-react";
 import { isCompleteAddress } from "@getmed/core/validation";
 import type { FormFieldConfigRow } from "@getmed/db/types";
 import {
@@ -32,7 +32,7 @@ type Props = {
   initialCoords: { lat: number; lng: number } | null;
   /** Postal code of that address, carried from the search so it is not asked for twice. */
   initialPostalCode: string | null;
-  initialType: "new" | "transfer";
+  initialType: "new" | "transfer" | "otc";
 };
 
 /** Human labels + the input id to focus, keyed by the error keys the API returns. */
@@ -45,6 +45,7 @@ const FIELD_META: Record<string, { label: string; id: string }> = {
   insurance: { label: "Insurance", id: "insuranceProvider" },
   healthCard: { label: "Health card", id: "healthCardNumber" },
   notes: { label: "Notes", id: "notes" },
+  otcItems: { label: "Medicines and products", id: "otcItems" },
   allergies: { label: "Allergies", id: "allergies" },
   transferFromPharmacyName: { label: "Current pharmacy", id: "transferFromPharmacyName" },
   transferFromPhone: { label: "Current pharmacy phone", id: "transferFromPhone" },
@@ -56,7 +57,8 @@ type Mode = "upload" | "manual";
 
 export function OrderForm({ pharmacy, config, initialAddress, initialCoords, initialPostalCode, initialType }: Props) {
   const router = useRouter();
-  const [type, setType] = useState<"new" | "transfer">(initialType);
+  const [type, setType] = useState<"new" | "transfer" | "otc">(initialType);
+  const [alreadySent, setAlreadySent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -92,7 +94,7 @@ export function OrderForm({ pharmacy, config, initialAddress, initialCoords, ini
   const [consent, setConsent] = useState(false);
 
   const required = useMemo(() => {
-    const applies = type === "new" ? "new_order" : "transfer";
+    const applies = type === "transfer" ? "transfer" : "new_order";
     return new Set(config.filter((c) => c.applies_to === applies && c.required).map((c) => c.field_key));
   }, [config, type]);
 
@@ -149,6 +151,8 @@ export function OrderForm({ pharmacy, config, initialAddress, initialCoords, ini
       transferFromPhone: g("transferFromPhone"),
       transferFromFax: g("transferFromFax"),
       transferPrescriptionNumber: g("transferPrescriptionNumber"),
+      otcItems: g("otcItems"),
+      prescriptionAlreadySent: alreadySent,
       consent,
     };
 
@@ -245,9 +249,48 @@ export function OrderForm({ pharmacy, config, initialAddress, initialCoords, ini
           </Field>
         </Section>
 
-        {type === "new" ? (
+        {type === "otc" ? (
+          <Section title="What do you need?" step={3}>
+            <Field
+              label="Medicines and products"
+              htmlFor="otcItems"
+              error={fe("otcItems")}
+              hint="One per line is easiest. Brand or description is fine — you do not have to know the exact name."
+            >
+              <Textarea
+                id="otcItems"
+                name="otcItems"
+                rows={5}
+                placeholder={"Children's Advil, 100ml\nPolysporin\nThe blue inhaler I had last time"}
+                invalid={!!fe("otcItems")}
+              />
+            </Field>
+            <p className="mt-3 rounded-xl bg-info-100 px-4 py-3 text-sm text-blue-900">
+              <strong>{pharmacy.name} will call you within 30 minutes</strong> to confirm what you need and what it
+              costs. If something is not in stock they will tell you, and they will cancel the order if you would
+              rather not go ahead.
+            </p>
+          </Section>
+        ) : type === "new" ? (
           <Section title="Your prescription" step={3}>
-            <Field label="Prescription" htmlFor="prescription" required={required.has("prescription_file")} hint="Photo or PDF, up to 20 MB. Make sure the whole page is visible." error={fe("prescription")}>
+            <label className="mb-3 flex cursor-pointer items-start gap-3 rounded-xl border border-ink-200 p-3 text-sm">
+              <Checkbox checked={alreadySent} onCheckedChange={(v) => setAlreadySent(v === true)} className="mt-0.5" />
+              <span>
+                <span className="font-medium text-ink-900">My prescription is already at {pharmacy.name}</span>
+                <span className="mt-0.5 block text-ink-500">
+                  Your doctor faxed or sent it over, or you dropped it in. Tick this and you do not need to upload
+                  anything.
+                </span>
+              </span>
+            </label>
+            <Field
+              label="Prescription"
+              htmlFor="prescription"
+              required={!alreadySent && required.has("prescription_file")}
+              optional={alreadySent}
+              hint="Photo or PDF, up to 20 MB. Make sure the whole page is visible."
+              error={fe("prescription")}
+            >
               <FileDrop id="prescription" name="prescription" accept="image/*,.pdf" invalid={!!fe("prescription")} />
             </Field>
           </Section>
@@ -306,7 +349,7 @@ export function OrderForm({ pharmacy, config, initialAddress, initialCoords, ini
             <label htmlFor="consent-checkbox" className="flex cursor-pointer items-start gap-3 text-sm">
               <Checkbox id="consent-checkbox" checked={consent} onCheckedChange={(v) => setConsent(v === true)} className="mt-0.5" />
               <span className="text-ink-700">
-                I consent to GetMed sharing my prescription and delivery details with <strong>{pharmacy.name}</strong> for the purpose of filling and delivering this order, and to receiving SMS updates about it. <span className="text-ink-500">Learn more in our <a href="/faq" className="underline">FAQ</a>.</span>
+                I consent to GetMed sharing my {type === "otc" ? "order" : "prescription"} and delivery details with <strong>{pharmacy.name}</strong> for the purpose of filling and delivering this order, and to receiving SMS updates about it. <span className="text-ink-500">Learn more in our <a href="/faq" className="underline">FAQ</a>.</span>
               </span>
             </label>
             {fe("consent") ? <p className="text-sm font-medium text-danger-500">{fe("consent")}</p> : null}
@@ -339,16 +382,17 @@ function OrderTypePicker({
   onChange,
   offersTransfer,
 }: {
-  value: "new" | "transfer";
-  onChange: (v: "new" | "transfer") => void;
+  value: "new" | "transfer" | "otc";
+  onChange: (v: "new" | "transfer" | "otc") => void;
   offersTransfer: boolean;
 }) {
   const OPTIONS = [
     { id: "new" as const, label: "New prescription", desc: "Upload a prescription", icon: FileText, enabled: true },
     { id: "transfer" as const, label: "Transfer prescription", desc: "Move it from another pharmacy", icon: ArrowLeftRight, enabled: offersTransfer },
+    { id: "otc" as const, label: "Over the counter", desc: "No prescription needed", icon: ShoppingBasket, enabled: true },
   ];
   return (
-    <div role="radiogroup" aria-label="Order type" className="grid gap-2 sm:grid-cols-2">
+    <div role="radiogroup" aria-label="Order type" className="grid gap-2 sm:grid-cols-3">
       {OPTIONS.map((o) => {
         const active = value === o.id;
         return (

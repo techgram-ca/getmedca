@@ -30,6 +30,7 @@ export default async function OrdersPage() {
       refrigeration: o.requires_refrigeration,
       narcotics: o.has_narcotics,
       cash: o.cash_to_collect,
+      prescription: o.collect_prescription,
     },
   });
 

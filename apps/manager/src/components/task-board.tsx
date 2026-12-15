@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Snowflake, Pill, Banknote, Truck, UserMinus } from "lucide-react";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
 import { formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
-import { Badge, Button, EmptyState, Select, cn, toast } from "@getmed/ui";
+import { Badge, Button, EmptyState, SLIDE_ITEM, Select, SlideRail, cn, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
 
 type Driver = { id: string; name: string; phone: string; active: boolean };
@@ -172,18 +172,6 @@ function TaskCard({
   const anyNotes = task.stops.some((s) => s.notes);
   const anyHandling = task.stops.some((s) => s.handling.refrigeration || s.handling.narcotics || s.handling.cash);
 
-  const rail = useRef<HTMLDivElement>(null);
-  const [slide, setSlide] = useState(0);
-  const dots = Math.min(task.stops.length, 8);
-  const onRailScroll = () => {
-    const el = rail.current;
-    if (!el || dots < 2) return;
-    const travel = el.scrollWidth - el.clientWidth;
-    // Position along the whole rail, not which card is nearest: that is
-    // what makes the last dot light up exactly when the last card is fully
-    // in view, and the first when it is scrolled back to the start.
-    setSlide(travel > 0 ? Math.round((el.scrollLeft / travel) * (dots - 1)) : 0);
-  };
   // Assigned but not yet in a van: the only ones that can come back.
   const takeBackable = task.stops.filter((s) => s.driver && s.status === "assigned");
 
@@ -264,15 +252,11 @@ function TaskCard({
         {readOnly ? <span className="text-ink-500">{done}/{task.stops.length} delivered</span> : null}
       </div>
 
-      <div
-        ref={rail}
-        onScroll={onRailScroll}
-        className="flex snap-x snap-mandatory items-stretch gap-2.5 overflow-x-auto p-3"
-      >
+      <SlideRail count={task.stops.length}>
         {task.stops.map((stop, i) => (
           <div
             key={stop.orderId}
-            className="flex w-[85%] shrink-0 snap-start flex-col rounded-xl border border-ink-200 p-3"
+            className={cn(SLIDE_ITEM, "flex flex-col rounded-xl border border-ink-200 p-3")}
           >
             <div className="flex items-center justify-between gap-2">
               {/* Every stop opens, not just the finished ones: a dispatcher
@@ -365,23 +349,7 @@ function TaskCard({
             </div>
           </div>
         ))}
-      </div>
-
-      {/* Says there is more sideways, and where you are in it. Without it a
-          card of four deliveries looks like a card of one. */}
-      {task.stops.length > 1 ? (
-        <div className="flex justify-center gap-1.5 pb-3" aria-hidden>
-          {Array.from({ length: dots }, (_, i) => (
-            <span
-              key={i}
-              className={cn(
-                "h-1.5 rounded-full transition-soft",
-                i === slide ? "w-4 bg-brand-600" : "w-1.5 bg-ink-300",
-              )}
-            />
-          ))}
-        </div>
-      ) : null}
+      </SlideRail>
 
       {!readOnly && waiting > 0 ? (
         <div className="border-t border-ink-100 p-3">

@@ -46,7 +46,7 @@ export default async function NewOrderPage({
           initialAddress={sp.address ?? ""}
           initialCoords={initialCoords}
           initialPostalCode={sp.postal?.trim() || null}
-          initialType={sp.type === "transfer" ? "transfer" : "new"}
+          initialType={sp.type === "transfer" ? "transfer" : sp.type === "otc" ? "otc" : "new"}
         />
       </div>
     </div>
