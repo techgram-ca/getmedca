@@ -31,6 +31,8 @@ test("defaults are read as numbers even when the driver returns strings", () => 
     remote_quote_span: 6,
     failed_delivery_fee_percent: 100,
     default_refrigeration_fee: 0,
+    route_pickup_minutes: 4,
+    route_delivery_minutes: 4,
     launched_at: null,
     launch_message: null,
     updated_at: "",

@@ -177,9 +177,34 @@ test("service time is added per stop, and only to the clock", () => {
   const stops: RouteStop[] = [{ id: "p", kind: "pickup" }, { id: "d", kind: "delivery", after: "p" }];
   const m = gridMatrix([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 0, y: 0 }]);
   const plain = optimizeRoute(stops, m);
-  const withService = optimizeRoute(stops, m, { serviceS: 240 });
+  const withService = optimizeRoute(stops, m, { service: { pickupS: 240, deliveryS: 240 } });
   assert.equal(withService.totalDistanceM, plain.totalDistanceM, "parking adds no kilometres");
   assert.equal(withService.totalDurationS, plain.totalDurationS + 480, "four minutes at each of two stops");
+});
+
+test("a counter and a door are charged their own times", () => {
+  // Two pickups and two drops. Changing only the pharmacy figure must move
+  // the estimate by exactly two of them, and leave the distance alone.
+  const stops: RouteStop[] = [
+    { id: "p1", kind: "pickup" },
+    { id: "p2", kind: "pickup" },
+    { id: "d1", kind: "delivery", after: "p1" },
+    { id: "d2", kind: "delivery", after: "p2" },
+  ];
+  const m = gridMatrix([
+    { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 0 },
+  ]);
+  const base = optimizeRoute(stops, m, { service: { pickupS: 300, deliveryS: 120 } });
+  const slowerCounters = optimizeRoute(stops, m, { service: { pickupS: 600, deliveryS: 120 } });
+  assert.equal(slowerCounters.totalDurationS - base.totalDurationS, 600, "five minutes more at each of two counters");
+  assert.equal(slowerCounters.totalDistanceM, base.totalDistanceM, "standing still adds no kilometres");
+
+  const slowerDoors = optimizeRoute(stops, m, { service: { pickupS: 300, deliveryS: 180 } });
+  assert.equal(slowerDoors.totalDurationS - base.totalDurationS, 120, "one minute more at each of two doors");
+
+  // Zero means plan on driving alone, which is what the old default did.
+  const none = optimizeRoute(stops, m);
+  assert.equal(base.totalDurationS - none.totalDurationS, 300 * 2 + 120 * 2);
 });
 
 test("a long round still finishes quickly and stays legal", () => {

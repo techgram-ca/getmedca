@@ -51,19 +51,16 @@ export async function startDeliveriesAction(
 
 const optimizeSchema = z.object({
   startAt: z.object({ lat: z.number(), lng: z.number(), label: z.string().optional() }).nullable().optional(),
-  serviceS: z.number().int().min(0).max(1800).optional(),
 });
 
 export async function optimize(input: unknown = {}): Promise<R> {
   try {
     const d = optimizeSchema.parse(input ?? {});
     const { driver, db } = await requireDriver();
-    await optimizeDriverRoute(db, driver.id, {
-      startAt: d.startAt ?? undefined,
-      // Driving time alone is not delivery time, and across a full round
-      // the difference is hours rather than minutes.
-      serviceS: d.serviceS ?? SERVICE_S,
-    });
+    // How long a stop takes on top of the drive is not this app's to decide:
+    // the planner reads it from the platform settings, so an admin changing
+    // it re-plans every round without a deploy.
+    await optimizeDriverRoute(db, driver.id, { startAt: d.startAt ?? undefined });
     revalidatePath("/route");
     revalidatePath("/map");
     return { ok: true };
@@ -222,9 +219,6 @@ async function assertOwnStop(db: Awaited<ReturnType<typeof requireDriver>>["db"]
   if (!data || owner !== driverId) throw new AppError("That stop is not on your round", 403);
 }
 
-/** Four minutes a stop, the same figure the solver plans with. */
-const SERVICE_S = 240;
-
 const reorderSchema = z.object({
   stopIds: z.array(z.string().uuid()).min(1).max(200),
 });
@@ -240,7 +234,7 @@ export async function reorderStops(input: unknown): Promise<R> {
   try {
     const d = reorderSchema.parse(input);
     const { driver, db } = await requireDriver();
-    await reorderRoute(db, driver.id, d.stopIds, { serviceS: SERVICE_S });
+    await reorderRoute(db, driver.id, d.stopIds);
     revalidatePath("/route");
     revalidatePath("/map");
     return { ok: true };
