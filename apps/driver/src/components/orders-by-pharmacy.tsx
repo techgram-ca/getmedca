@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Banknote, Check, ChevronRight, FileText, MapPin, Navigation, Package, Pill, Snowflake } from "lucide-react";
+import {
+  Banknote, Check, ChevronRight, FileText, MapPin, Navigation, Package, Pill, Snowflake, Store, Truck,
+} from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
-import { Alert, Badge, Button, Dialog, DialogContent, EmptyState, SLIDE_ITEM, SlideRail, cn, toast } from "@getmed/ui";
-import { pickUpAll } from "@/lib/actions/route";
+import {
+  Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, SLIDE_ITEM, SlideRail, cn, toast,
+} from "@getmed/ui";
+import { pickUpAll, startDeliveriesAction } from "@/lib/actions/route";
 import { directionsUrl } from "@/lib/maps";
 
 export type DriverOrder = {
@@ -16,6 +20,10 @@ export type DriverOrder = {
   notes: string | null;
   bagNumber: number | null;
   status: string;
+  /** Who it came from. Only shown where the section is not already grouped by it. */
+  pharmacyName: string | null;
+  lat: number | null;
+  lng: number | null;
   handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
 };
 
@@ -28,12 +36,23 @@ export type PharmacyGroup = {
   orders: DriverOrder[];
 };
 
-export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; inCar: DriverOrder[] }) {
+export function OrdersByPharmacy({
+  delivering,
+  groups,
+  inCar,
+}: {
+  delivering: DriverOrder[];
+  groups: PharmacyGroup[];
+  inCar: DriverOrder[];
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   // Shown straight after collecting: the numbers to write on the bags.
   const [justPicked, setJustPicked] = useState<{ bagNumber: number; name: string }[] | null>(null);
+  // Which parcels in the car the driver is about to set off with. A driver
+  // leaving a counter with six bags starts six deliveries, not one.
+  const [selected, setSelected] = useState<string[]>([]);
 
   const collect = (g: PharmacyGroup) => {
     setBusyId(g.pharmacyId);
@@ -55,7 +74,26 @@ export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; i
     });
   };
 
-  if (groups.length === 0 && inCar.length === 0) {
+  const startSelected = () => {
+    const ids = selected.length ? selected : inCar.map((o) => o.id);
+    setBusyId("start");
+    start(async () => {
+      const r = await startDeliveriesAction(ids);
+      setBusyId(null);
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      setSelected([]);
+      // Partial success is the normal case worth reporting: dispatch may have
+      // moved one while the driver was deciding.
+      if (r.failed.length) toast.error(`${r.failed.length} could not start — ${r.failed[0]?.error ?? ""}`);
+      if (r.started) toast.success(r.started === 1 ? "On your way — patient notified" : `${r.started} started — patients notified`);
+      router.refresh();
+    });
+  };
+
+  if (delivering.length === 0 && groups.length === 0 && inCar.length === 0) {
     return (
       <EmptyState
         icon={<Package />}
@@ -67,11 +105,52 @@ export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; i
 
   return (
     <div className="space-y-5">
+      {/* Always first. It is the only section with a patient waiting by a
+          door, and the only one a driver glances at between stops. */}
+      {delivering.length > 0 ? (
+        <section>
+          <h1 className="mb-2 flex items-center gap-2 text-lg font-semibold">
+            <Truck className="size-5 text-amber-700" />
+            Delivering now <span className="text-ink-400">({delivering.length})</span>
+          </h1>
+          <div className="overflow-hidden rounded-2xl border border-warning-500/40 bg-warning-100">
+            <SlideRail count={delivering.length} tone="active">
+              {delivering.map((o) => (
+                <div key={o.id} className={cn(SLIDE_ITEM, "flex flex-col rounded-xl border border-warning-500/30 bg-white p-3")}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink-500">
+                      <Store className="size-3 shrink-0" />
+                      <span className="truncate">{o.pharmacyName ?? "Pharmacy"}</span>
+                    </span>
+                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-warning-100 text-xs font-bold text-amber-900">
+                      {o.bagNumber ?? "–"}
+                    </span>
+                  </div>
+                  <div className="mt-2">
+                    <Delivery order={o} slots={slotsFor(delivering)} />
+                  </div>
+                  <div className="mt-auto flex gap-2 pt-3">
+                    <Button asChild size="sm" className="flex-1 bg-warning-500 hover:bg-amber-700">
+                      <Link href={`/orders/${o.id}`}>Open</Link>
+                    </Button>
+                    <Button asChild size="sm" variant="outline" aria-label={`Directions to ${o.patientName}`}>
+                      <a href={directionsUrl(o.address, o.lat, o.lng)} target="_blank" rel="noreferrer">
+                        <Navigation />
+                      </a>
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </SlideRail>
+          </div>
+        </section>
+      ) : null}
+
       {groups.length > 0 ? (
         <section>
-          <h1 className="mb-2 text-lg font-semibold">
+          <h2 className="mb-2 text-lg font-semibold">
             To collect <span className="text-ink-400">({groups.reduce((n, g) => n + g.orders.length, 0)})</span>
-          </h1>
+          </h2>
           <ul className="space-y-3">
             {groups.map((g) => (
               <li key={g.pharmacyId} className="surface overflow-hidden">
@@ -122,21 +201,55 @@ export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; i
           <h2 className="mb-2 text-lg font-semibold">
             In your car <span className="text-ink-400">({inCar.length})</span>
           </h2>
+          <p className="mb-2 text-xs text-ink-500">
+            The patient is told when you start, not when you collect — so start the ones you are driving to now.
+          </p>
           <ul className="space-y-2">
             {inCar.map((o) => (
-              <li key={o.id}>
-                <Link href={`/orders/${o.id}`} className="surface flex items-start gap-3 p-3.5 no-underline transition-soft active:scale-[0.99]">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-100 text-base font-bold text-brand-800">
-                    {o.bagNumber ?? "–"}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <Delivery order={o} slots={slotsFor(inCar)} />
-                  </span>
-                  <ChevronRight className="mt-2.5 size-5 shrink-0 text-ink-400" />
+              <li key={o.id} className="surface flex items-start gap-3 p-3.5">
+                <Checkbox
+                  className="mt-1 shrink-0"
+                  aria-label={`Start the delivery for ${o.patientName}`}
+                  checked={selected.includes(o.id)}
+                  onCheckedChange={(v) =>
+                    setSelected((s) => (v === true ? [...s, o.id] : s.filter((x) => x !== o.id)))
+                  }
+                />
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-100 text-base font-bold text-brand-800">
+                  {o.bagNumber ?? "–"}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1.5 text-xs text-ink-500">
+                    <Store className="size-3 shrink-0" />
+                    <span className="truncate">{o.pharmacyName ?? "Pharmacy"}</span>
+                  </p>
+                  {/* Its own needs, not the list's: reserving room matters
+                      across a swipe, where the eye returns to the same spot,
+                      and only wastes a phone screen down a list. */}
+                  <Delivery order={o} slots={slotsFor([o])} />
+                </div>
+                <Link
+                  href={`/orders/${o.id}`}
+                  aria-label={`Open the delivery for ${o.patientName}`}
+                  className="mt-2.5 shrink-0 text-ink-400 no-underline"
+                >
+                  <ChevronRight className="size-5" />
                 </Link>
               </li>
             ))}
           </ul>
+          <Button
+            className="mt-3 w-full bg-warning-500 hover:bg-amber-700"
+            size="lg"
+            loading={pending && busyId === "start"}
+            loadingText="Starting…"
+            onClick={startSelected}
+          >
+            <Truck />
+            {selected.length
+              ? `Start ${selected.length} ${selected.length === 1 ? "delivery" : "deliveries"}`
+              : `Start all ${inCar.length}`}
+          </Button>
         </section>
       ) : null}
 
@@ -167,11 +280,14 @@ export function OrdersByPharmacy({ groups, inCar }: { groups: PharmacyGroup[]; i
 /**
  * Which lines a card reserves room for.
  *
- * A card is only readable if the same thing sits in the same place on every
- * delivery in it. One delivery with a note used to push the address of the
- * one beside it out of line, so the eye had to find it again on every swipe.
- * Room is kept for whatever ANY delivery in the group needs — and for nothing
- * none of them needs, so a card of plain deliveries stays short.
+ * A swipeable card is only readable if the same thing sits in the same place
+ * on every delivery in it. One delivery with a note used to push the address
+ * of the one beside it out of line, so the eye had to find it again on every
+ * swipe. Room is kept for whatever ANY delivery in the rail needs — and for
+ * nothing none of them needs, so a rail of plain deliveries stays short.
+ *
+ * Pass a single order to reserve nothing: down a vertical list there is no
+ * swipe to hold still for, and the empty slots are just lost screen.
  */
 function slotsFor(orders: DriverOrder[]) {
   return {

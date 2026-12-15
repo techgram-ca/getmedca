@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireDriver } from "@getmed/core/auth";
 import { parsePushSubscription } from "@getmed/core/notifications";
 import { AppError } from "@getmed/core/errors";
-import { failDelivery, pickUpOrder, reassignDriver } from "@getmed/core/orders";
+import { failDelivery, pickUpOrder, reassignDriver, startDelivery } from "@getmed/core/orders";
 
 type R = { ok: true } | { ok: false; error: string };
 const wrap = async (fn: (driverId: string) => Promise<unknown>): Promise<R> => {
@@ -20,6 +20,9 @@ const wrap = async (fn: (driverId: string) => Promise<unknown>): Promise<R> => {
 
 export async function pickUpAction(orderId: string) {
   return wrap((d) => pickUpOrder(orderId, d));
+}
+export async function startDeliveryAction(orderId: string) {
+  return wrap((d) => startDelivery(orderId, d));
 }
 export async function failAction(orderId: string, reason: string) {
   return wrap((d) => failDelivery(orderId, d, reason));

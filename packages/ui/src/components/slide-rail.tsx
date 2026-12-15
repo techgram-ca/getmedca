@@ -11,6 +11,13 @@ import { cn } from "../lib/cn";
 export const SLIDE_ITEM = "w-[85%] shrink-0 snap-start";
 
 /**
+ * Which colour the active dot is. `brand` is the ordinary row; `active` marks
+ * the deliveries a driver is actually out with, which is the one section they
+ * glance at while driving and so is the one that must not look like the rest.
+ */
+export type RailTone = "brand" | "active";
+
+/**
  * A horizontal row of equal cards with dots underneath.
  *
  * Phone cards hold several deliveries, and without the dots a card of four
@@ -24,6 +31,7 @@ export function SlideRail({
   count,
   children,
   className,
+  tone = "brand",
   /** Dots stop at this many however long the row is — more is unreadable at 6px. */
   maxDots = 8,
 }: {
@@ -31,6 +39,7 @@ export function SlideRail({
   count: number;
   children: ReactNode;
   className?: string;
+  tone?: RailTone;
   maxDots?: number;
 }) {
   const rail = useRef<HTMLDivElement>(null);
@@ -49,7 +58,14 @@ export function SlideRail({
       <div
         ref={rail}
         onScroll={onScroll}
-        className={cn("flex snap-x snap-mandatory items-stretch gap-2.5 overflow-x-auto p-3", className)}
+        // px-4 to sit under the card header's own gutter, and scroll-px-4 to
+        // keep it: mandatory snapping aligns the first card to the SCROLLPORT
+        // edge, which scrolls straight past the padding and leaves it flush
+        // against the card. scroll-padding moves the snap line in to match.
+        className={cn(
+          "flex snap-x snap-mandatory items-stretch gap-2.5 overflow-x-auto scroll-px-4 px-4 py-3",
+          className,
+        )}
       >
         {children}
       </div>
@@ -58,7 +74,10 @@ export function SlideRail({
           {Array.from({ length: dots }, (_, i) => (
             <span
               key={i}
-              className={cn("h-1.5 rounded-full transition-soft", i === slide ? "w-4 bg-brand-600" : "w-1.5 bg-ink-300")}
+              className={cn(
+                "h-1.5 rounded-full transition-soft",
+                i === slide ? (tone === "active" ? "w-4 bg-warning-500" : "w-4 bg-brand-600") : "w-1.5 bg-ink-300",
+              )}
             />
           ))}
         </div>

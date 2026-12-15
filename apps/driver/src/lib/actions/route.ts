@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireDriver } from "@getmed/core/auth";
 import { AppError } from "@getmed/core/errors";
-import { pickUpPharmacyOrders } from "@getmed/core/orders";
+import { pickUpPharmacyOrders, startDeliveries } from "@getmed/core/orders";
 import {
   addRouteWaypoint, completeWaypoint, confirmRouteEnd, excludeRouteStop, loadDriverRoute,
   optimizeDriverRoute, reorderRoute, restoreRouteStop, setRouteEndpoints,
@@ -24,6 +24,26 @@ export async function pickUpAll(pharmacyId: string): Promise<R<{ picked: { order
     revalidatePath("/");
     revalidatePath("/route");
     return { ok: true, picked };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Sets off with one or more parcels. This is where the patient hears from us,
+ * so it is a deliberate tap and not a side effect of collecting.
+ */
+export async function startDeliveriesAction(
+  orderIds: string[],
+): Promise<R<{ started: number; failed: { orderId: string; error: string }[] }>> {
+  try {
+    const { driver, db } = await requireDriver();
+    const ids = [...new Set(orderIds)].slice(0, 100);
+    if (!ids.length) return { ok: false, error: "Choose at least one delivery to start" };
+    const r = await startDeliveries(ids, driver.id, { db });
+    revalidatePath("/");
+    revalidatePath("/route");
+    return { ok: true, started: r.started.length, failed: r.failed };
   } catch (e) {
     return fail(e);
   }

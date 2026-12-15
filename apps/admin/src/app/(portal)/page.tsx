@@ -4,6 +4,7 @@ import { requireAdmin } from "@getmed/core/auth";
 import { formatCurrency, shortId, timeAgo } from "@getmed/core/format";
 import { Button, Card, CardContent, EmptyState, PageHeader, Stat, StatusBadge } from "@getmed/ui";
 import { adminOrders, escalationReason, withNames } from "@/lib/queries";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export default async function OverviewPage() {
   const { db } = await requireAdmin();
@@ -11,7 +12,7 @@ export default async function OverviewPage() {
   const [{ data: esc }, { data: pendingPh }, { count: activeOrders }, { count: drivers }, { count: consults }, { data: delivered }] = await Promise.all([
     adminOrders(db).not("escalated_at", "is", null).neq("escalation_status", "resolved").order("escalated_at", { ascending: false }).limit(8),
     db.from("pharmacies").select("id, name, city, submitted_at").eq("status", "pending").not("submitted_at", "is", null).order("submitted_at").limit(8),
-    db.from("orders").select("id", { count: "exact", head: true }).in("status", ["pending", "accepted", "ready_for_delivery", "assigned", "picked_up"]).not("phone_verified_at", "is", null),
+    db.from("orders").select("id", { count: "exact", head: true }).in("status", ["pending", "accepted", "ready_for_delivery", ...IN_FLIGHT_STATUSES]).not("phone_verified_at", "is", null),
     db.from("drivers").select("id", { count: "exact", head: true }).eq("active", true),
     db.from("consultation_requests").select("id", { count: "exact", head: true }).eq("status", "new").not("phone_verified_at", "is", null),
     // Billed from order_charges so failed attempts and retries are counted once each.

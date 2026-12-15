@@ -5,6 +5,8 @@ import { useState, useTransition } from "react";
 import { Truck, UserMinus, UserRoundPlus } from "lucide-react";
 import { Alert, Button, Dialog, DialogContent, Select, toast } from "@getmed/ui";
 import { assignDriverAction, reassignDriverAction, unassignDriverAction } from "@/lib/actions/orders";
+import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
+import type { OrderStatus } from "@getmed/db/types";
 
 type Driver = { id: string; name: string; phone: string; vehicle_make: string | null; vehicle_model: string | null };
 
@@ -30,7 +32,9 @@ export function DriverAssign({
   const [pending, start] = useTransition();
   const [confirmTakeBack, setConfirmTakeBack] = useState(false);
 
-  const pickedUp = status === "picked_up";
+  // In a car, started or not: both mean the same thing here — it cannot be
+  // taken back, only moved to another driver.
+  const pickedUp = IN_CAR_STATUSES.includes(status as OrderStatus);
   const assigned = !!currentDriverId;
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string) =>

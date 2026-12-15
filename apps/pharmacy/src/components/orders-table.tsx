@@ -29,7 +29,7 @@ import { acceptOrderAction, cancelOrderAction, markReadyAction, rejectOrderActio
 import { ReadyDialog, type Handling } from "./ready-dialog";
 
 const STATUSES: OrderStatus[] = [
-  "pending", "accepted", "ready_for_delivery", "assigned", "picked_up",
+  "pending", "accepted", "ready_for_delivery", "assigned", "picked_up", "out_for_delivery",
   "delivered", "failed", "rejected", "cancelled", "timed_out",
 ];
 

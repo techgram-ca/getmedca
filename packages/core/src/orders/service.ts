@@ -10,7 +10,7 @@ import { adminTarget, notify } from "../notifications/dispatch";
 import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
-import { ESCALATION_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
 
 type Ctx = { db?: ServiceClient };
 
@@ -826,7 +826,7 @@ export async function reassignDelivery(
     return updated;
   }
 
-  if (order.status !== "picked_up") {
+  if (!IN_CAR_STATUSES.includes(order.status)) {
     throw new AppError("This delivery can no longer be moved to another driver", 409);
   }
 
@@ -840,7 +840,7 @@ export async function reassignDelivery(
     .eq("id", orderId)
     // Guards the pair that matters: still this driver's, still in a car.
     .eq("assigned_driver_id", fromId)
-    .eq("status", "picked_up")
+    .in("status", [...IN_CAR_STATUSES])
     .select("*")
     .maybeSingle();
   if (error) throw error;
@@ -872,15 +872,66 @@ export async function pickUpOrder(orderId: string, driverId: string, ctx: Ctx = 
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
   assertDriverAssigned(order, driverId);
-  const updated = await transition(db, order, "pick_up", "driver", driverId, { picked_up_at: new Date().toISOString() });
-  const { data: driver } = await db.from("drivers").select("name").eq("id", driverId).maybeSingle();
-  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
+  // No text to the patient here. The parcel is off the counter, but it may
+  // sit in the car for an hour while the driver works through the other
+  // pharmacies — "on its way" would be a lie, and the one that mattered
+  // would arrive too early to mean anything. startDelivery sends it.
+  return transition(db, order, "pick_up", "driver", driverId, { picked_up_at: new Date().toISOString() });
+}
+
+/**
+ * The driver sets off: this is the moment the patient is told.
+ *
+ * Separate from pickup because the two are hours apart on a round of twenty,
+ * and a patient told "out for delivery" expects a doorbell, not a text to
+ * file away until lunchtime.
+ */
+export async function startDelivery(orderId: string, driverId: string, ctx: Ctx = {}) {
+  const db = dbOf(ctx);
+  const order = await loadOrder(db, orderId);
+  assertDriverAssigned(order, driverId);
+  const updated = await transition(db, order, "start_delivery", "driver", driverId, {
+    out_for_delivery_at: new Date().toISOString(),
+  });
+  const [{ data: driver }, pharmacy] = await Promise.all([
+    db.from("drivers").select("name").eq("id", driverId).maybeSingle(),
+    loadPharmacy(db, order.pharmacy_id),
+  ]);
   await notify(db, "order.out_for_delivery", { phone: order.patient_phone }, {
     orderId: shortId(orderId),
     driverName: driver?.name,
+    pharmacyName: pharmacy?.name,
     estimatedTime: pharmacy?.estimated_delivery_time ?? "shortly",
   }, { channels: ["sms"] });
   return updated;
+}
+
+/**
+ * Several at once, because a driver leaving a counter with six bags starts
+ * six deliveries, not one.
+ *
+ * One at a time through the same transition, so the history and the patient's
+ * text are identical however it was started. A delivery that cannot start —
+ * someone moved it, it is already going — is reported rather than aborting
+ * the rest: five started and one explained beats nothing happening.
+ */
+export async function startDeliveries(
+  orderIds: string[],
+  driverId: string,
+  ctx: Ctx = {},
+): Promise<{ started: string[]; failed: { orderId: string; error: string }[] }> {
+  const db = dbOf(ctx);
+  const started: string[] = [];
+  const failed: { orderId: string; error: string }[] = [];
+  for (const id of orderIds) {
+    try {
+      await startDelivery(id, driverId, { db });
+      started.push(id);
+    } catch (e) {
+      failed.push({ orderId: id, error: e instanceof AppError ? e.message : "Could not start this delivery" });
+    }
+  }
+  return { started, failed };
 }
 
 /**
@@ -1118,7 +1169,7 @@ export async function reassignDriver(orderId: string, fromDriverId: string, toDr
   const order = await loadOrder(db, orderId);
   assertDriverAssigned(order, fromDriverId);
   if (fromDriverId === toDriverId) throw new AppError("Choose a different driver");
-  if (!["assigned", "picked_up"].includes(order.status)) throw new AppError("This order can no longer be reassigned", 409);
+  if (!IN_FLIGHT_STATUSES.includes(order.status)) throw new AppError("This order can no longer be reassigned", 409);
   const { data: target } = await db.from("drivers").select("*").eq("id", toDriverId).eq("active", true).maybeSingle();
   if (!target) throw new NotFoundError("Driver not found or inactive");
   const { data, error } = await db

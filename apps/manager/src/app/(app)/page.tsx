@@ -3,6 +3,7 @@ import { businessDay } from "@getmed/core/format";
 import { groupForDispatch } from "@getmed/core/orders/dispatch";
 import { TaskBoard } from "@/components/task-board";
 import { toStop } from "@/lib/board";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const [{ data: outstanding }, { data: working }, { data: finished }, { data: drivers }, backlog] =
     await Promise.all([
       db.from("orders_dispatch").select("*").eq("status", "ready_for_delivery").eq("dispatch_day", selected),
-      db.from("orders_dispatch").select("*").in("status", ["assigned", "picked_up"]).eq("dispatch_day", selected),
+      db.from("orders_dispatch").select("*").in("status", [...IN_FLIGHT_STATUSES]).eq("dispatch_day", selected),
       db.from("orders_dispatch").select("*").in("status", ["delivered", "failed"]).eq("finished_day", selected),
       db.from("drivers").select("id, name, phone, active").eq("active", true).order("name"),
       // Anything still out from an earlier day. Filtering by date is what
@@ -38,7 +39,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
       db
         .from("orders_dispatch")
         .select("dispatch_day")
-        .in("status", ["ready_for_delivery", "assigned", "picked_up"])
+        .in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES])
         .lt("dispatch_day", selected)
         .order("dispatch_day")
         .limit(500),

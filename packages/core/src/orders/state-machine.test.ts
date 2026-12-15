@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TRANSITIONS, availableActions, canTransition, pharmacyCanModify } from "./state-machine.ts";
+import { IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, pharmacyCanModify } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -19,15 +19,43 @@ test("pharmacy cancel only after accept, before pickup", () => {
 test("pharmacy loses write access at picked_up", () => {
   assert.equal(pharmacyCanModify("assigned"), true);
   assert.equal(pharmacyCanModify("picked_up"), false);
+  assert.equal(pharmacyCanModify("out_for_delivery"), false);
   assert.deepEqual(availableActions("picked_up", "pharmacy"), []);
+  assert.deepEqual(availableActions("out_for_delivery", "pharmacy"), []);
 });
 
 test("driver flow", () => {
   assert.equal(canTransition("pick_up", "assigned", "driver"), true);
-  assert.equal(canTransition("deliver", "picked_up", "driver"), true);
-  assert.equal(canTransition("fail", "picked_up", "driver"), true);
+  assert.equal(canTransition("start_delivery", "picked_up", "driver"), true);
+  assert.equal(canTransition("deliver", "out_for_delivery", "driver"), true);
+  assert.equal(canTransition("fail", "out_for_delivery", "driver"), true);
   assert.equal(canTransition("deliver", "assigned", "driver"), false);
   assert.equal(canTransition("pick_up", "assigned", "pharmacy"), false);
+});
+
+test("a parcel in the car is not yet on its way, and cannot be delivered", () => {
+  // The patient has not been told anything yet. Skipping the start would
+  // put a doorbell before the text that says one is coming.
+  assert.equal(canTransition("deliver", "picked_up", "driver"), false);
+  assert.equal(canTransition("fail", "picked_up", "driver"), false);
+  assert.equal(canTransition("start_delivery", "assigned", "driver"), false);
+  assert.equal(canTransition("start_delivery", "out_for_delivery", "driver"), false);
+  assert.equal(canTransition("start_delivery", "picked_up", "manager"), false);
+  assert.deepEqual(availableActions("picked_up", "driver"), ["start_delivery"]);
+});
+
+test("the status groups say the same thing as the transitions", () => {
+  // Every status a driver can still act from is in flight, and everything in
+  // a car is in flight too. Written as a check rather than a comment because
+  // the next status added will be added to one list and not the other.
+  for (const s of IN_CAR_STATUSES) assert.ok(IN_FLIGHT_STATUSES.includes(s), s);
+  assert.ok(IN_FLIGHT_STATUSES.includes("assigned"));
+  assert.ok(!IN_CAR_STATUSES.includes("assigned"));
+  assert.ok(!IN_FLIGHT_STATUSES.includes("delivered"));
+  // Taking a delivery back is only possible before it is in a car.
+  for (const s of IN_CAR_STATUSES) {
+    assert.equal(canTransition("unassign_driver", s, "manager"), false, s);
+  }
 });
 
 test("only system times out, only from pending", () => {

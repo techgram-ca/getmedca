@@ -13,7 +13,9 @@ export default async function DeliverPage({ params }: { params: Promise<{ orderI
     .eq("assigned_driver_id", driver.id)
     .maybeSingle();
   if (!o) notFound();
-  if (o.status !== "picked_up") redirect(`/orders/${orderId}`);
+  // Proof of delivery belongs to a delivery that was started: the patient
+  // has been told it is coming.
+  if (o.status !== "out_for_delivery") redirect(`/orders/${orderId}`);
   return (
     <div>
       <h1 className="text-lg font-semibold">Proof of delivery</h1>

@@ -12,6 +12,7 @@ import { DriverAssign } from "@/components/driver-assign";
 import { EscalationForm } from "@/components/escalation-form";
 import { RetryDelivery } from "@/components/retry-delivery";
 import { adminOrders, escalationReason, withNames } from "@/lib/queries";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export default async function AdminOrderDetail({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -32,7 +33,7 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
   ]);
   const billed = charges.reduce((sum, c) => sum + c.amount, 0);
   const r = escalationReason(o!);
-  const canAssign = ["ready_for_delivery", "assigned", "picked_up"].includes(o!.status);
+  const canAssign = IN_FLIGHT_STATUSES.includes(o!.status) || o!.status === "ready_for_delivery";
   // The service refuses on a missing PRICE, not a missing zone: a staff
   // order is priced by hand and may carry no zone at all.
   const needsPrice = o!.delivery_fee_charged == null;

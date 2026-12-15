@@ -11,6 +11,11 @@ import { formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
 import { Badge, Button, EmptyState, SLIDE_ITEM, Select, SlideRail, cn, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
+import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
+import type { OrderStatus } from "@getmed/db/types";
+
+/** Collected, whether or not the driver has set off. Both are past taking back. */
+const inCar = (status: string) => IN_CAR_STATUSES.includes(status as OrderStatus);
 
 type Driver = { id: string; name: string; phone: string; active: boolean };
 type Tab = "unassigned" | "assigned" | "completed";
@@ -229,7 +234,7 @@ function TaskCard({
 
   return (
     <div className="surface overflow-hidden">
-      <div className="flex items-start justify-between gap-3 p-3.5 pb-2.5">
+      <div className="flex items-start justify-between gap-3 p-4 pb-2.5">
         <div className="min-w-0">
           <p className="truncate font-semibold text-ink-950">{task.pharmacy.name}</p>
           <p className="mt-0.5 text-xs text-ink-500">
@@ -243,7 +248,7 @@ function TaskCard({
         ) : null}
       </div>
 
-      <div className="flex items-start gap-2 border-y border-ink-100 bg-ink-50 px-3.5 py-2.5 text-xs">
+      <div className="flex items-start gap-2 border-y border-ink-100 bg-ink-50 px-4 py-2.5 text-xs">
         <span className="mt-px rounded bg-accent-400 px-1.5 py-0.5 font-bold text-ink-950">P</span>
         <div className="min-w-0 flex-1">
           <p className="font-medium text-ink-800">{task.pharmacy.address ?? "No address on file"}</p>
@@ -300,7 +305,11 @@ function TaskCard({
               <>
                 <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-brand-700">
                   <Truck className="size-3.5" />
-                  {stop.status === "picked_up" ? `In ${stop.driver.name}'s van` : stop.driver.name}
+                  {stop.status === "out_for_delivery"
+                    ? `On the way with ${stop.driver.name}`
+                    : stop.status === "picked_up"
+                      ? `In ${stop.driver.name}'s van`
+                      : stop.driver.name}
                 </p>
                 {readOnly ? null : movingStop === stop.orderId ? (
                   <>
@@ -311,7 +320,7 @@ function TaskCard({
                       onPick={(to) => move(stop.orderId, to)}
                       label="Move to"
                     />
-                    {stop.status === "picked_up" ? (
+                    {inCar(stop.status) ? (
                       <p className="mt-1.5 text-[11px] text-amber-700">
                         The bag is already collected. Moving it changes who owes it to the patient — both drivers are
                         told, and the handover still happens in the street.
@@ -325,7 +334,7 @@ function TaskCard({
                     </Button>
                     {/* A collected parcel cannot be un-collected, so there is
                         nothing here to take back — only somewhere to move it. */}
-                    {stop.status === "picked_up" ? null : (
+                    {inCar(stop.status) ? null : (
                       <Button size="sm" variant="ghost" disabled={pending} onClick={() => takeBack([stop.orderId])}>
                         <UserMinus /> Take back
                       </Button>
@@ -434,8 +443,22 @@ function Handling({ handling }: { handling: { refrigeration: boolean; narcotics:
 
 function StatusChip({ status }: { status: string }) {
   const tone =
-    status === "delivered" ? "success" : status === "failed" ? "danger" : status === "picked_up" ? "brand" : "neutral";
+    status === "delivered"
+      ? "success"
+      : status === "failed"
+        ? "danger"
+        : status === "out_for_delivery"
+          ? "brand"
+          : status === "picked_up"
+            ? "info"
+            : "neutral";
   const label =
-    status === "ready_for_delivery" ? "Ready" : status === "picked_up" ? "On the way" : status.replace(/_/g, " ");
+    status === "ready_for_delivery"
+      ? "Ready"
+      : status === "picked_up"
+        ? "Picked up"
+        : status === "out_for_delivery"
+          ? "On the way"
+          : status.replace(/_/g, " ");
   return <Badge tone={tone as "success" | "danger" | "brand" | "neutral"} className="capitalize">{label}</Badge>;
 }

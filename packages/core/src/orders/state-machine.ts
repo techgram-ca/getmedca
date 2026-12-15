@@ -15,6 +15,7 @@ export type OrderAction =
   | "assign_driver"
   | "unassign_driver"
   | "pick_up"
+  | "start_delivery"
   | "deliver"
   | "fail"
   | "cancel"
@@ -37,8 +38,16 @@ export const TRANSITIONS: Record<OrderAction, Transition> = {
   // has it while a driver does is worse than no record.
   unassign_driver: { from: ["assigned"], to: "ready_for_delivery", actors: ["admin", "manager"] },
   pick_up: { from: ["assigned"], to: "picked_up", actors: ["driver"] },
-  deliver: { from: ["picked_up"], to: "delivered", actors: ["driver"] },
-  fail: { from: ["picked_up"], to: "failed", actors: ["driver"] },
+  // Collecting a parcel and setting off with it are different moments, often
+  // an hour apart while the driver works through the other counters. Only the
+  // second is worth texting a patient about, so only the second is called
+  // out for delivery.
+  start_delivery: { from: ["picked_up"], to: "out_for_delivery", actors: ["driver"] },
+  // From out_for_delivery alone, on purpose: a delivery that was never
+  // started is one the patient was never told about, and the text is the
+  // point of the step.
+  deliver: { from: ["out_for_delivery"], to: "delivered", actors: ["driver"] },
+  fail: { from: ["out_for_delivery"], to: "failed", actors: ["driver"] },
   // Pharmacy may cancel only AFTER accepting and BEFORE pickup.
   cancel: { from: ["accepted", "ready_for_delivery", "assigned"], to: "cancelled", actors: ["pharmacy"] },
   time_out: { from: ["pending"], to: "timed_out", actors: ["system"] },
@@ -56,11 +65,25 @@ export const TRANSITIONS: Record<OrderAction, Transition> = {
  */
 export const PHARMACY_LOCKED_STATUSES: readonly OrderStatus[] = [
   "picked_up",
+  "out_for_delivery",
   "delivered",
   "rejected",
   "cancelled",
   "timed_out",
 ];
+
+/**
+ * A driver has it and it is not finished: on the counter waiting for them, in
+ * their car, or on its way to the door.
+ *
+ * Named rather than written out, because every screen that asks "what is in
+ * flight" wants the same three and the list grew by one the moment pickup and
+ * setting off stopped being the same event.
+ */
+export const IN_FLIGHT_STATUSES: readonly OrderStatus[] = ["assigned", "picked_up", "out_for_delivery"];
+
+/** In a driver's car, whether or not they have set off. */
+export const IN_CAR_STATUSES: readonly OrderStatus[] = ["picked_up", "out_for_delivery"];
 
 export const TERMINAL_STATUSES: readonly OrderStatus[] = ["delivered", "failed", "rejected", "cancelled", "timed_out"];
 

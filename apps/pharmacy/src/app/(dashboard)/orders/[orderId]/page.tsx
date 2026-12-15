@@ -11,6 +11,7 @@ import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Deliver
 import { OrderActions } from "@/components/order-actions";
 import { RetryDelivery } from "@/components/retry-delivery";
 import { SlaCountdown } from "@/components/sla-countdown";
+import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -49,7 +50,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
         description={`${orderTypeLabel(o.order_type)} · ${o.source === "manual" ? "entered by your pharmacy" : "submitted online"} ${formatDate(o.phone_verified_at)}`}
         actions={o.status === "pending" ? <SlaCountdown since={o.phone_verified_at ?? o.created_at} minutes={o.sla_minutes ?? settings.sla_minutes} /> : null}
       />
-      {locked && o.status === "picked_up" ? <Alert tone="info" className="mb-6"><span className="inline-flex items-center gap-2"><Lock className="size-4" /> The driver has picked up this order. It can no longer be modified or cancelled.</span></Alert> : null}
+      {locked && IN_CAR_STATUSES.includes(o.status) ? <Alert tone="info" className="mb-6"><span className="inline-flex items-center gap-2"><Lock className="size-4" /> The driver has picked up this order. It can no longer be modified or cancelled.</span></Alert> : null}
       {o.status === "rejected" || o.status === "cancelled" || o.status === "timed_out" ? (
         <Alert tone="warning" className="mb-6" title={`${statusLabel(o.status)} — GetMed support is handling the patient`}>
           {o.rejection_reason ?? o.cancellation_reason ?? "No pharmacy response within the SLA."}

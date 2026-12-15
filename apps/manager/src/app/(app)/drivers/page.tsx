@@ -1,6 +1,7 @@
 import { requireManager } from "@getmed/core/auth";
 import { Badge, EmptyState, Logo } from "@getmed/ui";
 import { Phone, Truck } from "lucide-react";
+import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function DriversPage() {
   const { db } = await requireManager();
   const [{ data: drivers }, { data: live }] = await Promise.all([
     db.from("drivers").select("id, name, phone, email, active").order("active", { ascending: false }).order("name"),
-    db.from("orders_dispatch").select("assigned_driver_id, status").in("status", ["assigned", "picked_up"]),
+    db.from("orders_dispatch").select("assigned_driver_id, status").in("status", [...IN_FLIGHT_STATUSES]),
   ]);
 
   const load = new Map<string, number>();
