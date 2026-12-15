@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Plus, Trash2, Truck } from "lucide-react";
-import { formatCurrency } from "@getmed/core/format";
+import { businessDay, formatCurrency } from "@getmed/core/format";
 import {
   AddressAutocomplete,
   Button,
@@ -26,12 +26,16 @@ import { createManualOrdersAction } from "@/lib/actions/orders";
 import { DeliveryQuote } from "./delivery-quote";
 import { useAddressQuotes } from "@/lib/use-address-quotes";
 
+/** The earliest day the date picker offers. */
+const today = businessDay();
+
 type Row = {
   key: number;
   orderType: "new" | "transfer";
   patientName: string;
   patientPhone: string;
   patientDob: string;
+  scheduledFor: string;
   addressText: string;
   address: AddressValue | null;
   deliveryNotes: string;
@@ -48,7 +52,7 @@ type Row = {
 
 let nextKey = 1;
 const blank = (): Row => ({
-  key: nextKey++, orderType: "new", patientName: "", patientPhone: "", patientDob: "", addressText: "", address: null,
+  key: nextKey++, orderType: "new", patientName: "", patientPhone: "", patientDob: "", scheduledFor: "", addressText: "", address: null,
   deliveryNotes: "", allergies: "", transferFromPharmacyName: "", transferFromPhone: "", transferPrescriptionNumber: "", consentConfirmed: false,
   requiresRefrigeration: false, hasNarcotics: false, cashToCollect: "",
 });
@@ -74,6 +78,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
     patientName: "Patient name",
     patientPhone: "Mobile phone",
     patientDob: "Date of birth",
+    scheduledFor: "Deliver on",
     deliveryAddress: "Delivery address",
     consentConfirmed: "Consent confirmation",
   };
@@ -108,6 +113,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
           patientName: row.patientName,
           patientPhone: row.patientPhone,
           patientDob: row.patientDob,
+          scheduledFor: row.scheduledFor,
           deliveryAddress: { line: row.address?.line ?? row.addressText, city: row.address?.city ?? null, postalCode: row.address?.postalCode ?? null, lat: row.address?.lat ?? null, lng: row.address?.lng ?? null },
           deliveryNotes: row.deliveryNotes,
           allergies: row.allergies,
@@ -161,6 +167,21 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                         <option value="new">New prescription</option>
                         <option value="transfer">Transfer</option>
                       </Select>
+                    </Field>
+                    <Field
+                      label="Deliver on"
+                      htmlFor={`scheduledFor-${row.key}`}
+                      optional
+                      error={fe("scheduledFor")}
+                      hint="Leave blank to send it out as soon as a driver is free."
+                    >
+                      <Input
+                        id={`scheduledFor-${row.key}`}
+                        type="date"
+                        min={today}
+                        value={row.scheduledFor}
+                        onChange={(e) => update(i, { scheduledFor: e.target.value })}
+                      />
                     </Field>
                     <Field label="Date of birth" htmlFor={`patientDob-${row.key}`} optional error={fe("patientDob")}>
                       <Input id={`patientDob-${row.key}`} type="date" value={row.patientDob} onChange={(e) => update(i, { patientDob: e.target.value })} />

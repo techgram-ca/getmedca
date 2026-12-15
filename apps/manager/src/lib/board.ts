@@ -34,8 +34,3 @@ export function toStop(r: OrderDispatchRow): DispatchStop & { pharmacy: Dispatch
   };
 }
 
-/** `YYYY-MM-DD` for the dispatcher's own calendar, not UTC's. */
-export function localDay(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}

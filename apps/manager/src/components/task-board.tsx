@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Snowflake, Pill, Banknote, Truck, UserMinus } from "lucide-react";
+import { useRef, useState, useTransition } from "react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Snowflake, Pill, Banknote, Truck, UserMinus } from "lucide-react";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
+import { formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
 import { Badge, Button, EmptyState, Select, cn, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
@@ -23,25 +24,30 @@ const time = (iso: string | null) => {
 };
 
 export function TaskBoard({
-  day, unassigned, assigned, completed, drivers,
+  day, today, unassigned, assigned, completed, drivers, backlog,
 }: {
   day: string;
+  /**
+   * Today, decided on the server where the zone is known. Not read from the
+   * browser's clock during render: the two can disagree across a midnight,
+   * and the hint would then be in the HTML on one side and not the other.
+   */
+  today: string;
   unassigned: DispatchTask[];
   assigned: DispatchTask[];
   completed: DispatchTask[];
   drivers: Driver[];
+  /** Still out from an earlier day, so a date filter cannot hide it. */
+  backlog: { count: number; oldestDay: string | null };
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("unassigned");
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
 
-  const shiftDay = (delta: number) => {
-    const d = new Date(`${day}T12:00:00`);
-    d.setDate(d.getDate() + delta);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    router.push(`/?day=${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
-  };
+  const goToDay = (next: string) => router.push(`/?day=${next}`);
+  const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
+  const isToday = day === today;
 
   const counts = {
     unassigned: unassigned.reduce((n, t) => n + unassignedCount(t), 0),
@@ -55,13 +61,19 @@ export function TaskBoard({
         {/* The date steers Assigned and Completed. Unassigned is a backlog,
             not a day, so it is never hidden by the date being wrong. */}
         <div className="mb-3 flex items-center justify-center gap-2">
-          <button aria-label="Previous day" onClick={() => shiftDay(-1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
+          <button aria-label="Previous day" onClick={() => stepDay(-1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
             <ChevronLeft className="size-5" />
           </button>
-          <span className="min-w-36 text-center text-sm font-semibold">
-            {new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}
-          </span>
-          <button aria-label="Next day" onClick={() => shiftDay(1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
+          <button
+            type="button"
+            onClick={() => goToDay(today)}
+            disabled={isToday}
+            className="min-w-36 cursor-pointer rounded-lg px-2 py-0.5 text-center text-sm font-semibold hover:bg-white/10 disabled:cursor-default disabled:hover:bg-transparent"
+          >
+            {formatDateOnly(`${day}T12:00:00Z`)}
+            {isToday ? null : <span className="block text-[10px] font-medium text-white/70">tap for today</span>}
+          </button>
+          <button aria-label="Next day" onClick={() => stepDay(1)} className="cursor-pointer rounded-lg p-1.5 hover:bg-white/10">
             <ChevronRight className="size-5" />
           </button>
         </div>
@@ -81,12 +93,28 @@ export function TaskBoard({
             </button>
           ))}
         </div>
-        {tab === "unassigned" ? (
+        {tab === "completed" ? (
+          <p className="mt-2 text-center text-[11px] text-white/70">Finished on this day. Tap one to see the proof.</p>
+        ) : (
           <p className="mt-2 text-center text-[11px] text-white/70">
-            Everything still waiting, any day — oldest pickup first.
+            Raised on this day, or asked for it. A late delivery stays on the day it was raised.
           </p>
-        ) : null}
+        )}
       </div>
+
+      {backlog.count > 0 && tab !== "completed" ? (
+        <button
+          type="button"
+          onClick={() => backlog.oldestDay && goToDay(backlog.oldestDay)}
+          className="flex w-full cursor-pointer items-center gap-2 border-b border-warning-500/30 bg-warning-100 px-4 py-2.5 text-left text-xs font-medium text-amber-900"
+        >
+          <AlertTriangle className="size-4 shrink-0" />
+          <span className="flex-1">
+            {backlog.count} {backlog.count === 1 ? "delivery is" : "deliveries are"} still out from an earlier day.
+          </span>
+          <span className="shrink-0 underline">Oldest</span>
+        </button>
+      ) : null}
 
       <div className="space-y-3 p-3">
         {tasks.length === 0 ? (
@@ -134,6 +162,28 @@ function TaskCard({
   const [openStop, setOpenStop] = useState<string | null>(null);
   const waiting = unassignedCount(task);
   const done = task.stops.filter((s) => s.status === "delivered").length;
+
+  // A card is only readable if the same thing is in the same place on every
+  // delivery in it. One stop with a note used to push its driver line and
+  // its buttons below the card beside it, so the eye had to find them again
+  // on every swipe. Room is reserved for whatever ANY stop in this card
+  // needs — and for nothing it does not, so a card of plain deliveries
+  // stays short.
+  const anyNotes = task.stops.some((s) => s.notes);
+  const anyHandling = task.stops.some((s) => s.handling.refrigeration || s.handling.narcotics || s.handling.cash);
+
+  const rail = useRef<HTMLDivElement>(null);
+  const [slide, setSlide] = useState(0);
+  const dots = Math.min(task.stops.length, 8);
+  const onRailScroll = () => {
+    const el = rail.current;
+    if (!el || dots < 2) return;
+    const travel = el.scrollWidth - el.clientWidth;
+    // Position along the whole rail, not which card is nearest: that is
+    // what makes the last dot light up exactly when the last card is fully
+    // in view, and the first when it is scrolled back to the start.
+    setSlide(travel > 0 ? Math.round((el.scrollLeft / travel) * (dots - 1)) : 0);
+  };
   // Assigned but not yet in a van: the only ones that can come back.
   const takeBackable = task.stops.filter((s) => s.driver && s.status === "assigned");
 
@@ -214,24 +264,54 @@ function TaskCard({
         {readOnly ? <span className="text-ink-500">{done}/{task.stops.length} delivered</span> : null}
       </div>
 
-      <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto p-3">
+      <div
+        ref={rail}
+        onScroll={onRailScroll}
+        className="flex snap-x snap-mandatory items-stretch gap-2.5 overflow-x-auto p-3"
+      >
         {task.stops.map((stop, i) => (
-          <div key={stop.orderId} className="w-[85%] shrink-0 snap-start rounded-xl border border-ink-200 p-3">
+          <div
+            key={stop.orderId}
+            className="flex w-[85%] shrink-0 snap-start flex-col rounded-xl border border-ink-200 p-3"
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
+              {/* Every stop opens, not just the finished ones: a dispatcher
+                  on the phone about a delivery still out needs the same
+                  history and the same numbers. */}
+              <Link
+                href={`/orders/${stop.orderId}`}
+                className="flex items-center gap-1.5 text-xs font-semibold text-ink-500 no-underline hover:text-brand-700"
+              >
                 <span className="rounded bg-brand-100 px-1.5 py-0.5 font-bold text-brand-800">D{i + 1}</span>
-                <span className="font-mono">{stop.reference}</span>
-              </span>
+                <span className="font-mono underline">{stop.reference}</span>
+              </Link>
               <StatusChip status={stop.status} />
             </div>
-            <p className="mt-2 text-sm font-medium text-ink-900">{stop.patientName}</p>
-            <p className="mt-0.5 flex items-start gap-1 text-xs text-ink-600">
+            {readOnly ? (
+              <Link href={`/orders/${stop.orderId}`} className="mt-2 block text-sm font-medium text-ink-900 no-underline hover:text-brand-700">
+                {stop.patientName}
+              </Link>
+            ) : (
+              <p className="mt-2 text-sm font-medium text-ink-900">{stop.patientName}</p>
+            )}
+            <p className="mt-0.5 flex min-h-8 items-start gap-1 text-xs text-ink-600">
               <MapPin className="mt-0.5 size-3 shrink-0" />
-              <span>{stop.address}{stop.city ? `, ${stop.city}` : ""}{stop.postalCode ? ` ${stop.postalCode}` : ""}</span>
+              <span className="line-clamp-2">
+                {stop.address}{stop.city ? `, ${stop.city}` : ""}{stop.postalCode ? ` ${stop.postalCode}` : ""}
+              </span>
             </p>
-            {stop.notes ? <p className="mt-1 text-xs italic text-ink-500">{stop.notes}</p> : null}
-            <Handling handling={stop.handling} />
+            {anyNotes ? (
+              <p className="mt-1 line-clamp-2 min-h-8 text-xs italic text-ink-500" title={stop.notes ?? undefined}>
+                {stop.notes}
+              </p>
+            ) : null}
+            {anyHandling ? (
+              <span className="mt-1 block min-h-6">
+                <Handling handling={stop.handling} />
+              </span>
+            ) : null}
 
+            <div className="mt-auto">
             {stop.driver ? (
               <>
                 <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-brand-700">
@@ -282,9 +362,26 @@ function TaskCard({
                 Assign this delivery
               </Button>
             )}
+            </div>
           </div>
         ))}
       </div>
+
+      {/* Says there is more sideways, and where you are in it. Without it a
+          card of four deliveries looks like a card of one. */}
+      {task.stops.length > 1 ? (
+        <div className="flex justify-center gap-1.5 pb-3" aria-hidden>
+          {Array.from({ length: dots }, (_, i) => (
+            <span
+              key={i}
+              className={cn(
+                "h-1.5 rounded-full transition-soft",
+                i === slide ? "w-4 bg-brand-600" : "w-1.5 bg-ink-300",
+              )}
+            />
+          ))}
+        </div>
+      ) : null}
 
       {!readOnly && waiting > 0 ? (
         <div className="border-t border-ink-100 p-3">
