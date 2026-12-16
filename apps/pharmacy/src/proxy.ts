@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { updateSession } from "@getmed/db/proxy";
+import { redirectWithSession, updateSession } from "@getmed/db/proxy";
 
 // Password recovery has to be reachable while signed out — that is the whole
 // point of it. Leaving these off sent anyone clicking "Forgot your password?"
@@ -19,10 +19,11 @@ export async function proxy(request: NextRequest) {
   // Public pages for anonymous visitors never touch Supabase (fast + config-independent).
   if (isPublic && !hasAuthCookie(request)) return NextResponse.next({ request });
 
-  const { response, userId, role } = await updateSession(request);
+  const session = await updateSession(request);
+  const { response, userId, role } = session;
   if (isPublic) {
     if (userId && role === "pharmacy" && pathname === "/login") {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
+      return redirectWithSession(session, new URL("/dashboard", request.url));
     }
     return response;
   }
@@ -30,7 +31,7 @@ export async function proxy(request: NextRequest) {
   if (!userId || role !== "pharmacy") {
     const url = new URL("/login", request.url);
     url.searchParams.set("next", pathname);
-    return NextResponse.redirect(url);
+    return redirectWithSession(session, url);
   }
   return response;
 }

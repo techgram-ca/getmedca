@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { updateSession } from "@getmed/db/proxy";
+import { redirectWithSession, updateSession } from "@getmed/db/proxy";
 
 // The service worker, the manifest and the page it falls back to are
 // fetched by the browser with no session of their own: behind the login
@@ -17,10 +17,11 @@ export async function proxy(request: NextRequest) {
   // Public pages for anonymous visitors never touch Supabase (fast + config-independent).
   if (isPublic && !hasAuthCookie(request)) return NextResponse.next({ request });
 
-  const { response, userId, role } = await updateSession(request);
+  const session = await updateSession(request);
+  const { response, userId, role } = session;
   if (isPublic) {
     if (userId && role === "admin" && pathname === "/login") {
-      return NextResponse.redirect(new URL("/", request.url));
+      return redirectWithSession(session, new URL("/", request.url));
     }
     return response;
   }
@@ -28,7 +29,7 @@ export async function proxy(request: NextRequest) {
   if (!userId || role !== "admin") {
     const url = new URL("/login", request.url);
     if (pathname !== "/") url.searchParams.set("next", pathname);
-    return NextResponse.redirect(url);
+    return redirectWithSession(session, url);
   }
   return response;
 }

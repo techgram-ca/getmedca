@@ -9,7 +9,7 @@ import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Penci
 // and drags fs/net/tls into the browser bundle.
 import { formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
-import { Badge, Button, EmptyState, SLIDE_ITEM, Select, SlideRail, cn, toast } from "@getmed/ui";
+import { Badge, Button, EmptyState, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
 import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 import type { OrderStatus } from "@getmed/db/types";
@@ -261,7 +261,7 @@ function TaskCard({
         {task.stops.map((stop, i) => (
           <div
             key={stop.orderId}
-            className={cn(SLIDE_ITEM, "flex flex-col rounded-xl border border-ink-200 p-3")}
+            className={cn(slideItem(task.stops.length), "flex flex-col rounded-xl border border-ink-200 p-3")}
           >
             <div className="flex items-center justify-between gap-2">
               {/* Every stop opens, not just the finished ones: a dispatcher
@@ -276,18 +276,29 @@ function TaskCard({
               </Link>
               <StatusChip status={stop.status} />
             </div>
+            {/* Address first and largest: it is what decides where this stop
+                sits on a map and in a round. The name is what somebody says
+                at a door, which needs to be legible, not prominent. */}
             {readOnly ? (
-              <Link href={`/orders/${stop.orderId}`} className="mt-2 block text-sm font-medium text-ink-900 no-underline hover:text-brand-700">
-                {stop.patientName}
+              <Link
+                href={`/orders/${stop.orderId}`}
+                className="mt-2 flex min-h-10 items-start gap-1.5 text-[15px] font-semibold leading-snug text-ink-950 no-underline hover:text-brand-700"
+              >
+                <MapPin className="mt-1 size-3.5 shrink-0 text-ink-400" />
+                <span className="line-clamp-2">
+                  {stop.address}{stop.city ? `, ${stop.city}` : ""}{stop.postalCode ? ` ${stop.postalCode}` : ""}
+                </span>
               </Link>
             ) : (
-              <p className="mt-2 text-sm font-medium text-ink-900">{stop.patientName}</p>
+              <p className="mt-2 flex min-h-10 items-start gap-1.5 text-[15px] font-semibold leading-snug text-ink-950">
+                <MapPin className="mt-1 size-3.5 shrink-0 text-ink-400" />
+                <span className="line-clamp-2">
+                  {stop.address}{stop.city ? `, ${stop.city}` : ""}{stop.postalCode ? ` ${stop.postalCode}` : ""}
+                </span>
+              </p>
             )}
-            <p className="mt-0.5 flex min-h-8 items-start gap-1 text-xs text-ink-600">
-              <MapPin className="mt-0.5 size-3 shrink-0" />
-              <span className="line-clamp-2">
-                {stop.address}{stop.city ? `, ${stop.city}` : ""}{stop.postalCode ? ` ${stop.postalCode}` : ""}
-              </span>
+            <p className="mt-1 truncate text-[11px] font-medium uppercase tracking-wide text-ink-500">
+              {stop.patientName}
             </p>
             {anyNotes ? (
               <p className="mt-1 line-clamp-2 min-h-8 text-xs italic text-ink-500" title={stop.notes ?? undefined}>

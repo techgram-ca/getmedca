@@ -72,7 +72,10 @@ export async function login(_prev: AuthState, fd: FormData): Promise<AuthState> 
     await supabase.auth.signOut();
     return { error: "This account is not a pharmacy account" };
   }
-  const next = parsed.data.next && parsed.data.next.startsWith("/") ? parsed.data.next : "/dashboard";
+  // A single leading slash only: "//evil.example" is a protocol-relative URL
+  // that a browser follows off this site entirely.
+  const to = parsed.data.next;
+  const next = to && to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard";
   redirect(next);
 }
 

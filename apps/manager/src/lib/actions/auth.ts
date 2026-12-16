@@ -27,7 +27,10 @@ export async function login(_prev: AuthState, fd: FormData): Promise<AuthState> 
     await supabase.auth.signOut();
     return { error: "This account is not a manager account" };
   }
-  redirect(parsed.data.next?.startsWith("/") ? parsed.data.next : "/");
+  // A single leading slash only: "//evil.example" is a protocol-relative URL
+  // that a browser follows off this site entirely.
+  const next = parsed.data.next;
+  redirect(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
 }
 
 export async function logout() {
