@@ -115,7 +115,7 @@ async function notifyDispatch(db: ServiceClient, order: OrderRow, to: OrderStatu
       url: `/?order=${order.id}`,
       tag: `order-${order.id}`,
     },
-    { exceptUserId: actorId },
+    { exceptUserId: actorId, context: { event: `order.${to}`, audience: "managers", orderId: order.id } },
   );
 }
 
@@ -235,7 +235,7 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
       body: `${pharmacy?.name ?? "A pharmacy"} · ${orderTypeLabel(order.order_type).toLowerCase()}`,
       url: `/orders/${orderId}`,
       tag: `order-${orderId}`,
-    }),
+    }, { event: "order.created", audience: "admins", orderId }),
     // Dispatch watches an order from the moment it exists, not from the
     // moment it needs a driver: a pharmacy sitting on one is their problem
     // before it is anyone's.
@@ -249,7 +249,7 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
       }),
       url: `/?order=${orderId}`,
       tag: `order-${orderId}`,
-    }),
+    }, { context: { event: "order.created", audience: "managers", orderId } }),
   ]);
   return priced ?? data;
 }
@@ -398,7 +398,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""} · ${formatCurrency(fee)}`,
       url: `/orders/${data.id}`,
       tag: `order-${data.id}`,
-    }),
+    }, { event: "order.ready", audience: "admins", orderId: data.id }),
     pushToManagers(db, {
       ...dispatchPush("ready_for_delivery", {
         reference: shortId(data.id),
@@ -408,7 +408,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       }),
       url: `/?order=${data.id}`,
       tag: `order-${data.id}`,
-    }, { exceptUserId: userId }),
+    }, { exceptUserId: userId, context: { event: "order.ready", audience: "managers", orderId: data.id } }),
   ]);
   return data;
 }
@@ -538,7 +538,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       body: `${pharmacy.name}${handlingNote ? ` · ${handlingNote}` : ""}`,
       url: `/orders/${data.id}`,
       tag: `order-${data.id}`,
-    }),
+    }, { event: "order.ready", audience: "admins", orderId: data.id }),
     // Entered straight at ready, so no transition fires and the hook never
     // sees it — yet this is the one a dispatcher most needs, because it is
     // already waiting for a driver.
@@ -551,7 +551,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       }),
       url: `/?order=${data.id}`,
       tag: `order-${data.id}`,
-    }),
+    }, { context: { event: "order.ready", audience: "managers", orderId: data.id } }),
   ]);
   await notify(db, "order.status", { phone: data.patient_phone }, {
     orderId: shortId(data.id),
@@ -604,7 +604,7 @@ export async function rejectOrder(orderId: string, pharmacyId: string, reason: s
     title: `Order ${shortId(orderId)} rejected`,
     body: `${pharmacy?.name ?? "A pharmacy"} turned it down. Needs reassigning.`,
     url: `/orders/${orderId}`,
-  });
+  }, { event: "order.rejected", audience: "admins", orderId });
   return updated;
 }
 
@@ -643,7 +643,7 @@ export async function markReady(orderId: string, pharmacyId: string, handling: H
     body: `${pharmacy?.name ?? "A pharmacy"}${handlingNote ? ` · ${handlingNote}` : ""}`,
     url: `/orders/${orderId}`,
     tag: `order-${orderId}`,
-  });
+  }, { event: "order.ready", audience: "admins", orderId });
   await notify(db, "order.status", { phone: order.patient_phone }, {
     orderId: shortId(orderId),
     status: "ready for delivery",
@@ -675,7 +675,7 @@ export async function cancelOrder(orderId: string, pharmacyId: string, reason: s
     title: `Order ${shortId(orderId)} cancelled`,
     body: `${pharmacy?.name ?? "A pharmacy"} cancelled after accepting.`,
     url: `/orders/${orderId}`,
-  });
+  }, { event: "order.cancelled", audience: "admins", orderId });
   return updated;
 }
 
@@ -804,7 +804,7 @@ export async function assignDriver(
       body: [shortId(orderId), order.delivery_city].filter(Boolean).join(" · "),
       url: `/orders/${orderId}`,
       tag: `order-${orderId}`,
-    }),
+    }, { event: "driver.assigned", audience: "driver", orderId }),
   ]);
   return updated;
 }
@@ -833,7 +833,7 @@ async function tellDriverItIsGone(
     title: `Delivery ${shortId(orderId)} is no longer yours`,
     body,
     url: "/",
-  });
+  }, { event: "driver.unassigned", audience: "driver", orderId });
 }
 
 /**
@@ -943,7 +943,7 @@ export async function reassignDelivery(
       title: "Delivery moved to you",
       body: `Bag ${data.bag_number ?? "—"} is with ${previous?.name ?? "another driver"}. Arrange the handover.`,
       url: `/orders/${orderId}`,
-    }),
+    }, { event: "driver.moved", audience: "driver", orderId }),
     tellDriverItIsGone(db, fromId, orderId, `${target.name} is taking it. Hand the bag over.`),
   ]);
   return data;
@@ -1168,7 +1168,7 @@ export async function failDelivery(orderId: string, driverId: string, reason: st
     title: `Delivery failed — ${shortId(orderId)}`,
     body: reason,
     url: `/orders/${orderId}`,
-  });
+  }, { event: "order.failed", audience: "admins", orderId });
   return updated;
 }
 
@@ -1238,7 +1238,7 @@ export async function timeOutOrder(orderId: string, ctx: Ctx = {}) {
     title: `Order ${shortId(orderId)} not accepted`,
     body: `${pharmacy?.name ?? "The pharmacy"} did not respond within ${slaMinutes} minutes.`,
     url: `/orders/${orderId}`,
-  });
+  }, { event: "order.timed_out", audience: "admins", orderId });
   return updated;
 }
 
@@ -1277,7 +1277,7 @@ export async function reassignDriver(orderId: string, fromDriverId: string, toDr
       body: [shortId(orderId), order.delivery_city].filter(Boolean).join(" · "),
       url: `/orders/${orderId}`,
       tag: `order-${orderId}`,
-    }),
+    }, { event: "driver.handover", audience: "driver", orderId }),
   ]);
   return data;
 }
