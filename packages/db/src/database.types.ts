@@ -638,6 +638,9 @@ export type PatientRow = {
   address_line: string | null;
   city: string | null;
   postal_code: string | null;
+  /** From the picked address. Null means text only, and it must be re-picked. */
+  lat: number | null;
+  lng: number | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
