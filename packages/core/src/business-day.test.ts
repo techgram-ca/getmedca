@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { businessDay, shiftDay } from "./format";
+import { businessDay, formatDateOnly, shiftDay } from "./format";
 
 test("an evening here is still today, not tomorrow in UTC", () => {
   // 8pm Dec 14 in Toronto is 01:00 Dec 15 UTC. The board filed this under
@@ -43,4 +43,22 @@ test("stepping over the clock change does not lose or repeat a day", () => {
   // A naive +24h would land on the 1st twice when the clocks go back.
   assert.equal(shiftDay("2026-11-01", 1), "2026-11-02");
   assert.equal(shiftDay("2026-11-02", -1), "2026-11-01");
+});
+
+test("a date of birth is the day it says, with no time and no zone", () => {
+  // A date column comes back as a plain YYYY-MM-DD. Read as an instant it is
+  // midnight UTC, which in Toronto is the evening before — so this used to
+  // render a birthday as the day before it, with "8:00 p.m." after it.
+  assert.equal(formatDateOnly("1993-07-04"), "Jul 4, 1993");
+  assert.equal(formatDateOnly("2000-01-01"), "Jan 1, 2000");
+  // The first day of the month is where the shift was most visible.
+  assert.equal(formatDateOnly("1950-03-01"), "Mar 1, 1950");
+  assert.ok(!formatDateOnly("1993-07-04").includes(":"), "no time of day");
+});
+
+test("a timestamp still gets the business zone", () => {
+  // Not every caller passes a plain day. An instant is still an instant, and
+  // for those the zone is the whole point.
+  assert.equal(formatDateOnly("2026-12-16T02:30:00Z"), "Dec 15, 2026");
+  assert.equal(formatDateOnly(null), "—");
 });

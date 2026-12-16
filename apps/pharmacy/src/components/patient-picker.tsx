@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Search, UserRound, X } from "lucide-react";
-import { formatDate } from "@getmed/core/format";
+import { formatDateOnly } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
 import { Input, cn, useDebounce } from "@getmed/ui";
 import { searchPatientsAction } from "@/lib/actions/patients";
@@ -68,7 +68,7 @@ export function PatientPicker({
           </p>
           <p className="mt-0.5 text-xs text-ink-600">
             {selected.phone}
-            {selected.dob ? ` · born ${formatDate(selected.dob)}` : ""}
+            {selected.dob ? ` · born ${formatDateOnly(selected.dob)}` : ""}
           </p>
         </div>
         <button
@@ -122,7 +122,7 @@ export function PatientPicker({
                   <span className="block truncate text-sm font-medium text-ink-900">{p.name}</span>
                   <span className="block truncate text-xs text-ink-500">
                     {p.phone}
-                    {p.dob ? ` · born ${formatDate(p.dob)}` : ""}
+                    {p.dob ? ` · born ${formatDateOnly(p.dob)}` : ""}
                     {p.address_line ? ` · ${p.address_line}` : ""}
                   </span>
                 </span>
