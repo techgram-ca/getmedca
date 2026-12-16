@@ -67,7 +67,7 @@ export function PostalAreasManager({ cities }: { cities: PostalAreaCityView[] })
 
   return (
     <div className="space-y-6">
-      <Card>
+      <Card id="add-postal-areas">
         <CardHeader>
           <CardTitle>Add postal areas</CardTitle>
           <CardDescription>
@@ -169,6 +169,23 @@ export function PostalAreasManager({ cities }: { cities: PostalAreaCityView[] })
                         {inUse ? <Badge tone="brand">In use</Badge> : null}
                       </div>
                       <div className="flex gap-2">
+                        {/* Adding to a city that already exists used to mean
+                            scrolling up and typing its name again exactly —
+                            and a typo there creates a second city rather
+                            than failing. */}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setCity(c.city);
+                            setProvince(c.province);
+                            setFsas("");
+                            document.getElementById("add-postal-areas")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            setTimeout(() => document.getElementById("new-fsas")?.focus(), 400);
+                          }}
+                        >
+                          <Plus /> Add areas
+                        </Button>
                         <Button size="sm" variant="ghost" onClick={() => setRenaming({ from: c.city, to: c.city })}>
                           <Pencil /> Rename
                         </Button>

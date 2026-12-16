@@ -392,6 +392,8 @@ export type OrderRow = {
   ready_at: string | null;
   assigned_at: string | null;
   picked_up_at: string | null;
+  /** The pharmacy's saved patient this was ordered for, where there was one. */
+  patient_id: string | null;
   /** When the driver set off. picked_up_at is when they took it off the counter. */
   out_for_delivery_at: string | null;
   delivered_at: string | null;
@@ -622,6 +624,28 @@ export type DeliveryRateRowRow = {
   created_at: string;
 };
 
+/**
+ * Somebody a pharmacy delivers to, saved so the next order is not typed
+ * again. Scoped to one pharmacy and never shared between them.
+ */
+export type PatientRow = {
+  id: string;
+  pharmacy_id: string;
+  name: string;
+  phone: string;
+  dob: string | null;
+  /** Where they were last delivered to. The order carries the real address. */
+  address_line: string | null;
+  city: string | null;
+  postal_code: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PatientInsert = Omit<PatientRow, "id" | "created_at" | "updated_at"> &
+  Partial<Pick<PatientRow, "id" | "created_at" | "updated_at">>;
+
 export type PlatformSettingsRow = {
   id: number;
   /** No longer read: superseded by search_result_limit in migration 0025. */
@@ -850,6 +874,7 @@ export type Database = {
       search_cache: Tbl<SearchCacheRow, SearchCacheRow>;
       form_field_config: Tbl<FormFieldConfigRow>;
       notification_templates: Tbl<NotificationTemplateRow, Pick<NotificationTemplateRow, "event_type" | "channel" | "template_text"> & Partial<NotificationTemplateRow>>;
+      patients: Tbl<PatientRow, PatientInsert>;
       platform_settings: Tbl<PlatformSettingsRow>;
       pharmacy_delivery_pricing: Tbl<PharmacyDeliveryPricingRow, PharmacyDeliveryPricingRow>;
       postal_areas: Tbl<PostalAreaRow, Pick<PostalAreaRow, "fsa" | "city"> & Partial<PostalAreaRow>>;
