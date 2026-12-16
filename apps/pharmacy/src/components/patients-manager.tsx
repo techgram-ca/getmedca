@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Pencil, Plus, Trash2, UserRound } from "lucide-react";
-import { formatDateOnly } from "@getmed/core/format";
+import { formatDateOnly, nationalDigits } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
 import { AddressAutocomplete, Alert, Button, Card, CardContent, Dialog, DialogContent, EmptyState, Field, FormError, Input, isPhoneComplete, PHONE_HINT, PhoneInput, Textarea, toast, type AddressValue } from "@getmed/ui";
 import { deletePatientAction, savePatientAction } from "@/lib/actions/patients";
@@ -24,7 +24,7 @@ const blank = (): Draft => ({ name: "", phone: "", dob: "", addressText: "", add
 const toDraft = (p: PatientOption): Draft => ({
   id: p.id,
   name: p.name,
-  phone: p.phone,
+  phone: nationalDigits(p.phone),
   dob: p.dob ?? "",
   addressText: [p.address_line, p.city, p.postal_code].filter(Boolean).join(", "),
   // What is on file came from a picked address once; re-opening the form
@@ -186,7 +186,16 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                   htmlFor="p-address"
                   optional
                   className="sm:col-span-2"
-                  hint="Choose from the suggestions so it matches what a driver is given."
+                  // Instruction until it is done, confirmation afterwards. A
+                  // standing "choose from the suggestions" reads as a
+                  // complaint to somebody who just did.
+                  hint={
+                    editing.address
+                      ? "Picked — a driver gets this exact location."
+                      : editing.id && editing.addressText
+                        ? "On file already. Pick it again only if it has changed."
+                        : "Choose from the suggestions so it matches what a driver is given."
+                  }
                 >
                   <AddressAutocomplete
                     id="p-address"

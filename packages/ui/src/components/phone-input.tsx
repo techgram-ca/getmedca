@@ -4,43 +4,72 @@ import * as React from "react";
 import { Input } from "./input";
 
 /**
- * Ten digits, however somebody chooses to type them.
+ * Ten digits, and only digits.
  *
- * One component because the rule has to be the same in nine places, and the
- * last time it was not — the Patients tab accepted anything from seven to
- * thirty characters while an order demanded a real number — the same person
- * ended up as two records with their phone written two ways.
+ * One component because the rule has to hold in nine places, and the last
+ * time it did not — the Patients tab accepting anything from seven to thirty
+ * characters while an order demanded a real number — the same person ended
+ * up as two records with their phone written two ways.
  *
- * Separators are allowed and ignored. People say their own number as
- * "416 555 1234" or "(416) 555-1234", and a field that rejects the way
- * somebody says their number is a field they fight. Eleven digits beginning
- * with 1 count too: that is the same number wearing its country code.
+ * Nothing but digits goes in. A placeholder showing "(416) 555-0123" invited
+ * brackets and dashes that were then thrown away, which left people unsure
+ * whether the field wanted them. It wants ten digits, it shows ten digits,
+ * and it says so.
  *
- * Only the shape is checked here. The server normalises to +1XXXXXXXXXX and
- * that is what is stored — nothing downstream ever sees what was typed.
+ * A pasted number still works: separators are stripped as they arrive, and a
+ * leading country code is dropped rather than eating two of the ten.
+ * Storage is +1XXXXXXXXXX either way — nothing downstream sees what was
+ * typed.
  */
-export const PHONE_PATTERN = "(\\+?1[\\s.\\-]?)?\\(?\\d{3}\\)?[\\s.\\-]?\\d{3}[\\s.\\-]?\\d{4}";
+export const PHONE_PATTERN = "\\d{10}";
 
-export const PHONE_HINT = "Ten digits.";
+export const PHONE_HINT = "Ten digits, no spaces or brackets.";
 
 /** Whether this would pass. For enabling a button, never as the real check. */
 export function isPhoneComplete(value: string): boolean {
+  return /^\d{10}$/.test(value.replace(/\D/g, ""));
+}
+
+/**
+ * What a field should hold, whatever was typed or pasted into it.
+ *
+ * The leading 1 goes whenever there are more than ten digits, not only at
+ * exactly eleven — somebody typing their own number starting with the
+ * country code passes through every length on the way, and a rule that only
+ * fired at eleven left them with "1416555999" and a dropped last digit. No
+ * Canadian area code begins with 1, so a leading 1 in front of a full number
+ * is always the country code.
+ */
+export function phoneDigits(value: string): string {
   const digits = value.replace(/\D/g, "");
-  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+  const national = digits.length > 10 && digits.startsWith("1") ? digits.slice(1) : digits;
+  return national.slice(0, 10);
 }
 
 export const PhoneInput = React.forwardRef<HTMLInputElement, React.ComponentPropsWithoutRef<typeof Input>>(
-  function PhoneInput(props, ref) {
+  function PhoneInput({ onChange, ...props }, ref) {
     return (
       <Input
         ref={ref}
         type="tel"
-        inputMode="tel"
+        inputMode="numeric"
         autoComplete="tel"
-        placeholder="(416) 555-0123"
+        placeholder="4165550123"
         pattern={PHONE_PATTERN}
-        title="Enter a 10-digit phone number, like (416) 555-0123"
-        maxLength={20}
+        title="Ten digits, like 4165550123"
+        // Generous on purpose: maxLength is applied by the browser BEFORE
+        // this sees the value, so a tight cap would cut a formatted paste
+        // mid-number and leave the wrong digits. The handler below is what
+        // actually limits it to ten.
+        maxLength={25}
+        onChange={(e) => {
+          // Rewritten before anyone sees it, so a controlled field and an
+          // uncontrolled one behave the same and neither can hold a
+          // character the server will not take.
+          const cleaned = phoneDigits(e.target.value);
+          if (e.target.value !== cleaned) e.target.value = cleaned;
+          onChange?.(e);
+        }}
         {...props}
       />
     );

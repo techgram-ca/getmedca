@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Plus, Trash2, Truck } from "lucide-react";
-import { businessDay, formatCurrency } from "@getmed/core/format";
+import { businessDay, formatCurrency, nationalDigits } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
 import { AddressAutocomplete, Button, Checkbox, cn, Dialog, DialogContent, Field, FormError, FormErrorSummary, Input, LoadingOverlay, PhoneInput, Select, Textarea, toast, type AddressValue, type FieldIssue } from "@getmed/ui";
 import { createManualOrdersAction } from "@/lib/actions/orders";
@@ -166,7 +166,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                         update(i, {
                           patient: pt,
                           patientName: pt.name,
-                          patientPhone: pt.phone,
+                          patientPhone: nationalDigits(pt.phone),
                           patientDob: pt.dob ?? "",
                           // Only when there is one to carry: a saved patient
                           // with no address on file must not blank out an

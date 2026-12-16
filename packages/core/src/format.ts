@@ -70,6 +70,23 @@ export function normalizePhone(input: string): string | null {
   return null;
 }
 
+/**
+ * The ten digits of a stored number, for putting back in a form field.
+ *
+ * Storage is +1XXXXXXXXXX; a field shows XXXXXXXXXX. Without this, loading a
+ * saved number into a digits-only input either shows the country code as
+ * part of the number or has it trimmed off by the length cap, and the person
+ * editing is left correcting something they did not type.
+ *
+ * Anything that is not a Canadian mobile comes back as its digits, so a form
+ * never silently empties a field it cannot parse.
+ */
+export function nationalDigits(phone: string | null | undefined): string {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) return digits.slice(1);
+  return digits;
+}
+
 export function maskPhone(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   return `•••-•••-${digits.slice(-4)}`;
