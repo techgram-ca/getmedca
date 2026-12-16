@@ -17,7 +17,7 @@ export default async function PatientsPage() {
       />
       <Alert tone="info" className="mb-6">
         People you deliver to, so an order for a regular is a dropdown rather than a form. Adding an order for
-        somebody new saves them here automatically. This list is yours alone — no other pharmacy can see it.
+        somebody new saves them here automatically.
       </Alert>
       <PatientsManager patients={patients} />
     </div>

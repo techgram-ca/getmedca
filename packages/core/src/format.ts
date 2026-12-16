@@ -7,6 +7,9 @@ export function formatCurrency(amount: number | null | undefined): string {
   return new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" }).format(amount ?? 0);
 }
 
+/** The business time zone. Every day boundary on every screen uses it. */
+export const BUSINESS_ZONE = "America/Toronto";
+
 export function formatDate(value: string | Date | null | undefined, opts: Intl.DateTimeFormatOptions = {}): string {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value) : value;
@@ -18,10 +21,31 @@ export function formatDate(value: string | Date | null | undefined, opts: Intl.D
   }).format(d);
 }
 
+/**
+ * A day, with no time and no time zone applied to it.
+ *
+ * A date column comes back as "1993-07-04", which `new Date()` reads as
+ * midnight UTC — and midnight UTC is the evening of the 3rd in Toronto. Sent
+ * through a zone-aware formatter, a date of birth silently becomes the day
+ * before, which nobody notices until a pharmacist is checking it against a
+ * prescription.
+ *
+ * So a plain YYYY-MM-DD is formatted as the three numbers it is, never as an
+ * instant. Anything else — a timestamp — still goes through the business
+ * zone, because for those the zone is the whole point.
+ */
 export function formatDateOnly(value: string | Date | null | undefined): string {
   if (!value) return "—";
+  if (typeof value === "string") {
+    const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+    if (plain) {
+      return new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "UTC" }).format(
+        new Date(Date.UTC(Number(plain[1]), Number(plain[2]) - 1, Number(plain[3]))),
+      );
+    }
+  }
   const d = typeof value === "string" ? new Date(value) : value;
-  return new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "America/Toronto" }).format(d);
+  return new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: BUSINESS_ZONE }).format(d);
 }
 
 export function formatDistance(meters: number | null | undefined): string {
@@ -139,10 +163,6 @@ export function statusLabel(status: string): string {
 // ---------------------------------------------------------------------
 // Date windows for list pages
 // ---------------------------------------------------------------------
-
-/** `YYYY-MM-DD` in local time, the format an `<input type="date">` expects. */
-/** The business time zone. Every day boundary on every screen uses it. */
-export const BUSINESS_ZONE = "America/Toronto";
 
 /**
  * Today, as the business reckons it, in `YYYY-MM-DD`.

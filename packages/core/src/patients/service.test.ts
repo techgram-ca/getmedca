@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { personKey } from "./service.ts";
+import { patientPatch, personKey } from "./service.ts";
 
 test("the same person typed two ways is one record", () => {
   assert.equal(personKey("BHUPINDER,VERMA", "4165551234"), personKey("bhupinder,verma", "4165551234"));
@@ -33,4 +33,33 @@ test("no punctuation can shift the boundary between the two fields", () => {
   ] as const) {
     assert.notEqual(personKey(a[0], a[1]), personKey(b[0], b[1]), `${a} vs ${b}`);
   }
+});
+
+test("a field left out is not a field cleared", () => {
+  // The form sends what it changed. If absent read as null, an edit that
+  // only fixed a phone number would wipe the address off the record.
+  const patch = patientPatch({ name: "A B", phone: "4165551234" });
+  assert.deepEqual(patch, { name: "A B", phone: "4165551234" });
+  assert.ok(!("address_line" in patch), "an untouched address is not mentioned");
+  assert.ok(!("dob" in patch), "an untouched date of birth is not mentioned");
+});
+
+test("an empty string IS a field cleared", () => {
+  // The other half of the rule: a pharmacist who deletes the address means
+  // it, and the record has to follow.
+  const patch = patientPatch({ name: "A B", phone: "4165551234", addressLine: "", notes: "   " });
+  assert.equal(patch.address_line, null);
+  assert.equal(patch.notes, null);
+});
+
+test("a patient still needs a name and a number", () => {
+  assert.throws(() => patientPatch({ name: "  ", phone: "4165551234" }), /needs a name/);
+  assert.throws(() => patientPatch({ name: "A B", phone: " " }), /needs a phone/);
+});
+
+test("values are trimmed and capped to their columns", () => {
+  const patch = patientPatch({ name: "  A B  ", phone: " 416 ", notes: "x".repeat(2000) });
+  assert.equal(patch.name, "A B");
+  assert.equal(patch.phone, "416");
+  assert.equal(patch.notes?.length, 1000);
 });
