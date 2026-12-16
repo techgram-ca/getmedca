@@ -17,6 +17,22 @@ import type { OrderStatus } from "@getmed/db/types";
 /** Collected, whether or not the driver has set off. Both are past taking back. */
 const inCar = (status: string) => IN_CAR_STATUSES.includes(status as OrderStatus);
 
+/**
+ * The option that means "nobody", inside the same list as the drivers.
+ *
+ * A string that is not a uuid, so it can never collide with a driver id —
+ * and if it ever reached the server it would be refused rather than matched.
+ */
+const UNASSIGN = "__unassign__";
+
+/** Who has it, and how far along they are. */
+function driverLine(stop: { status: string; driver: { name: string } | null }): string {
+  const name = stop.driver?.name ?? "";
+  if (stop.status === "out_for_delivery") return `On the way with ${name}`;
+  if (stop.status === "picked_up") return `In ${name}'s van`;
+  return name;
+}
+
 type Driver = { id: string; name: string; phone: string; active: boolean };
 type Tab = "unassigned" | "assigned" | "completed";
 
@@ -297,7 +313,10 @@ function TaskCard({
                 </span>
               </p>
             )}
-            <p className="mt-1 truncate text-[11px] font-medium uppercase tracking-wide text-ink-500">
+            {/* Indented past the pin so it starts where the address starts.
+                Sitting under the icon instead made the two lines read as a
+                list of two things rather than one address and whose it is. */}
+            <p className="mt-1 truncate pl-5 text-xs font-medium uppercase tracking-wide text-ink-500">
               {stop.patientName}
             </p>
             {anyNotes ? (
@@ -313,46 +332,50 @@ function TaskCard({
 
             <div className="mt-auto">
             {stop.driver ? (
-              <>
-                <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-brand-700">
-                  <Truck className="size-3.5" />
-                  {stop.status === "out_for_delivery"
-                    ? `On the way with ${stop.driver.name}`
-                    : stop.status === "picked_up"
-                      ? `In ${stop.driver.name}'s van`
-                      : stop.driver.name}
+              readOnly ? (
+                <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-brand-700">
+                  <Truck className="size-4 shrink-0" />
+                  <span className="truncate">{driverLine(stop)}</span>
                 </p>
-                {readOnly ? null : movingStop === stop.orderId ? (
-                  <>
-                    <DriverPicker
-                      drivers={drivers.filter((d) => d.id !== stop.driver?.id)}
-                      pending={pending}
-                      onCancel={() => setMovingStop(null)}
-                      onPick={(to) => move(stop.orderId, to)}
-                      label="Move to"
-                    />
-                    {inCar(stop.status) ? (
-                      <p className="mt-1.5 text-[11px] text-amber-700">
-                        The bag is already collected. Moving it changes who owes it to the patient — both drivers are
-                        told, and the handover still happens in the street.
-                      </p>
-                    ) : null}
-                  </>
-                ) : (
-                  <div className="mt-2 flex gap-2">
-                    <Button size="sm" variant="outline" className="flex-1" onClick={() => setMovingStop(stop.orderId)}>
-                      <Pencil /> Change driver
-                    </Button>
-                    {/* A collected parcel cannot be un-collected, so there is
-                        nothing here to take back — only somewhere to move it. */}
-                    {inCar(stop.status) ? null : (
-                      <Button size="sm" variant="ghost" disabled={pending} onClick={() => takeBack([stop.orderId])}>
-                        <UserMinus /> Take back
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </>
+              ) : movingStop === stop.orderId ? (
+                <>
+                  {/* Taking it back lives in this list rather than beside it.
+                      Moving it and taking it off are the same decision —
+                      "who has this now" — and two controls made it look like
+                      two. */}
+                  <DriverPicker
+                    drivers={drivers.filter((d) => d.id !== stop.driver?.id)}
+                    pending={pending}
+                    onCancel={() => setMovingStop(null)}
+                    onPick={(to) =>
+                      to === UNASSIGN ? takeBack([stop.orderId]) : move(stop.orderId, to)
+                    }
+                    label="Change driver"
+                    unassignLabel={inCar(stop.status) ? undefined : `Unassign ${stop.driver.name}`}
+                  />
+                  {inCar(stop.status) ? (
+                    <p className="mt-1.5 text-[11px] text-amber-700">
+                      The bag is already collected. Moving it changes who owes it to the patient — both drivers are
+                      told, and the handover still happens in the street.
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                // The name IS the button. It was a line of 11px text with a
+                // separate "Change driver" underneath it, which spent two
+                // rows of a phone card saying one thing.
+                <button
+                  type="button"
+                  onClick={() => setMovingStop(stop.orderId)}
+                  className="mt-2 flex w-full cursor-pointer items-center gap-2 rounded-xl border border-ink-200 px-3 py-2 text-left transition-soft hover:border-brand-600 hover:bg-brand-50"
+                >
+                  <Truck className="size-4 shrink-0 text-brand-700" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-brand-700">
+                    {driverLine(stop)}
+                  </span>
+                  <Pencil className="size-3.5 shrink-0 text-ink-400" />
+                </button>
+              )
             ) : readOnly ? null : openStop === stop.orderId ? (
               <DriverPicker
                 drivers={drivers}
@@ -395,7 +418,7 @@ function TaskCard({
             disabled={pending}
             onClick={() => takeBack(takeBackable.map((s) => s.orderId))}
           >
-            <UserMinus /> Take all {takeBackable.length} back off {task.driver?.name ?? "their drivers"}
+            <UserMinus /> Unassign {task.driver?.name ?? "their drivers"} off all {takeBackable.length}
           </Button>
         </div>
       ) : null}
@@ -403,8 +426,21 @@ function TaskCard({
   );
 }
 
+/**
+ * Pick somebody, then confirm.
+ *
+ * Two taps on purpose. A select that acted on change would reassign a
+ * delivery the moment a thumb grazed it, and there is no undo for telling
+ * two drivers their round has changed — so the tick is the commit, and
+ * nothing happens until it is pressed.
+ *
+ * `unassignLabel` puts "nobody" in the same list as the drivers, because
+ * moving a delivery and taking it off are one decision about who has it.
+ * Left out where the parcel is already in a car and there is nothing to take
+ * back.
+ */
 function DriverPicker({
-  drivers, pending, onPick, onCancel, label, value, onChange,
+  drivers, pending, onPick, onCancel, label, value, onChange, unassignLabel,
 }: {
   drivers: Driver[];
   pending: boolean;
@@ -413,23 +449,32 @@ function DriverPicker({
   label: string;
   value?: string;
   onChange?: (v: string) => void;
+  unassignLabel?: string;
 }) {
   const [local, setLocal] = useState("");
   const picked = value ?? local;
   const set = onChange ?? setLocal;
-  if (drivers.length === 0) {
+  if (drivers.length === 0 && !unassignLabel) {
     return <p className="mt-2 text-xs text-danger-500">No active drivers. An admin adds them under Drivers.</p>;
   }
   return (
     <div className="mt-2 flex items-center gap-2">
-      <Select aria-label={label} value={picked} onChange={(e) => set(e.target.value)} className="h-9 flex-1 text-sm">
+      <Select aria-label={label} value={picked} onChange={(e) => set(e.target.value)} className="h-10 flex-1 text-sm">
         <option value="">{label}…</option>
         {drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        {unassignLabel ? <option value={UNASSIGN}>{unassignLabel}</option> : null}
       </Select>
-      <Button size="sm" disabled={!picked || pending} loading={pending} onClick={() => onPick(picked)}>
+      <Button
+        size="sm"
+        className="h-10 px-3"
+        aria-label="Confirm"
+        disabled={!picked || pending}
+        loading={pending}
+        onClick={() => onPick(picked)}
+      >
         <Check />
       </Button>
-      {onCancel ? <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button> : null}
+      {onCancel ? <Button size="sm" variant="ghost" className="h-10" onClick={onCancel}>Cancel</Button> : null}
     </div>
   );
 }

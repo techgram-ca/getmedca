@@ -1,0 +1,239 @@
+import type { ServiceClient } from "@getmed/db/service";
+import type { PatientRow } from "@getmed/db/types";
+import { AppError } from "../errors";
+
+export type PatientInput = {
+  name: string;
+  phone: string;
+  dob?: string | null;
+  addressLine?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
+  notes?: string | null;
+};
+
+/** What the manual-order dropdown and the patients list both render. */
+export type PatientOption = Pick<
+  PatientRow,
+  "id" | "name" | "phone" | "dob" | "address_line" | "city" | "postal_code" | "notes"
+>;
+
+export const PATIENT_COLUMNS = "id, name, phone, dob, address_line, city, postal_code, notes";
+
+/**
+ * The key two records have to share to be the same person.
+ *
+ * The phone and the name together. Case-folded and whitespace-collapsed, so
+ * "BHUPINDER,VERMA" typed at a counter and "Bhupinder Verma" typed a month
+ * later are one patient. The name is in the key rather than left out of it
+ * because a family on one mobile is the commonest delivery there is, and
+ * keying on the number alone would give a parent and their adult child one
+ * record with one date of birth between them.
+ *
+ * The two ways this can be wrong are not equal. Too strict leaves a
+ * duplicate, which a pharmacy can delete. Too loose makes two people into
+ * one, which nobody notices until the wrong prescription is at a door.
+ *
+ * Must stay in step with the database's unique index on
+ * (pharmacy_id, phone, lower(btrim(name))). This is stricter than that
+ * index, which does not collapse whitespace inside a name — the safe
+ * direction, because savePatient then finds and updates rather than
+ * attempting an insert the index would reject.
+ */
+export function personKey(name: string, phone: string): string {
+  // Encoded rather than joined on a separator: any separator can appear
+  // inside a value, and two different people would then share a key. On a
+  // pipe, ("|b", "a") and ("b", "a|") both read as "a||b".
+  return JSON.stringify([phone.trim(), name.trim().replace(/\s+/g, " ").toLowerCase()]);
+}
+
+function clean(value: string | null | undefined, max: number): string | null {
+  const trimmed = (value ?? "").trim();
+  return trimmed ? trimmed.slice(0, max) : null;
+}
+
+/**
+ * A pharmacy's patients, by name.
+ *
+ * `search` matches a name or a phone. Both because a counter looks people up
+ * by whichever they have in front of them: a name read off a prescription, a
+ * number read off a caller ID.
+ */
+export async function listPatients(
+  db: ServiceClient,
+  pharmacyId: string,
+  opts: { search?: string; limit?: number } = {},
+): Promise<PatientOption[]> {
+  let query = db
+    .from("patients")
+    .select(PATIENT_COLUMNS)
+    .eq("pharmacy_id", pharmacyId)
+    .order("name")
+    .limit(opts.limit ?? 500);
+
+  const search = opts.search?.trim();
+  if (search) {
+    // Escaped because a comma or a parenthesis in the search text would
+    // otherwise be read as PostgREST filter syntax rather than as something
+    // somebody typed. "O'Brien, A" is a name, not three conditions.
+    const safe = search.replace(/[,()\\]/g, " ").trim();
+    if (safe) query = query.or(`name.ilike.%${safe}%,phone.ilike.%${safe}%`);
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function getPatient(db: ServiceClient, pharmacyId: string, id: string): Promise<PatientOption | null> {
+  const { data, error } = await db
+    .from("patients")
+    .select(PATIENT_COLUMNS)
+    .eq("pharmacy_id", pharmacyId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
+function normalize(input: PatientInput) {
+  const name = clean(input.name, 150);
+  const phone = clean(input.phone, 30);
+  if (!name) throw new AppError("A patient needs a name");
+  if (!phone) throw new AppError("A patient needs a phone number");
+  return {
+    name,
+    phone,
+    dob: clean(input.dob, 10),
+    address_line: clean(input.addressLine, 300),
+    city: clean(input.city, 120),
+    postal_code: clean(input.postalCode, 10),
+    notes: clean(input.notes, 1000),
+  };
+}
+
+/** The patient already on file for this exact person, if there is one. */
+export async function findPatient(
+  db: ServiceClient,
+  pharmacyId: string,
+  name: string,
+  phone: string,
+): Promise<PatientOption | null> {
+  const key = personKey(name, phone);
+  const { data, error } = await db
+    .from("patients")
+    .select(PATIENT_COLUMNS)
+    .eq("pharmacy_id", pharmacyId)
+    .eq("phone", phone.trim());
+  if (error) throw error;
+  // Compared here rather than in SQL so the rule lives in one place: the
+  // index and this have to agree, and a second expression written in SQL is
+  // a second chance to disagree.
+  return (data ?? []).find((p) => personKey(p.name, p.phone) === key) ?? null;
+}
+
+/**
+ * Saves a patient, or updates the one already on file for that person.
+ *
+ * Matched on the person key rather than refused as a duplicate, because the
+ * caller is usually a pharmacist halfway through an order who does not want
+ * a validation error — they want the order placed and the record kept
+ * current. Blank fields never overwrite filled ones: leaving the date of
+ * birth empty on today's order is not a statement that the one on file is
+ * wrong.
+ */
+export async function savePatient(
+  db: ServiceClient,
+  pharmacyId: string,
+  input: PatientInput,
+  id?: string,
+): Promise<PatientOption> {
+  const row = normalize(input);
+
+  if (id) {
+    const { data, error } = await db
+      .from("patients")
+      .update(row)
+      .eq("id", id)
+      .eq("pharmacy_id", pharmacyId)
+      .select(PATIENT_COLUMNS)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new AppError("That patient is no longer on file", 404);
+    return data;
+  }
+
+  const existing = await findPatient(db, pharmacyId, row.name, row.phone);
+  if (existing) {
+    const patch: Partial<PatientRow> = { name: row.name };
+    for (const key of ["dob", "address_line", "city", "postal_code", "notes"] as const) {
+      if (row[key] != null) patch[key] = row[key];
+    }
+    const { data, error } = await db
+      .from("patients")
+      .update(patch)
+      .eq("id", existing.id)
+      .select(PATIENT_COLUMNS)
+      .maybeSingle();
+    if (error) throw error;
+    return data ?? existing;
+  }
+
+  const { data, error } = await db
+    .from("patients")
+    .insert({ pharmacy_id: pharmacyId, ...row })
+    .select(PATIENT_COLUMNS)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new AppError("Could not save the patient");
+  return data;
+}
+
+export async function deletePatient(db: ServiceClient, pharmacyId: string, id: string): Promise<void> {
+  const { error } = await db.from("patients").delete().eq("id", id).eq("pharmacy_id", pharmacyId);
+  if (error) throw error;
+}
+
+
+/** One row of the admin's read-only list: a patient and whose list it is on. */
+export type AdminPatientRow = PatientOption & {
+  pharmacy_id: string;
+  pharmacy: { name: string | null } | null;
+  created_at: string;
+};
+
+export const ADMIN_PATIENT_LIMIT = 500;
+
+/**
+ * Patients across every pharmacy, for support.
+ *
+ * Read-only by design and by policy: the row-level rule grants admin select
+ * and nothing else. A patient record belongs to the pharmacy that built it,
+ * and an admin editing one behind the counter's back is a correction nobody
+ * there would know had happened.
+ *
+ * Capped and honest about it. PostgREST stops at a thousand rows without
+ * saying so, and a list that silently loses the second half is worse than
+ * one that says it is showing the first.
+ */
+export async function listAllPatients(
+  db: ServiceClient,
+  opts: { pharmacyId?: string; search?: string } = {},
+): Promise<{ rows: AdminPatientRow[]; truncated: boolean }> {
+  let query = db
+    .from("patients")
+    .select(`${PATIENT_COLUMNS}, pharmacy_id, created_at, pharmacy:pharmacies(name)`)
+    .order("created_at", { ascending: false })
+    .limit(ADMIN_PATIENT_LIMIT + 1);
+
+  if (opts.pharmacyId) query = query.eq("pharmacy_id", opts.pharmacyId);
+  const search = opts.search?.trim();
+  if (search) {
+    const safe = search.replace(/[,()\\]/g, " ").trim();
+    if (safe) query = query.or(`name.ilike.%${safe}%,phone.ilike.%${safe}%`);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  const all = (data ?? []) as unknown as AdminPatientRow[];
+  return { rows: all.slice(0, ADMIN_PATIENT_LIMIT), truncated: all.length > ADMIN_PATIENT_LIMIT };
+}
