@@ -651,6 +651,26 @@ export type PatientRow = {
 export type PatientInsert = Pick<PatientRow, "pharmacy_id" | "name" | "phone"> &
   Partial<Omit<PatientRow, "pharmacy_id" | "name" | "phone">>;
 
+/**
+ * One push attempt and what became of it. An operational breadcrumb, pruned
+ * to a fortnight; never holds the message that was sent.
+ */
+export type PushLogRow = {
+  id: number;
+  created_at: string;
+  event: string;
+  audience: string;
+  order_id: string | null;
+  recipients: number;
+  devices: number;
+  delivered: number;
+  /** Null when something arrived. Otherwise why nothing did. */
+  failure: string | null;
+  detail: string | null;
+};
+
+export type PushLogInsert = Omit<PushLogRow, "id" | "created_at"> & Partial<Pick<PushLogRow, "created_at">>;
+
 export type PlatformSettingsRow = {
   id: number;
   /** No longer read: superseded by search_result_limit in migration 0025. */
@@ -880,6 +900,7 @@ export type Database = {
       form_field_config: Tbl<FormFieldConfigRow>;
       notification_templates: Tbl<NotificationTemplateRow, Pick<NotificationTemplateRow, "event_type" | "channel" | "template_text"> & Partial<NotificationTemplateRow>>;
       patients: Tbl<PatientRow, PatientInsert>;
+      push_log: Tbl<PushLogRow, PushLogInsert>;
       platform_settings: Tbl<PlatformSettingsRow>;
       pharmacy_delivery_pricing: Tbl<PharmacyDeliveryPricingRow, PharmacyDeliveryPricingRow>;
       postal_areas: Tbl<PostalAreaRow, Pick<PostalAreaRow, "fsa" | "city"> & Partial<PostalAreaRow>>;
@@ -960,6 +981,8 @@ export type Database = {
       /* Renumbers one route's stops atomically; the positions swap in
          transit, so the uniqueness is deferred to the commit. */
       reorder_route_stops: { Args: { p_route_id: string; p_stop_ids: string[] }; Returns: number };
+      /* Drops push_log rows older than a fortnight. Called from the write path. */
+      prune_push_log: { Args: Record<string, never>; Returns: void };
     };
     Enums: {
       user_role: UserRole;

@@ -10,6 +10,15 @@ import type { ServiceClient } from "@getmed/db/service";
 export type PushPayload = { title: string; body: string; url?: string; tag?: string };
 
 /**
+ * What this send was for, so the log can be read afterwards.
+ *
+ * Every caller knows it and none of it reaches a phone. Without it the log
+ * would say a push failed without saying which push, which is the question
+ * being asked.
+ */
+export type PushContext = { event: string; audience: string; orderId?: string | null };
+
+/**
  * Web Push to every browser a person has opted in from.
  *
  * Silent when VAPID is unconfigured or nobody has opted in: a notification
@@ -62,7 +71,13 @@ const nothing = (failure: PushFailure, detail?: string): PushOutcome => ({ deliv
  * line below is the only trace a deployment leaves of a notification nobody
  * received, and "it didn't work" is otherwise unanswerable without one.
  */
-export async function pushToUsers(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<PushOutcome> {
+export async function pushToUsers(
+  db: ServiceClient,
+  userIds: (string | null | undefined)[],
+  payload: PushPayload,
+  context?: PushContext,
+): Promise<PushOutcome> {
+  const recipients = new Set(userIds.filter((id): id is string => !!id)).size;
   let outcome: PushOutcome;
   try {
     outcome = await send(db, userIds, payload);
@@ -72,7 +87,36 @@ export async function pushToUsers(db: ServiceClient, userIds: (string | null | u
   if (outcome.failure) {
     console.error(`[push] nothing delivered (${outcome.failure})${outcome.detail ? `: ${outcome.detail}` : ""} — "${payload.title}"`);
   }
+  if (context) await record(db, context, recipients, outcome);
   return outcome;
+}
+
+/**
+ * Files what happened, and never gets in the way.
+ *
+ * A notification is an extra; a write about a notification is an extra to
+ * an extra. If this table is missing, unwritable, or slow, the order it was
+ * sent about still has to complete — so every failure here is swallowed
+ * after one line of console.
+ */
+async function record(db: ServiceClient, context: PushContext, recipients: number, outcome: PushOutcome): Promise<void> {
+  try {
+    await db.from("push_log").insert({
+      event: context.event.slice(0, 80),
+      audience: context.audience.slice(0, 80),
+      order_id: context.orderId ?? null,
+      recipients,
+      devices: outcome.devices,
+      delivered: outcome.delivered,
+      failure: outcome.failure ?? null,
+      detail: outcome.detail?.slice(0, 500) ?? null,
+    });
+    // Roughly one write in fifty pays for the pruning, which is cheaper than
+    // a schedule nobody remembers exists.
+    if (Math.random() < 0.02) await db.rpc("prune_push_log");
+  } catch (err) {
+    console.error("[push] log not written", err instanceof Error ? err.message : err);
+  }
 }
 
 async function send(db: ServiceClient, userIds: (string | null | undefined)[], payload: PushPayload): Promise<PushOutcome> {
@@ -125,16 +169,38 @@ async function send(db: ServiceClient, userIds: (string | null | undefined)[], p
   return { delivered, devices: subs.length };
 }
 
-export async function pushToUser(db: ServiceClient, userId: string | null | undefined, payload: PushPayload): Promise<PushOutcome> {
-  return pushToUsers(db, [userId], payload);
+export async function pushToUser(
+  db: ServiceClient,
+  userId: string | null | undefined,
+  payload: PushPayload,
+  context?: PushContext,
+): Promise<PushOutcome> {
+  return pushToUsers(db, [userId], payload, context);
 }
 
 /** A driver is a `drivers` row; the subscription hangs off the account. */
-export async function pushToDriver(db: ServiceClient, driverId: string, payload: PushPayload): Promise<PushOutcome> {
+export async function pushToDriver(
+  db: ServiceClient,
+  driverId: string,
+  payload: PushPayload,
+  context?: PushContext,
+): Promise<PushOutcome> {
+  const at = (c: PushContext | undefined) => (c ? { ...c, audience: c.audience || "driver" } : undefined);
   const { data, error } = await db.from("drivers").select("user_id").eq("id", driverId).maybeSingle();
-  if (error) return nothing("lookup_failed", error.message);
-  if (!data?.user_id) return nothing("no_recipients", "this driver has no signed-in account");
-  return pushToUser(db, data.user_id, payload);
+  if (error) return await reported(db, at(context), nothing("lookup_failed", error.message));
+  // Distinguished from "has an account with no device": a driver created
+  // without an account can never receive anything, and no amount of tapping
+  // Enable on their phone will change it.
+  if (!data) return await reported(db, at(context), nothing("no_recipients", "no driver row for this id"));
+  if (!data.user_id) return await reported(db, at(context), nothing("no_recipients", "this driver has no signed-in account"));
+  return pushToUser(db, data.user_id, payload, at(context));
+}
+
+/** Files an outcome that never reached pushToUsers, so the log has no holes. */
+async function reported(db: ServiceClient, context: PushContext | undefined, outcome: PushOutcome): Promise<PushOutcome> {
+  console.error(`[push] nothing delivered (${outcome.failure})${outcome.detail ? `: ${outcome.detail}` : ""}`);
+  if (context) await record(db, context, 0, outcome);
+  return outcome;
 }
 
 /**
@@ -156,18 +222,20 @@ export async function pushToDriver(db: ServiceClient, driverId: string, payload:
 export async function pushToManagers(
   db: ServiceClient,
   payload: PushPayload,
-  opts: { exceptUserId?: string | null } = {},
+  opts: { exceptUserId?: string | null; context?: PushContext } = {},
 ): Promise<PushOutcome> {
+  const context = opts.context ? { ...opts.context, audience: opts.context.audience || "managers" } : undefined;
   const { data, error } = await db.from("managers").select("user_id").eq("active", true);
-  if (error) return nothing("lookup_failed", error.message);
+  if (error) return await reported(db, context, nothing("lookup_failed", error.message));
   const ids = (data ?? []).map((m) => m.user_id).filter((id) => !!id && id !== opts.exceptUserId);
-  return pushToUsers(db, ids, payload);
+  return pushToUsers(db, ids, payload, context);
 }
 
-export async function pushToAdmins(db: ServiceClient, payload: PushPayload): Promise<PushOutcome> {
+export async function pushToAdmins(db: ServiceClient, payload: PushPayload, context?: PushContext): Promise<PushOutcome> {
+  const at = context ? { ...context, audience: context.audience || "admins" } : undefined;
   const { data, error } = await db.from("profiles").select("id").eq("role", "admin");
-  if (error) return nothing("lookup_failed", error.message);
-  return pushToUsers(db, (data ?? []).map((p) => p.id), payload);
+  if (error) return await reported(db, at, nothing("lookup_failed", error.message));
+  return pushToUsers(db, (data ?? []).map((p) => p.id), payload, at);
 }
 
 /** The parts of a PushSubscription worth keeping, or null if it is not one. */
@@ -209,7 +277,19 @@ export type PushHealth = {
   /** Devices registered, by who they belong to. */
   devices: { mine: number; admins: number; drivers: number; managers: number };
   /** Accounts that could receive one at all. */
-  people: { admins: number; driversWithAccounts: number; managers: number };
+  people: {
+    admins: number;
+    driversWithAccounts: number;
+    /**
+     * Every active driver, with or without a sign-in. The gap between this
+     * and driversWithAccounts is drivers who can never be notified of
+     * anything, whatever they tap on their phone — and the panel said
+     * nothing about them, because it only ever counted the ones it could
+     * reach.
+     */
+    driversActive: number;
+    managers: number;
+  };
 };
 
 export async function pushHealth(db: ServiceClient, userId?: string | null): Promise<PushHealth> {
@@ -218,7 +298,7 @@ export async function pushHealth(db: ServiceClient, userId?: string | null): Pro
     vapid: { state: keys ? "ok" : "missing", subject: keys?.subject ?? null },
     store: { state: "ok" },
     devices: { mine: 0, admins: 0, drivers: 0, managers: 0 },
-    people: { admins: 0, driversWithAccounts: 0, managers: 0 },
+    people: { admins: 0, driversWithAccounts: 0, driversActive: 0, managers: 0 },
   };
 
   if (keys) {
@@ -235,13 +315,21 @@ export async function pushHealth(db: ServiceClient, userId?: string | null): Pro
 
   const [admins, drivers, managers] = await Promise.all([
     db.from("profiles").select("id").eq("role", "admin"),
-    db.from("drivers").select("user_id").not("user_id", "is", null),
+    // Every active driver, account or not. Filtering the accountless out of
+    // the query is what hid them.
+    db.from("drivers").select("user_id").eq("active", true),
     db.from("managers").select("user_id").eq("active", true).not("user_id", "is", null),
   ]);
   const adminIds = (admins.data ?? []).map((p) => p.id);
-  const driverIds = (drivers.data ?? []).map((d) => d.user_id).filter((id): id is string => !!id);
+  const allDrivers = drivers.data ?? [];
+  const driverIds = allDrivers.map((d) => d.user_id).filter((id): id is string => !!id);
   const managerIds = (managers.data ?? []).map((m) => m.user_id).filter((id): id is string => !!id);
-  health.people = { admins: adminIds.length, driversWithAccounts: driverIds.length, managers: managerIds.length };
+  health.people = {
+    admins: adminIds.length,
+    driversWithAccounts: driverIds.length,
+    driversActive: allDrivers.length,
+    managers: managerIds.length,
+  };
 
   const { data: subs, error } = await db.from("push_subscriptions").select("user_id");
   if (error) {
@@ -292,9 +380,40 @@ export async function sendTestTo(db: ServiceClient, userId: string | null | unde
     body: "If you can see this, notifications are working on this device.",
     url: "/",
     tag: "getmed-test",
-  });
+  }, { event: "test", audience: "self" });
   if (r.delivered > 0) {
     return { ok: true, message: `Sent to ${r.delivered} device${r.delivered === 1 ? "" : "s"}. It should appear within a few seconds.` };
   }
   return { ok: false, message: pushFailureMessage(r) };
+}
+
+
+export type PushAttempt = {
+  created_at: string;
+  event: string;
+  audience: string;
+  recipients: number;
+  devices: number;
+  delivered: number;
+  failure: string | null;
+  detail: string | null;
+};
+
+/**
+ * The last notifications the platform tried to send, newest first.
+ *
+ * The question this answers is "it works when I test it, so why does the
+ * driver never get one" — which the health panel cannot answer, because
+ * everything it checks is fine in that case. This shows whether the send
+ * was attempted at all, how many accounts and devices it found, and the
+ * reason when it found none.
+ */
+export async function recentPushes(db: ServiceClient, limit = 40): Promise<PushAttempt[]> {
+  const { data, error } = await db
+    .from("push_log")
+    .select("created_at, event, audience, recipients, devices, delivered, failure, detail")
+    .order("created_at", { ascending: false })
+    .limit(Math.min(limit, 200));
+  if (error) return [];
+  return data ?? [];
 }
