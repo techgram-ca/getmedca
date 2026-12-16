@@ -4,22 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import type { FormFieldConfigRow } from "@getmed/db/types";
-import {
-  Button,
-  Card,
-  CardContent,
-  Checkbox,
-  Field,
-  FormError,
-  FormErrorSummary,
-  Input,
-  LoadingOverlay,
-  Select,
-  Textarea,
-  Turnstile,
-  focusFirstError,
-  type FieldIssue,
-} from "@getmed/ui";
+import { Button, Card, CardContent, Checkbox, Field, focusFirstError, FormError, FormErrorSummary, Input, LoadingOverlay, PhoneInput, Select, Textarea, Turnstile, type FieldIssue } from "@getmed/ui";
 
 type Props = {
   pharmacyId: string;
@@ -121,7 +106,7 @@ export function ConsultationForm({ pharmacyId, pharmacistId, pharmacyName, issue
               <Input id="patientName" name="patientName" autoComplete="name" required invalid={!!fe("patientName")} />
             </Field>
             <Field label="Mobile phone" htmlFor="patientPhone" required error={fe("patientPhone")} hint="We'll text you a verification code.">
-              <Input id="patientPhone" name="patientPhone" type="tel" inputMode="tel" autoComplete="tel" required invalid={!!fe("patientPhone")} />
+              <PhoneInput id="patientPhone" name="patientPhone" required invalid={!!fe("patientPhone")} />
             </Field>
           </div>
           <Field label="What would you like to discuss?" htmlFor="description" optional={!required.has("description")} required={required.has("description")} error={fe("description")}>

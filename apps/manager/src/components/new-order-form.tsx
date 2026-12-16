@@ -4,9 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { ArrowLeft, Info } from "lucide-react";
-import {
-  AddressAutocomplete, Alert, Button, Field, Input, Select, Switch, Textarea, type AddressValue, toast,
-} from "@getmed/ui";
+import { AddressAutocomplete, Alert, Button, Field, Input, PhoneInput, Select, Switch, Textarea, toast, type AddressValue } from "@getmed/ui";
 import { createOrderForPharmacy } from "@/lib/actions/orders";
 
 type Pharmacy = { id: string; name: string | null; city: string | null };
@@ -106,7 +104,7 @@ export function NewOrderForm({ pharmacies }: { pharmacies: Pharmacy[] }) {
             <Input id="pname" value={patientName} onChange={(e) => setPatientName(e.target.value)} required />
           </Field>
           <Field label="Patient phone" htmlFor="pphone" required>
-            <Input id="pphone" type="tel" inputMode="tel" value={patientPhone} onChange={(e) => setPatientPhone(e.target.value)} required />
+            <PhoneInput id="pphone" value={patientPhone} onChange={(e) => setPatientPhone(e.target.value)} required />
           </Field>
         </div>
 

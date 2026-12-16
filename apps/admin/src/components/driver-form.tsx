@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect } from "react";
-import { Button, Card, CardContent, Field, FormError, Input, toast } from "@getmed/ui";
+import { Button, Card, CardContent, Field, FormError, Input, PHONE_HINT, PhoneInput, toast } from "@getmed/ui";
 import { createDriver, type DriverState } from "@/lib/actions/drivers";
 
 export function DriverForm() {
@@ -20,7 +20,7 @@ export function DriverForm() {
         <FormError message={state?.error} title="Driver not created" />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Full name" htmlFor="name" required className="sm:col-span-2"><Input id="name" name="name" required /></Field>
-          <Field label="Phone" htmlFor="phone" required><Input id="phone" name="phone" type="tel" required /></Field>
+          <Field label="Phone" htmlFor="phone" required hint={PHONE_HINT}><PhoneInput id="phone" name="phone" required /></Field>
           <Field label="Email (login)" htmlFor="email" required><Input id="email" name="email" type="email" required /></Field>
           <Field label="Initial password" htmlFor="password" required hint="At least 10 characters." className="sm:col-span-2"><Input id="password" name="password" type="text" autoComplete="off" required minLength={10} /></Field>
           <Field label="Vehicle make" htmlFor="vehicleMake"><Input id="vehicleMake" name="vehicleMake" placeholder="Toyota" /></Field>

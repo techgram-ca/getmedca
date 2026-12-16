@@ -5,24 +5,7 @@ import { useState, useTransition } from "react";
 import { Plus, Trash2, Truck } from "lucide-react";
 import { businessDay, formatCurrency } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
-import {
-  AddressAutocomplete,
-  Button,
-  Checkbox,
-  Dialog,
-  DialogContent,
-  Field,
-  FormError,
-  FormErrorSummary,
-  Input,
-  LoadingOverlay,
-  Select,
-  Textarea,
-  cn,
-  toast,
-  type AddressValue,
-  type FieldIssue,
-} from "@getmed/ui";
+import { AddressAutocomplete, Button, Checkbox, cn, Dialog, DialogContent, Field, FormError, FormErrorSummary, Input, LoadingOverlay, PhoneInput, Select, Textarea, toast, type AddressValue, type FieldIssue } from "@getmed/ui";
 import { createManualOrdersAction } from "@/lib/actions/orders";
 import { DeliveryQuote } from "./delivery-quote";
 import { PatientPicker } from "./patient-picker";
@@ -225,7 +208,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                       <Input id={`patientDob-${row.key}`} type="date" value={row.patientDob} onChange={(e) => update(i, { patientDob: e.target.value })} />
                     </Field>
                     <Field label="Mobile phone" htmlFor={`patientPhone-${row.key}`} required error={fe("patientPhone")} hint="Receives SMS delivery updates.">
-                      <Input id={`patientPhone-${row.key}`} type="tel" value={row.patientPhone} onChange={(e) => update(i, { patientPhone: e.target.value })} invalid={!!fe("patientPhone")} />
+                      <PhoneInput id={`patientPhone-${row.key}`} value={row.patientPhone} onChange={(e) => update(i, { patientPhone: e.target.value })} invalid={!!fe("patientPhone")} />
                     </Field>
                     <Field label="Type" htmlFor={`type-${row.key}`}>
                       <Select id={`type-${row.key}`} value={row.orderType} onChange={(e) => update(i, { orderType: e.target.value as Row["orderType"] })}>

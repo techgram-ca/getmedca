@@ -5,10 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { Pencil, Plus, Trash2, UserRound } from "lucide-react";
 import { formatDateOnly } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
-import {
-  AddressAutocomplete, Alert, Button, Card, CardContent, Dialog, DialogContent, EmptyState, Field, FormError,
-  Input, Textarea, toast, type AddressValue,
-} from "@getmed/ui";
+import { AddressAutocomplete, Alert, Button, Card, CardContent, Dialog, DialogContent, EmptyState, Field, FormError, Input, isPhoneComplete, PHONE_HINT, PhoneInput, Textarea, toast, type AddressValue } from "@getmed/ui";
 import { deletePatientAction, savePatientAction } from "@/lib/actions/patients";
 
 type Draft = {
@@ -21,18 +18,6 @@ type Draft = {
   address: AddressValue | null;
   notes: string;
 };
-
-/**
- * Ten digits, however they were typed.
- *
- * Only to decide whether Save is live; the server runs the real rule. A
- * leading 1 is the same number with its country code, so eleven digits
- * starting with one counts.
- */
-function isTenDigits(phone: string): boolean {
-  const digits = phone.replace(/\D/g, "");
-  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
-}
 
 const blank = (): Draft => ({ name: "", phone: "", dob: "", addressText: "", address: null, notes: "" });
 
@@ -182,15 +167,11 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                 <Field label="Full name" htmlFor="p-name" required>
                   <Input id="p-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} autoFocus maxLength={150} />
                 </Field>
-                <Field label="Mobile phone" htmlFor="p-phone" required hint="Ten digits.">
-                  <Input
+                <Field label="Mobile phone" htmlFor="p-phone" required hint={PHONE_HINT}>
+                  <PhoneInput
                     id="p-phone"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel"
                     value={editing.phone}
                     onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
-                    maxLength={20}
                   />
                 </Field>
                 <Field label="Date of birth" htmlFor="p-dob" optional>
@@ -221,7 +202,7 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
               </Field>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-                <Button type="submit" loading={pending} loadingText="Saving…" disabled={editing.name.trim().length < 2 || !isTenDigits(editing.phone)}>
+                <Button type="submit" loading={pending} loadingText="Saving…" disabled={editing.name.trim().length < 2 || !isPhoneComplete(editing.phone)}>
                   Save patient
                 </Button>
               </div>
