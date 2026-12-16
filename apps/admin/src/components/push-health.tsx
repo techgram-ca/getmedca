@@ -73,10 +73,17 @@ export function PushHealthPanel({ health }: { health: PushHealth }) {
           }
         />
         <Line
-          ok={health.devices.drivers > 0}
+          ok={health.devices.drivers > 0 && health.people.driversWithAccounts === health.people.driversActive}
           label="Drivers"
-          value={`${health.devices.drivers} device${health.devices.drivers === 1 ? "" : "s"} across ${health.people.driversWithAccounts} account${health.people.driversWithAccounts === 1 ? "" : "s"}`}
-          note={health.devices.drivers === 0 ? "No driver has enabled notifications, so an assignment cannot reach a phone." : undefined}
+          value={`${health.devices.drivers} device${health.devices.drivers === 1 ? "" : "s"} across ${health.people.driversWithAccounts} of ${health.people.driversActive} active driver${health.people.driversActive === 1 ? "" : "s"}`}
+          note={
+            // Two different problems that look the same from a quiet phone.
+            health.people.driversActive > health.people.driversWithAccounts
+              ? `${health.people.driversActive - health.people.driversWithAccounts} active driver${health.people.driversActive - health.people.driversWithAccounts === 1 ? " has" : "s have"} no sign-in, so nothing can ever be sent to them — whatever they tap on their phone. An admin links the account on the driver's page.`
+              : health.devices.drivers === 0
+                ? "No driver has enabled notifications, so an assignment cannot reach a phone."
+                : undefined
+          }
         />
       </div>
 
