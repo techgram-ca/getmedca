@@ -457,6 +457,8 @@ async function linkPatient(db: ServiceClient, pharmacyId: string, input: ManualO
         addressLine: a.line,
         city: a.city ?? null,
         postalCode: a.postalCode ?? null,
+        lat: a.lat ?? null,
+        lng: a.lng ?? null,
       },
       input.patientId ?? undefined,
     );

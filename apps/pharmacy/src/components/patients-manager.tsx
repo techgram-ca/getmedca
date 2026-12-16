@@ -22,6 +22,18 @@ type Draft = {
   notes: string;
 };
 
+/**
+ * Ten digits, however they were typed.
+ *
+ * Only to decide whether Save is live; the server runs the real rule. A
+ * leading 1 is the same number with its country code, so eleven digits
+ * starting with one counts.
+ */
+function isTenDigits(phone: string): boolean {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+}
+
 const blank = (): Draft => ({ name: "", phone: "", dob: "", addressText: "", address: null, notes: "" });
 
 const toDraft = (p: PatientOption): Draft => ({
@@ -69,9 +81,15 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
         // choosing leaves the saved address alone rather than replacing a
         // good one with free text nobody can route to.
         ...(picked
-          ? { addressLine: picked.line, city: picked.city ?? "", postalCode: picked.postalCode ?? "" }
+          ? {
+              addressLine: picked.line,
+              city: picked.city ?? "",
+              postalCode: picked.postalCode ?? "",
+              lat: picked.lat ?? null,
+              lng: picked.lng ?? null,
+            }
           : editing.addressText.trim() === ""
-            ? { addressLine: "", city: "", postalCode: "" }
+            ? { addressLine: "", city: "", postalCode: "", lat: null, lng: null }
             : {}),
         notes: editing.notes,
       });
@@ -164,8 +182,16 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                 <Field label="Full name" htmlFor="p-name" required>
                   <Input id="p-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} autoFocus maxLength={150} />
                 </Field>
-                <Field label="Mobile phone" htmlFor="p-phone" required>
-                  <Input id="p-phone" type="tel" value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} maxLength={30} />
+                <Field label="Mobile phone" htmlFor="p-phone" required hint="Ten digits.">
+                  <Input
+                    id="p-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
+                    value={editing.phone}
+                    onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
+                    maxLength={20}
+                  />
                 </Field>
                 <Field label="Date of birth" htmlFor="p-dob" optional>
                   <Input id="p-dob" type="date" value={editing.dob} onChange={(e) => setEditing({ ...editing, dob: e.target.value })} />
@@ -195,7 +221,7 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
               </Field>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-                <Button type="submit" loading={pending} loadingText="Saving…" disabled={editing.name.trim().length < 2 || editing.phone.trim().length < 7}>
+                <Button type="submit" loading={pending} loadingText="Saving…" disabled={editing.name.trim().length < 2 || !isTenDigits(editing.phone)}>
                   Save patient
                 </Button>
               </div>

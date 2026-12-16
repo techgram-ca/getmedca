@@ -202,8 +202,25 @@ export function OrderForm({ pharmacy, config, initialAddress, initialCoords, ini
             <Field label="Date of birth" htmlFor="patientDob" required={required.has("patient_dob")} optional={!required.has("patient_dob")} error={fe("patientDob")}>
               <Input id="patientDob" name="patientDob" type="date" max={new Date().toISOString().slice(0, 10)} invalid={!!fe("patientDob")} />
             </Field>
-            <Field label="Mobile phone" htmlFor="patientPhone" required hint="We'll text a 6-digit code to verify." error={fe("patientPhone")}>
-              <Input id="patientPhone" name="patientPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder="(416) 555-0123" required invalid={!!fe("patientPhone")} />
+            <Field label="Mobile phone" htmlFor="patientPhone" required hint="Ten digits. We'll text a 6-digit code to verify." error={fe("patientPhone")}>
+              {/* The browser checks the shape before the form is sent, so a
+                  mistyped number is caught where it was typed rather than
+                  after a round trip. The server runs the real rule either
+                  way — this pattern only has to agree with it, not replace
+                  it. Separators are allowed and stripped: people write their
+                  own number the way they say it. */}
+              <Input
+                id="patientPhone"
+                name="patientPhone"
+                type="tel"
+                autoComplete="tel"
+                inputMode="tel"
+                placeholder="(416) 555-0123"
+                pattern="(\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}"
+                title="Enter a 10-digit mobile number, like (416) 555-0123"
+                required
+                invalid={!!fe("patientPhone")}
+              />
             </Field>
           </div>
         </Section>

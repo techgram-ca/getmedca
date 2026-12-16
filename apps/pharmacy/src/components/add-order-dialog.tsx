@@ -191,11 +191,25 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                           ...(pt.address_line
                             ? {
                                 addressText: [pt.address_line, pt.city, pt.postal_code].filter(Boolean).join(", "),
-                                // Cleared on purpose. The text is a starting
-                                // point, not a priced address: it has no
-                                // coordinates until it is picked from the
-                                // suggestions.
-                                address: null,
+                                // Carried as a picked address when the point
+                                // is on file, because it WAS picked — from
+                                // the suggestions, on the order that created
+                                // this patient. Asking a pharmacist to pick
+                                // it again to prove something we already
+                                // know is how this used to refuse a perfectly
+                                // good address. Without a point it stays
+                                // text, and the form says so rather than
+                                // failing at submit.
+                                address:
+                                  pt.lat != null && pt.lng != null && pt.postal_code
+                                    ? {
+                                        line: pt.address_line,
+                                        city: pt.city,
+                                        postalCode: pt.postal_code,
+                                        lat: pt.lat,
+                                        lng: pt.lng,
+                                      }
+                                    : null,
                               }
                             : {}),
                         })
@@ -229,6 +243,12 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                         invalid={!!fe("deliveryAddress")}
                       />
                       <DeliveryQuote {...quotes.stateFor(row.address)} className="mt-2" />
+                      {row.patient && row.addressText && !row.address ? (
+                        <p className="mt-1 text-xs text-amber-700">
+                          {row.patient.name} has this address on file but not its exact location — pick it from the
+                          suggestions once and it is kept for next time.
+                        </p>
+                      ) : null}
                     </Field>
                     <Field
                       label="Deliver on"

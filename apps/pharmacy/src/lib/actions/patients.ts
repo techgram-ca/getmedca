@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { phoneSchema } from "@getmed/core/validation";
 import { requirePharmacy } from "@getmed/core/auth";
 import { AppError } from "@getmed/core/errors";
 import { deletePatient, listPatients, savePatient, type PatientOption } from "@getmed/core/patients";
@@ -15,11 +16,17 @@ const fail = (e: unknown): { ok: false; error: string } => ({
 const patientSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(2, "Enter the patient's name").max(150),
-  phone: z.string().trim().min(7, "Enter a phone number").max(30),
+  // The same rule an order uses, so a patient saved here and a patient
+  // saved by placing an order are stored identically. Different rules were
+  // how one person became two records: "416 555 1234" here, "+14165551234"
+  // there.
+  phone: phoneSchema,
   dob: z.string().trim().max(10).optional().or(z.literal("")),
   addressLine: z.string().trim().max(300).optional().or(z.literal("")),
   city: z.string().trim().max(120).optional().or(z.literal("")),
   postalCode: z.string().trim().max(10).optional().or(z.literal("")),
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
   notes: z.string().trim().max(1000).optional().or(z.literal("")),
 });
 
