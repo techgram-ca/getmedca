@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { History, Map, Menu, Package, Route, Settings, X } from "lucide-react";
-import { Logo, RefreshButton, cn } from "@getmed/ui";
+import { Logo, NavProgress, PullToRefresh, RefreshButton, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
 
 /**
@@ -36,6 +36,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [refreshing, startTransition] = useTransition();
 
   // The menu remembers which page it was opened on rather than being closed
   // by an effect, so any navigation closes it — a back swipe included — and
@@ -44,8 +45,13 @@ export function AppShell({
   const open = openAt === pathname;
   const close = () => setOpenAt(null);
 
+  // The transition is what knows when the server has answered; the pull
+  // indicator spins off its pending flag rather than off the call returning.
+  const refresh = () => startTransition(() => router.refresh());
+
   return (
     <div className="mx-auto flex min-h-screen max-w-lg flex-col">
+      <NavProgress pathname={pathname} />
       {open ? (
         <button
           type="button"
@@ -71,7 +77,7 @@ export function AppShell({
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
           <Logo size="sm" />
-          <RefreshButton loadedAt={loadedAt} onRefresh={() => router.refresh()} tone="dark" />
+          <RefreshButton loadedAt={loadedAt} onRefresh={refresh} tone="dark" />
         </header>
 
         {open ? (
@@ -100,7 +106,9 @@ export function AppShell({
 
       {/* Clears the bottom bar, which is as tall as its own content plus
           whatever the phone reserves under it. */}
-      <main className="flex-1 px-4 py-4 pb-[max(6rem,calc(5rem+env(safe-area-inset-bottom)))]">{children}</main>
+      <main className="flex-1 px-4 py-4 pb-[max(6rem,calc(5rem+env(safe-area-inset-bottom)))]">
+        <PullToRefresh onRefresh={refresh} refreshing={refreshing}>{children}</PullToRefresh>
+      </main>
 
       <nav
         className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white pb-[env(safe-area-inset-bottom)]"

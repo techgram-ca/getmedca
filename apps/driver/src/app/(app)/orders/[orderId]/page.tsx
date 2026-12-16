@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Camera, Navigation, Phone, Users, XCircle } from "lucide-react";
+import { Camera, MapPin, Navigation, Phone, Store, Users, XCircle } from "lucide-react";
 import { requireDriver } from "@getmed/core/auth";
 import { formatCurrency, shortId } from "@getmed/core/format";
 import { Button, Card, CardContent, HandlingBadges, StatusBadge } from "@getmed/ui";
@@ -14,9 +14,7 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
   const { driver, db } = await requireDriver();
   const { data: o } = await db.from("orders_driver").select("*").eq("id", orderId).eq("assigned_driver_id", driver.id).maybeSingle();
   if (!o) notFound();
-  const pharmacyAddr = [o.pharmacy_address_line, o.pharmacy_city, o.pharmacy_postal_code].filter(Boolean).join(", ");
   const deliveryAddr = [o.delivery_address_line, o.delivery_city, o.delivery_postal_code].filter(Boolean).join(", ");
-  const pickupMap = staticMap(o.pharmacy_lat, o.pharmacy_lng);
   const dropMap = staticMap(o.delivery_lat, o.delivery_lng);
   const active = IN_FLIGHT_STATUSES.includes(o.status);
 
@@ -24,25 +22,20 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
     <div className="space-y-4">
       <div className="flex items-center justify-between"><h1 className="font-mono text-lg font-semibold">{shortId(o.id)}</h1><StatusBadge status={o.status} /></div>
 
-      <Card>
-        {pickupMap ? <img src={pickupMap} alt="" className="h-40 w-full rounded-t-2xl object-cover" /> : null}
-        <CardContent>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">1 · Collect</p>
-          <p className="mt-1 font-medium">{o.pharmacy_name}</p>
-          <p className="text-sm text-ink-600">{pharmacyAddr}</p>
-          <div className="mt-3 flex gap-2">
-            <Button asChild size="sm" variant="outline" className="flex-1"><a href={directionsUrl(pharmacyAddr, o.pharmacy_lat, o.pharmacy_lng)} target="_blank" rel="noreferrer"><Navigation /> Navigate</a></Button>
-            {o.pharmacy_phone ? <Button asChild size="sm" variant="outline" className="flex-1"><a href={`tel:${o.pharmacy_phone}`}><Phone /> Call</a></Button> : null}
-          </div>
-        </CardContent>
-      </Card>
-
+      {/* One card, not two. The pickup had its own card with its own map and
+          its own Navigate button, which is the right screen for a driver on
+          their way to a counter and dead weight for one standing at a door
+          with the parcel already in hand. What survives of it is the only
+          part still useful there: who to ring if something is wrong with
+          what they are holding. */}
       <Card>
         {dropMap ? <img src={dropMap} alt="" className="h-40 w-full rounded-t-2xl object-cover" /> : null}
         <CardContent>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">2 · Deliver</p>
-          <p className="mt-1 font-medium">{o.patient_name}</p>
-          <p className="text-sm text-ink-600">{deliveryAddr}</p>
+          <p className="flex items-start gap-1.5 text-lg font-semibold leading-snug text-ink-950">
+            <MapPin className="mt-1 size-4 shrink-0 text-ink-400" />
+            <span>{deliveryAddr}</span>
+          </p>
+          <p className="mt-1 text-xs font-medium uppercase tracking-wide text-ink-500">{o.patient_name}</p>
           <HandlingBadges
             className="mt-3"
             handling={{
@@ -56,6 +49,16 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
           <div className="mt-3 flex gap-2">
             <Button asChild size="sm" variant="outline" className="flex-1"><a href={directionsUrl(deliveryAddr, o.delivery_lat, o.delivery_lng)} target="_blank" rel="noreferrer"><Navigation /> Navigate</a></Button>
             <Button asChild size="sm" variant="outline" className="flex-1"><a href={`tel:${o.patient_phone}`}><Phone /> Call patient</a></Button>
+          </div>
+
+          <div className="mt-4 flex items-center gap-2 border-t border-ink-100 pt-3">
+            <Store className="size-4 shrink-0 text-ink-400" />
+            <span className="min-w-0 flex-1 truncate text-sm text-ink-600">From {o.pharmacy_name}</span>
+            {o.pharmacy_phone ? (
+              <Button asChild size="sm" variant="ghost" className="shrink-0">
+                <a href={`tel:${o.pharmacy_phone}`}><Phone /> Call</a>
+              </Button>
+            ) : null}
           </div>
         </CardContent>
       </Card>

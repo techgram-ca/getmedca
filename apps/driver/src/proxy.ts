@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { updateSession } from "@getmed/db/proxy";
+import { redirectWithSession, updateSession } from "@getmed/db/proxy";
 
 const PUBLIC_PATHS = ["/login", "/api/auth", "/manifest.webmanifest", "/sw.js", "/offline"];
 
@@ -14,10 +14,11 @@ export async function proxy(request: NextRequest) {
   // Public pages for anonymous visitors never touch Supabase (fast + config-independent).
   if (isPublic && !hasAuthCookie(request)) return NextResponse.next({ request });
 
-  const { response, userId, role } = await updateSession(request);
+  const session = await updateSession(request);
+  const { response, userId, role } = session;
   if (isPublic) {
     if (userId && role === "driver" && pathname === "/login") {
-      return NextResponse.redirect(new URL("/", request.url));
+      return redirectWithSession(session, new URL("/", request.url));
     }
     return response;
   }
@@ -25,7 +26,7 @@ export async function proxy(request: NextRequest) {
   if (!userId || role !== "driver") {
     const url = new URL("/login", request.url);
     if (pathname !== "/") url.searchParams.set("next", pathname);
-    return NextResponse.redirect(url);
+    return redirectWithSession(session, url);
   }
   return response;
 }

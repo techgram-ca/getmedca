@@ -56,3 +56,24 @@ export async function updateSession(request: NextRequest): Promise<SessionInfo> 
     return { response, userId: null, role: null };
   }
 }
+
+/**
+ * A redirect that keeps the session `updateSession` just refreshed.
+ *
+ * This is not a detail. Supabase rotates the refresh token every time it is
+ * used and invalidates the old one, and `updateSession` puts the new pair on
+ * the response it returns. A proxy that answers with a redirect built from
+ * scratch throws those cookies away: the browser keeps the refresh token the
+ * server has already spent, the next request cannot refresh with it, and the
+ * visitor is bounced to the login page — where, inside Supabase's few-second
+ * reuse window, the same stale token works again, so they are bounced back.
+ *
+ * That cycle is two hops long and ends with "too many redirects". It only
+ * starts when an access token expires, which is why it looks random: an hour
+ * into a shift, mid-delivery, for no reason anyone can point at.
+ */
+export function redirectWithSession(session: SessionInfo, url: URL): NextResponse {
+  const redirect = NextResponse.redirect(url);
+  for (const cookie of session.response.cookies.getAll()) redirect.cookies.set(cookie);
+  return redirect;
+}

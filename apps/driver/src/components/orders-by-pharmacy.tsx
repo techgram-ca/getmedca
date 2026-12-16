@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
 import {
-  Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, SLIDE_ITEM, SlideRail, cn, toast,
+  Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, SlideRail, cn, slideItem, toast,
 } from "@getmed/ui";
 import { pickUpAll, startDeliveriesAction } from "@/lib/actions/route";
 import { directionsUrl } from "@/lib/maps";
@@ -116,7 +116,7 @@ export function OrdersByPharmacy({
           <div className="overflow-hidden rounded-2xl border border-warning-500/40 bg-warning-100">
             <SlideRail count={delivering.length} tone="active">
               {delivering.map((o) => (
-                <div key={o.id} className={cn(SLIDE_ITEM, "flex flex-col rounded-xl border border-warning-500/30 bg-white p-3")}>
+                <div key={o.id} className={cn(slideItem(delivering.length), "flex flex-col rounded-xl border border-warning-500/30 bg-white p-3")}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink-500">
                       <Store className="size-3 shrink-0" />
@@ -167,7 +167,7 @@ export function OrdersByPharmacy({
 
                 <SlideRail count={g.orders.length}>
                   {g.orders.map((o) => (
-                    <div key={o.id} className={cn(SLIDE_ITEM, "rounded-xl border border-ink-200 p-3")}>
+                    <div key={o.id} className={cn(slideItem(g.orders.length), "rounded-xl border border-ink-200 p-3")}>
                       <Delivery order={o} slots={slotsFor(g.orders)} />
                     </div>
                   ))}
@@ -298,13 +298,24 @@ function slotsFor(orders: DriverOrder[]) {
   };
 }
 
+/**
+ * A delivery, address first.
+ *
+ * The address is the thing a driver is navigating to and the thing they read
+ * at a door, so it is the biggest line on the card; the patient's name is
+ * what they say when somebody opens it, which needs to be legible rather
+ * than prominent. It used to be the other way round, which put the largest
+ * type on the one piece of information that never decides where to drive.
+ */
 function Delivery({ order, slots }: { order: DriverOrder; slots: ReturnType<typeof slotsFor> }) {
   return (
     <>
-      <span className="block text-sm font-medium text-ink-900">{order.patientName}</span>
-      <span className="mt-0.5 flex min-h-8 items-start gap-1 text-xs text-ink-500">
-        <MapPin className="mt-0.5 size-3 shrink-0" />
+      <span className="flex items-start gap-1.5 text-[15px] font-semibold leading-snug text-ink-950">
+        <MapPin className="mt-1 size-3.5 shrink-0 text-ink-400" />
         <span className="line-clamp-2">{order.address}</span>
+      </span>
+      <span className="mt-1 block truncate text-[11px] font-medium uppercase tracking-wide text-ink-500">
+        {order.patientName}
       </span>
       {slots.notes ? (
         <span className="mt-1 line-clamp-2 block min-h-8 text-xs italic text-ink-500" title={order.notes ?? undefined}>

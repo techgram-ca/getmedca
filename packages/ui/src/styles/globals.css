@@ -94,6 +94,15 @@
     from { opacity: 0; transform: translateY(28px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  /* The navigation bar: a short sweep across the top, repeated, rather than
+     a fake percentage. Nothing here knows how far along a navigation is, and
+     a progress bar that invents one is worse than one that only says "still
+     going". */
+  @keyframes getmed-nav-sweep {
+    0%   { transform: translateX(-100%); }
+    100% { transform: translateX(350%); }
+  }
+
   @keyframes shimmer {
     100% { transform: translateX(100%); }
   }
