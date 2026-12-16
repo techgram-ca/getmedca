@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { ExternalLink } from "lucide-react";
-import { AddressAutocomplete, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, Textarea, toast } from "@getmed/ui";
+import { AddressAutocomplete, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, PHONE_HINT, PhoneInput, Textarea, toast } from "@getmed/ui";
 import { DEFAULT_THEME_COLOR } from "@getmed/core/theme";
 import { saveProfile } from "@/lib/actions/profile";
 import type { ProfileData } from "@/lib/load-profile";
@@ -59,7 +59,7 @@ export function ProfileForm({ data, patientUrl, signInEmail }: { data: ProfileDa
           <Field label="Address" htmlFor="address" required className="sm:col-span-2">
             <AddressAutocomplete id="address" value={addressText} onChange={setAddressText} onSelect={(a) => { setF((s) => ({ ...s, addressLine: a.line, city: a.city ?? "", postalCode: a.postalCode ?? "", lat: a.lat ?? null, lng: a.lng ?? null })); }} />
           </Field>
-          <Field label="Phone" htmlFor="phone" required><Input id="phone" type="tel" value={f.phone} onChange={(e) => up("phone", e.target.value)} required /></Field>
+          <Field label="Phone" htmlFor="phone" required hint={PHONE_HINT}><PhoneInput id="phone" value={f.phone} onChange={(e) => up("phone", e.target.value)} required /></Field>
           <Field
             label="Email for orders and patients"
             htmlFor="email"

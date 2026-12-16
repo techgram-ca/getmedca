@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dateInputValue, dayBounds, defaultDateWindow, isOnLocalDay, pharmacySlug } from "./format.ts";
+import { dateInputValue, dayBounds, defaultDateWindow, isOnLocalDay, normalizePhone, pharmacySlug } from "./format";
 
 test("the default window is today and the four days before it", () => {
   const w = defaultDateWindow(5, new Date("2026-09-30T14:00:00"));
@@ -63,4 +63,27 @@ test("a very long name cannot push the postal code out of the slug", () => {
   assert.ok(slug.endsWith("-m5v3a8"), `postal code missing from ${slug}`);
   assert.ok(slug.length <= 60, `slug too long: ${slug.length}`);
   assert.ok(!slug.includes("--"), "no doubled separator where the name was cut");
+});
+
+test("a Canadian mobile is stored one way, however it is typed", () => {
+  // Every form writes +1XXXXXXXXXX, so the same person entered at a counter
+  // and entered on an order is one record rather than two.
+  for (const typed of [
+    "4165551234",
+    "416 555 1234",
+    "(416) 555-1234",
+    "416-555-1234",
+    "416.555.1234",
+    "+1 416 555 1234",
+    "1-416-555-1234",
+    "  4165551234  ",
+  ]) {
+    assert.equal(normalizePhone(typed), "+14165551234", typed);
+  }
+});
+
+test("anything that is not ten digits is refused, not guessed at", () => {
+  for (const bad of ["", "416555123", "41655512345", "2-416-555-1234", "abc", "+44 20 7946 0000"]) {
+    assert.equal(normalizePhone(bad), null, bad);
+  }
 });
