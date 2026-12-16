@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Plus, Trash2, Truck } from "lucide-react";
 import { businessDay, formatCurrency } from "@getmed/core/format";
+import type { PatientOption } from "@getmed/core/patients";
 import {
   AddressAutocomplete,
   Button,
@@ -24,6 +25,7 @@ import {
 } from "@getmed/ui";
 import { createManualOrdersAction } from "@/lib/actions/orders";
 import { DeliveryQuote } from "./delivery-quote";
+import { PatientPicker } from "./patient-picker";
 import { useAddressQuotes } from "@/lib/use-address-quotes";
 
 /** The earliest day the date picker offers. */
@@ -31,6 +33,8 @@ const today = businessDay();
 
 type Row = {
   key: number;
+  /** The saved patient this order is for, once one has been chosen. */
+  patient: PatientOption | null;
   orderType: "new" | "otc";
   patientName: string;
   patientPhone: string;
@@ -50,7 +54,7 @@ type Row = {
 
 let nextKey = 1;
 const blank = (): Row => ({
-  key: nextKey++, orderType: "new", patientName: "", patientPhone: "", patientDob: "", scheduledFor: "", collectPrescription: false, addressText: "", address: null,
+  key: nextKey++, patient: null, orderType: "new", patientName: "", patientPhone: "", patientDob: "", scheduledFor: "", collectPrescription: false, addressText: "", address: null,
   deliveryNotes: "", allergies: "", consentConfirmed: false,
   requiresRefrigeration: false, hasNarcotics: false, cashToCollect: "",
 });
@@ -108,6 +112,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
       const r = await createManualOrdersAction({
         orders: rows.map((row) => ({
           orderType: row.orderType,
+          patientId: row.patient?.id ?? null,
           patientName: row.patientName,
           patientPhone: row.patientPhone,
           patientDob: row.patientDob,
@@ -157,6 +162,47 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                     <legend className="text-sm font-semibold">Order {i + 1}</legend>
                     {rows.length > 1 ? <Button type="button" size="sm" variant="ghost" className="text-danger-500" onClick={() => setRows((rs) => rs.filter((_, idx) => idx !== i))}><Trash2 /> Remove</Button> : null}
                   </div>
+                  {/* Search first, with no mode to choose. Two buttons
+                      asking "existing or new?" make somebody decide before
+                      they know the answer — they do not find out whether a
+                      patient is on file until they have searched. So the
+                      search is always there, and the fields below are always
+                      there: pick somebody and they fill in, or type and the
+                      server saves them on submit. Either way there is
+                      nothing to get wrong. */}
+                  <Field
+                    label="Patient"
+                    htmlFor={`patient-${row.key}`}
+                    className="mb-3"
+                    hint="Search someone you have delivered to before, or just fill in the details below — they are saved for next time."
+                  >
+                    <PatientPicker
+                      id={`patient-${row.key}`}
+                      selected={row.patient}
+                      onSelect={(pt) =>
+                        update(i, {
+                          patient: pt,
+                          patientName: pt.name,
+                          patientPhone: pt.phone,
+                          patientDob: pt.dob ?? "",
+                          // Only when there is one to carry: a saved patient
+                          // with no address on file must not blank out an
+                          // address already typed into this row.
+                          ...(pt.address_line
+                            ? {
+                                addressText: [pt.address_line, pt.city, pt.postal_code].filter(Boolean).join(", "),
+                                // Cleared on purpose. The text is a starting
+                                // point, not a priced address: it has no
+                                // coordinates until it is picked from the
+                                // suggestions.
+                                address: null,
+                              }
+                            : {}),
+                        })
+                      }
+                      onClear={() => update(i, { patient: null, patientName: "", patientPhone: "", patientDob: "" })}
+                    />
+                  </Field>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label="Patient name" htmlFor={`patientName-${row.key}`} required error={fe("patientName")}>
                       <Input id={`patientName-${row.key}`} value={row.patientName} onChange={(e) => update(i, { patientName: e.target.value })} invalid={!!fe("patientName")} />

@@ -9,6 +9,7 @@ import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
 import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
 import { dispatchPush } from "../notifications/dispatch-push";
+import { savePatient } from "../patients";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
 import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
@@ -255,6 +256,8 @@ export async function activateOrder(orderId: string, ctx: Ctx = {}): Promise<Ord
 
 export type ManualOrderInput = {
   orderType: "new" | "transfer" | "otc";
+  /** The pharmacy's saved patient, where this was ordered for one. */
+  patientId?: string | null;
   patientName: string;
   patientPhone: string;
   patientDob?: string | null;
@@ -320,6 +323,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
     throw new AppError("Enter the delivery price for this order");
   }
 
+  const patientId = await linkPatient(db, input.pharmacyId, input);
   const now = new Date().toISOString();
   const a = input.deliveryAddress;
   const fee = round2(input.deliveryFee);
@@ -349,6 +353,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       requires_refrigeration: input.requiresRefrigeration ?? false,
       has_narcotics: input.hasNarcotics ?? false,
       collect_prescription: input.collectPrescription ?? false,
+      patient_id: patientId,
       cash_to_collect: input.cashToCollect ?? null,
       transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
       transfer_from_phone: input.transferFromPhone || null,
@@ -426,10 +431,47 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
  * same moment it became ready, and anything measuring acceptance would
  * otherwise read a manual order as never accepted at all.
  */
+/**
+ * The saved patient this order belongs to, creating or updating it.
+ *
+ * Done here rather than in the form so that it cannot be got wrong. A
+ * pharmacist who typed the details of somebody already on file gets neither
+ * a duplicate nor an error: savePatient matches on the person key and
+ * updates. One who picked from the dropdown gets that record, with the
+ * address and date of birth refreshed from what they just sent.
+ *
+ * Never fatal. A patient record is a convenience for the next order; an
+ * order that failed to place because the address book could not be written
+ * is a delivery that did not happen.
+ */
+async function linkPatient(db: ServiceClient, pharmacyId: string, input: ManualOrderInput): Promise<string | null> {
+  try {
+    const a = input.deliveryAddress;
+    const patient = await savePatient(
+      db,
+      pharmacyId,
+      {
+        name: input.patientName,
+        phone: input.patientPhone,
+        dob: input.patientDob ?? null,
+        addressLine: a.line,
+        city: a.city ?? null,
+        postalCode: a.postalCode ?? null,
+      },
+      input.patientId ?? undefined,
+    );
+    return patient.id;
+  } catch (err) {
+    console.error("[orders] patient not saved", err instanceof Error ? err.message : err);
+    return input.patientId ?? null;
+  }
+}
+
 export async function createManualOrder(pharmacyId: string, userId: string, input: ManualOrderInput, ctx: Ctx = {}): Promise<OrderRow> {
   const db = dbOf(ctx);
   const pharmacy = await loadPharmacy(db, pharmacyId);
   if (!pharmacy) throw new NotFoundError("Pharmacy not found");
+  const patientId = await linkPatient(db, pharmacyId, input);
   const now = new Date().toISOString();
   const a = input.deliveryAddress;
   const { data, error } = await db
@@ -457,6 +499,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       requires_refrigeration: input.requiresRefrigeration ?? false,
       has_narcotics: input.hasNarcotics ?? false,
       collect_prescription: input.collectPrescription ?? false,
+      patient_id: patientId,
       cash_to_collect: input.cashToCollect ?? null,
       transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
       transfer_from_phone: input.transferFromPhone || null,

@@ -8,6 +8,12 @@ const MAX_DAYS_AHEAD = 60;
 /** One row of the pharmacy's "Add order" form. Several rows may be submitted at once. */
 export const manualOrderRowSchema = z.object({
   orderType: z.enum(["new", "transfer", "otc"]),
+  /**
+   * The saved patient this is for, when one was chosen from the dropdown.
+   * Null when the details were typed, which is what tells the server to save
+   * them as a new patient afterwards.
+   */
+  patientId: z.string().uuid().nullable().optional(),
   patientName: z.string().trim().min(2, "Enter the patient's name").max(120),
   patientPhone: phoneSchema,
   patientDob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").optional().or(z.literal("")),
