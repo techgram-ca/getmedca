@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Pencil, Plus, Trash2, UserRound } from "lucide-react";
-import { formatDate } from "@getmed/core/format";
+import { formatDateOnly } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
 import {
-  Alert, Button, Card, CardContent, Dialog, DialogContent, EmptyState, Field, FormError, Input, Textarea, toast,
+  AddressAutocomplete, Alert, Button, Card, CardContent, Dialog, DialogContent, EmptyState, Field, FormError,
+  Input, Textarea, toast, type AddressValue,
 } from "@getmed/ui";
 import { deletePatientAction, savePatientAction } from "@/lib/actions/patients";
 
@@ -15,22 +16,24 @@ type Draft = {
   name: string;
   phone: string;
   dob: string;
-  addressLine: string;
-  city: string;
-  postalCode: string;
+  /** What is in the box. Only what was picked from the list is kept. */
+  addressText: string;
+  address: AddressValue | null;
   notes: string;
 };
 
-const blank = (): Draft => ({ name: "", phone: "", dob: "", addressLine: "", city: "", postalCode: "", notes: "" });
+const blank = (): Draft => ({ name: "", phone: "", dob: "", addressText: "", address: null, notes: "" });
 
 const toDraft = (p: PatientOption): Draft => ({
   id: p.id,
   name: p.name,
   phone: p.phone,
   dob: p.dob ?? "",
-  addressLine: p.address_line ?? "",
-  city: p.city ?? "",
-  postalCode: p.postal_code ?? "",
+  addressText: [p.address_line, p.city, p.postal_code].filter(Boolean).join(", "),
+  // What is on file came from a picked address once; re-opening the form
+  // does not re-pick it, so leaving this null means an untouched address is
+  // sent back unchanged below rather than being half-rewritten.
+  address: null,
   notes: p.notes ?? "",
 });
 
@@ -56,7 +59,22 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
     start(async () => {
       if (!editing) return;
       setError(null);
-      const r = await savePatientAction(editing);
+      const picked = editing.address;
+      const r = await savePatientAction({
+        id: editing.id,
+        name: editing.name,
+        phone: editing.phone,
+        dob: editing.dob,
+        // Only a picked address is sent. Typing into the box without
+        // choosing leaves the saved address alone rather than replacing a
+        // good one with free text nobody can route to.
+        ...(picked
+          ? { addressLine: picked.line, city: picked.city ?? "", postalCode: picked.postalCode ?? "" }
+          : editing.addressText.trim() === ""
+            ? { addressLine: "", city: "", postalCode: "" }
+            : {}),
+        notes: editing.notes,
+      });
       if (!r.ok) {
         setError(r.error);
         return;
@@ -111,7 +129,7 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                   <p className="font-semibold text-ink-950">{p.name}</p>
                   <p className="text-sm text-ink-600">
                     {p.phone}
-                    {p.dob ? <span className="text-ink-400"> · born {formatDate(p.dob)}</span> : null}
+                    {p.dob ? <span className="text-ink-400"> · born {formatDateOnly(p.dob)}</span> : null}
                   </p>
                   {p.address_line ? (
                     <p className="mt-0.5 text-xs text-ink-500">
@@ -152,14 +170,24 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                 <Field label="Date of birth" htmlFor="p-dob" optional>
                   <Input id="p-dob" type="date" value={editing.dob} onChange={(e) => setEditing({ ...editing, dob: e.target.value })} />
                 </Field>
-                <Field label="Postal code" htmlFor="p-postal" optional>
-                  <Input id="p-postal" value={editing.postalCode} onChange={(e) => setEditing({ ...editing, postalCode: e.target.value })} maxLength={10} />
-                </Field>
-                <Field label="Address" htmlFor="p-address" optional className="sm:col-span-2">
-                  <Input id="p-address" value={editing.addressLine} onChange={(e) => setEditing({ ...editing, addressLine: e.target.value })} maxLength={300} />
-                </Field>
-                <Field label="City" htmlFor="p-city" optional>
-                  <Input id="p-city" value={editing.city} onChange={(e) => setEditing({ ...editing, city: e.target.value })} maxLength={120} />
+                {/* Picked from the list, never typed. City and postal code
+                    come with it, so asking for them separately only created
+                    a way for the three to disagree — and an address that
+                    cannot be priced or routed is one a driver cannot find. */}
+                <Field
+                  label="Address"
+                  htmlFor="p-address"
+                  optional
+                  className="sm:col-span-2"
+                  hint="Choose from the suggestions so it matches what a driver is given."
+                >
+                  <AddressAutocomplete
+                    id="p-address"
+                    value={editing.addressText}
+                    onChange={(t) => setEditing({ ...editing, addressText: t, address: null })}
+                    onSelect={(a) => setEditing({ ...editing, addressText: a.full ?? a.line, address: a })}
+                    placeholder="Street address, city"
+                  />
                 </Field>
               </div>
               <Field label="Notes" htmlFor="p-notes" optional hint="For your counter. Never write clinical details here.">

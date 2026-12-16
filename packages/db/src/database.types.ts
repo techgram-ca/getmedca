@@ -643,8 +643,13 @@ export type PatientRow = {
   updated_at: string;
 };
 
-export type PatientInsert = Omit<PatientRow, "id" | "created_at" | "updated_at"> &
-  Partial<Pick<PatientRow, "id" | "created_at" | "updated_at">>;
+/**
+ * Name, phone and the pharmacy are required; everything else is optional on
+ * the way in, so a caller that knows only those three does not have to send
+ * five nulls to say so.
+ */
+export type PatientInsert = Pick<PatientRow, "pharmacy_id" | "name" | "phone"> &
+  Partial<Omit<PatientRow, "pharmacy_id" | "name" | "phone">>;
 
 export type PlatformSettingsRow = {
   id: number;

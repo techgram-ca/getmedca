@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { UserRound } from "lucide-react";
-import { formatDate } from "@getmed/core/format";
+import { formatDateOnly } from "@getmed/core/format";
 import type { AdminPatientRow } from "@getmed/core/patients";
 import { Button, EmptyState, FilterSelect, Input, Table, TBody, TD, TH, THead, TR, useDebounce } from "@getmed/ui";
 
@@ -95,10 +95,10 @@ export function AdminPatients({
               <TR key={p.id}>
                 <TD className="font-medium text-ink-950">{p.name}</TD>
                 <TD>{p.phone}</TD>
-                <TD>{p.dob ? formatDate(p.dob) : "—"}</TD>
+                <TD>{p.dob ? formatDateOnly(p.dob) : "—"}</TD>
                 <TD className="text-ink-600">{[p.address_line, p.city, p.postal_code].filter(Boolean).join(", ") || "—"}</TD>
                 <TD>{p.pharmacy?.name ?? "—"}</TD>
-                <TD className="text-ink-500">{formatDate(p.created_at)}</TD>
+                <TD className="text-ink-500">{formatDateOnly(p.created_at)}</TD>
               </TR>
             ))}
           </TBody>

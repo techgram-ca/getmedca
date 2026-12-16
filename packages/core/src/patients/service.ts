@@ -95,20 +95,31 @@ export async function getPatient(db: ServiceClient, pharmacyId: string, id: stri
   return data ?? null;
 }
 
-function normalize(input: PatientInput) {
+/**
+ * The row to write, with "not mentioned" and "cleared" kept apart.
+ *
+ * A field left out of the input is absent from the result; a field sent as
+ * an empty string is null. Collapsing the two is how an edit that only
+ * meant to fix a phone number wipes the address off the record — the form
+ * sends what it changed, and everything it did not send would be read as a
+ * deletion.
+ */
+export function patientPatch(input: PatientInput) {
   const name = clean(input.name, 150);
   const phone = clean(input.phone, 30);
   if (!name) throw new AppError("A patient needs a name");
   if (!phone) throw new AppError("A patient needs a phone number");
-  return {
-    name,
-    phone,
-    dob: clean(input.dob, 10),
-    address_line: clean(input.addressLine, 300),
-    city: clean(input.city, 120),
-    postal_code: clean(input.postalCode, 10),
-    notes: clean(input.notes, 1000),
+  const row: Partial<PatientRow> & { name: string; phone: string } = { name, phone };
+  const put = (key: "dob" | "address_line" | "city" | "postal_code" | "notes", value: string | null | undefined, max: number) => {
+    if (value === undefined) return;
+    row[key] = clean(value, max);
   };
+  put("dob", input.dob, 10);
+  put("address_line", input.addressLine, 300);
+  put("city", input.city, 120);
+  put("postal_code", input.postalCode, 10);
+  put("notes", input.notes, 1000);
+  return row;
 }
 
 /** The patient already on file for this exact person, if there is one. */
@@ -147,7 +158,7 @@ export async function savePatient(
   input: PatientInput,
   id?: string,
 ): Promise<PatientOption> {
-  const row = normalize(input);
+  const row = patientPatch(input);
 
   if (id) {
     const { data, error } = await db
@@ -166,7 +177,10 @@ export async function savePatient(
   if (existing) {
     const patch: Partial<PatientRow> = { name: row.name };
     for (const key of ["dob", "address_line", "city", "postal_code", "notes"] as const) {
-      if (row[key] != null) patch[key] = row[key];
+      // Only a filled value. On this path the caller is placing an order,
+      // not editing a record: leaving the date of birth blank today is not
+      // a statement that the one on file is wrong.
+      if (row[key]) patch[key] = row[key];
     }
     const { data, error } = await db
       .from("patients")
