@@ -410,9 +410,13 @@ function SortableStop({
         </button>
         <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-sm font-bold ${tone}`}>{position}</span>
         <div className="min-w-0 flex-1">
+          {/* The address leads, because that is what the driver is about to
+              drive to. A pickup has no patient, so its name line is the
+              pharmacy's. */}
           <div className="flex items-start justify-between gap-2">
-            <p className="font-semibold text-ink-950">
-              {stop.kind === "delivery" ? (stop.patientName ?? stop.label) : stop.label}
+            <p className="flex min-w-0 items-start gap-1.5 text-[15px] font-semibold leading-snug text-ink-950">
+              <MapPin className="mt-1 size-3.5 shrink-0 text-ink-400" />
+              <span className="line-clamp-2">{stop.addressLine ?? "No address on file"}</span>
             </p>
             {stop.kind === "delivery" && stop.bagNumber != null ? (
               <Badge tone="brand" className="shrink-0" title="The number written on the bag">
@@ -422,9 +426,8 @@ function SortableStop({
               <Badge tone="warning" className="shrink-0">{stop.parcelCount} to collect</Badge>
             ) : null}
           </div>
-          <p className="mt-0.5 flex items-start gap-1 text-xs text-ink-500">
-            <MapPin className="mt-0.5 size-3 shrink-0" />
-            <span>{stop.addressLine ?? "No address on file"}</span>
+          <p className="mt-1 truncate text-[11px] font-medium uppercase tracking-wide text-ink-500">
+            {stop.kind === "delivery" ? (stop.patientName ?? stop.label) : stop.label}
           </p>
           <HandlingBadges
             className="mt-2"

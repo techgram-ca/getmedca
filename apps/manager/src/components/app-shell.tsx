@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useTransition } from "react";
 import { ClipboardList, Map, Settings, Truck } from "lucide-react";
-import { RefreshButton, cn } from "@getmed/ui";
+import { NavProgress, PullToRefresh, RefreshButton, cn } from "@getmed/ui";
 
 const TABS = [
   { href: "/", label: "Tasks", icon: ClipboardList },
@@ -29,8 +30,13 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  // The transition is what knows when the server has answered; the pull
+  // indicator spins off its pending flag rather than off the call returning.
+  const [refreshing, startTransition] = useTransition();
+  const refresh = () => startTransition(() => router.refresh());
   return (
     <div className="flex min-h-screen flex-col">
+      <NavProgress pathname={pathname} />
       <header className="sticky top-0 z-20 bg-brand-600 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -38,7 +44,7 @@ export function AppShell({
             <p className="truncate font-semibold">{managerName}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <RefreshButton loadedAt={loadedAt} onRefresh={() => router.refresh()} />
+            <RefreshButton loadedAt={loadedAt} onRefresh={refresh} />
             <Link
               href="/settings"
               aria-label="Settings"
@@ -50,7 +56,9 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="flex-1 pb-[max(5rem,calc(4.5rem+env(safe-area-inset-bottom)))]">{children}</main>
+      <main className="flex-1 pb-[max(5rem,calc(4.5rem+env(safe-area-inset-bottom)))]">
+        <PullToRefresh onRefresh={refresh} refreshing={refreshing}>{children}</PullToRefresh>
+      </main>
 
       <nav
         aria-label="Sections"

@@ -5,10 +5,17 @@ import { cn } from "../lib/cn";
 
 /**
  * The classes every card in a rail wears: equal width, no shrinking, snapping
- * to the left edge. Under full width on purpose, so the next card peeks in
- * and the row reads as a row.
+ * to the left edge.
+ *
+ * Under full width on purpose, so the next card peeks in and the row reads as
+ * a row. `slideItem(count)` drops that for a rail of one: there is no next
+ * card to hint at, and the gap left for it is just a strip of empty card.
  */
 export const SLIDE_ITEM = "w-[85%] shrink-0 snap-start";
+
+export function slideItem(count: number): string {
+  return count > 1 ? SLIDE_ITEM : "w-full shrink-0 snap-start";
+}
 
 /**
  * Which colour the active dot is. `brand` is the ordinary row; `active` marks
