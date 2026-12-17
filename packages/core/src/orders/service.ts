@@ -258,6 +258,8 @@ export type ManualOrderInput = {
   orderType: "new" | "transfer" | "otc";
   /** The pharmacy's saved patient, where this was ordered for one. */
   patientId?: string | null;
+  /** The pharmacy attests the patient agreed to be texted about this. */
+  consentConfirmed?: boolean;
   patientName: string;
   patientPhone: string;
   patientDob?: string | null;
@@ -459,6 +461,10 @@ async function linkPatient(db: ServiceClient, pharmacyId: string, input: ManualO
         postalCode: a.postalCode ?? null,
         lat: a.lat ?? null,
         lng: a.lng ?? null,
+        // The pharmacist confirmed it on this order, so the patient has it
+        // on file for the next one rather than being asked again from
+        // scratch every time.
+        smsConsent: input.consentConfirmed === true ? true : undefined,
       },
       input.patientId ?? undefined,
     );

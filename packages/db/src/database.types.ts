@@ -641,6 +641,8 @@ export type PatientRow = {
   /** From the picked address. Null means text only, and it must be re-picked. */
   lat: number | null;
   lng: number | null;
+  /** When they agreed to SMS updates. Null means no consent on file. */
+  sms_consent_at: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

@@ -63,3 +63,20 @@ test("values are trimmed and capped to their columns", () => {
   assert.equal(patch.phone, "416");
   assert.equal(patch.notes?.length, 1000);
 });
+
+test("consent is stamped when given and cleared when withdrawn", () => {
+  const given = patientPatch({ name: "A B", phone: "4165551234", smsConsent: true });
+  assert.ok(given.sms_consent_at, "a moment, not a flag");
+  assert.ok(!Number.isNaN(Date.parse(given.sms_consent_at!)));
+
+  const withdrawn = patientPatch({ name: "A B", phone: "4165551234", smsConsent: false });
+  assert.equal(withdrawn.sms_consent_at, null);
+});
+
+test("saying nothing about consent is not withdrawing it", () => {
+  // An order placed before this field existed, or any caller that simply
+  // does not mention it, must leave what is on file alone. Writing null
+  // here would silently revoke a consent nobody withdrew.
+  const patch = patientPatch({ name: "A B", phone: "4165551234" });
+  assert.ok(!("sms_consent_at" in patch), "untouched, not nulled");
+});

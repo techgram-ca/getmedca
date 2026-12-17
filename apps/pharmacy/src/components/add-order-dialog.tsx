@@ -168,6 +168,10 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                           patientName: pt.name,
                           patientPhone: nationalDigits(pt.phone),
                           patientDob: pt.dob ?? "",
+                          // Already on file, so it starts ticked. Still a
+                          // box the pharmacist can untick: this order is
+                          // theirs to attest to, not the record's.
+                          consentConfirmed: pt.sms_consent_at != null,
                           // Only when there is one to carry: a saved patient
                           // with no address on file must not blank out an
                           // address already typed into this row.

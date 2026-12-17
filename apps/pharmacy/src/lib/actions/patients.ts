@@ -27,6 +27,7 @@ const patientSchema = z.object({
   postalCode: z.string().trim().max(10).optional().or(z.literal("")),
   lat: z.number().nullable().optional(),
   lng: z.number().nullable().optional(),
+  smsConsent: z.boolean().optional(),
   notes: z.string().trim().max(1000).optional().or(z.literal("")),
 });
 
