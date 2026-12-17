@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Menu, Phone, X } from "lucide-react";
 import { Avatar, Button, PoweredByGetMed, cn } from "@getmed/ui";
@@ -33,17 +34,47 @@ export function PharmacyHeader({
   preview?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
   const href = orderHref ?? `/order/new?pharmacyId=${pharmacy.id}`;
+  const home = `/p/${pharmacy.slug}`;
+
+  // The pharmacy's own name goes to the pharmacy's own page — and when that
+  // is the page you are already on, back to the top of it rather than a
+  // navigation that appears to do nothing. Still a real link, so it can be
+  // opened in a new tab and works before the page is interactive.
+  const toTop = (e: React.MouseEvent) => {
+    if (pathname !== home) return;
+    e.preventDefault();
+    setOpen(false);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  };
+
   return (
     <header className="sticky top-0 z-50 border-b border-ink-200 bg-white/92 backdrop-blur-[16px]">
       <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-6">
-        <Link href={`/p/${pharmacy.slug}`} className="flex min-w-0 items-center gap-3 no-underline">
-          <Avatar src={pharmacy.logoUrl} name={pharmacy.name} size={40} className="shrink-0 rounded-xl" />
+        {/* Two destinations, so two links: the pharmacy's mark and name lead
+            to the pharmacy, the GetMed credit under them leads to GetMed.
+            One cannot be nested inside the other. The logo repeats the name
+            link, so it is kept out of the accessibility tree rather than
+            read out twice. */}
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href={home} onClick={toTop} tabIndex={-1} aria-hidden="true" className="shrink-0">
+            <Avatar src={pharmacy.logoUrl} name={pharmacy.name} size={40} className="rounded-xl" />
+          </Link>
           <span className="min-w-0">
-            <span className="block truncate text-[1.05rem] font-extrabold tracking-tight text-ink-950">{pharmacy.name}</span>
-            <PoweredByGetMed className="hidden sm:inline-flex" />
+            <Link
+              href={home}
+              onClick={toTop}
+              className="block truncate text-[1.05rem] font-extrabold tracking-tight text-ink-950 no-underline"
+            >
+              {pharmacy.name}
+            </Link>
+            <Link href="/" className="hidden no-underline sm:inline-flex" title="GetMed">
+              <PoweredByGetMed className="transition-colors hover:text-ink-600" />
+            </Link>
           </span>
-        </Link>
+        </div>
 
         <nav className="hidden items-center gap-6 md:flex" aria-label="Pharmacy">
           {links.map((l) => (
