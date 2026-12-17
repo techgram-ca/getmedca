@@ -3,9 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Pencil, Plus, Trash2, UserRound } from "lucide-react";
-import { formatDateOnly } from "@getmed/core/format";
+import { formatDateOnly, nationalDigits } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
-import { AddressAutocomplete, Alert, Button, Card, CardContent, Dialog, DialogContent, EmptyState, Field, FormError, Input, isPhoneComplete, PHONE_HINT, PhoneInput, Textarea, toast, type AddressValue } from "@getmed/ui";
+import { AddressAutocomplete, Alert, Button, Card, CardContent, Checkbox, Dialog, DialogContent, EmptyState, Field, FormError, Input, isPhoneComplete, PHONE_HINT, PhoneInput, Textarea, toast, type AddressValue } from "@getmed/ui";
 import { deletePatientAction, savePatientAction } from "@/lib/actions/patients";
 
 type Draft = {
@@ -16,21 +16,23 @@ type Draft = {
   /** What is in the box. Only what was picked from the list is kept. */
   addressText: string;
   address: AddressValue | null;
+  smsConsent: boolean;
   notes: string;
 };
 
-const blank = (): Draft => ({ name: "", phone: "", dob: "", addressText: "", address: null, notes: "" });
+const blank = (): Draft => ({ name: "", phone: "", dob: "", addressText: "", address: null, smsConsent: false, notes: "" });
 
 const toDraft = (p: PatientOption): Draft => ({
   id: p.id,
   name: p.name,
-  phone: p.phone,
+  phone: nationalDigits(p.phone),
   dob: p.dob ?? "",
   addressText: [p.address_line, p.city, p.postal_code].filter(Boolean).join(", "),
   // What is on file came from a picked address once; re-opening the form
   // does not re-pick it, so leaving this null means an untouched address is
   // sent back unchanged below rather than being half-rewritten.
   address: null,
+  smsConsent: p.sms_consent_at != null,
   notes: p.notes ?? "",
 });
 
@@ -76,6 +78,7 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
           : editing.addressText.trim() === ""
             ? { addressLine: "", city: "", postalCode: "", lat: null, lng: null }
             : {}),
+        smsConsent: editing.smsConsent,
         notes: editing.notes,
       });
       if (!r.ok) {
@@ -186,7 +189,16 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                   htmlFor="p-address"
                   optional
                   className="sm:col-span-2"
-                  hint="Choose from the suggestions so it matches what a driver is given."
+                  // Instruction until it is done, confirmation afterwards. A
+                  // standing "choose from the suggestions" reads as a
+                  // complaint to somebody who just did.
+                  hint={
+                    editing.address
+                      ? "Picked — a driver gets this exact location."
+                      : editing.id && editing.addressText
+                        ? "On file already. Pick it again only if it has changed."
+                        : "Choose from the suggestions so it matches what a driver is given."
+                  }
                 >
                   <AddressAutocomplete
                     id="p-address"
@@ -197,6 +209,21 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                   />
                 </Field>
               </div>
+              {/* Kept on the patient so the next order starts from what
+                  they already said, instead of asking again every time. */}
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ink-200 p-3 text-sm">
+                <Checkbox
+                  checked={editing.smsConsent}
+                  onCheckedChange={(v) => setEditing({ ...editing, smsConsent: v === true })}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="font-medium text-ink-900">Agreed to delivery updates by text</span>
+                  <span className="mt-0.5 block text-ink-500">
+                    They said GetMed may text them about deliveries on this number. Leave unticked until they have.
+                  </span>
+                </span>
+              </label>
               <Field label="Notes" htmlFor="p-notes" optional hint="For your counter. Never write clinical details here.">
                 <Textarea id="p-notes" rows={2} value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} maxLength={1000} />
               </Field>

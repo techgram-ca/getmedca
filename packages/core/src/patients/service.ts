@@ -12,16 +12,25 @@ export type PatientInput = {
   /** Kept so a repeat order can be priced without re-picking the address. */
   lat?: number | null;
   lng?: number | null;
+  /**
+   * Whether they agree to SMS updates. True stamps the moment the first time
+   * it is given and leaves an earlier stamp alone; false clears it.
+   * Undefined says nothing either way, which is what an order placed before
+   * this existed means.
+   */
+  smsConsent?: boolean;
   notes?: string | null;
 };
 
 /** What the manual-order dropdown and the patients list both render. */
 export type PatientOption = Pick<
   PatientRow,
-  "id" | "name" | "phone" | "dob" | "address_line" | "city" | "postal_code" | "lat" | "lng" | "notes"
+  | "id" | "name" | "phone" | "dob" | "address_line" | "city" | "postal_code" | "lat" | "lng"
+  | "sms_consent_at" | "notes"
 >;
 
-export const PATIENT_COLUMNS = "id, name, phone, dob, address_line, city, postal_code, lat, lng, notes";
+export const PATIENT_COLUMNS =
+  "id, name, phone, dob, address_line, city, postal_code, lat, lng, sms_consent_at, notes";
 
 /**
  * The key two records have to share to be the same person.
@@ -129,6 +138,12 @@ export function patientPatch(input: PatientInput) {
     row.lat = input.lat ?? null;
     row.lng = input.lng ?? null;
   }
+  // Consent is a thing somebody said at a moment, so it is stamped when
+  // given and cleared when withdrawn. Saying nothing is not withdrawal:
+  // undefined leaves whatever is on file, which is what an order placed
+  // before this field existed means.
+  if (input.smsConsent === true) row.sms_consent_at = new Date().toISOString();
+  else if (input.smsConsent === false) row.sms_consent_at = null;
   return row;
 }
 
@@ -199,6 +214,12 @@ export async function savePatient(
       patch.lat = row.lat ?? null;
       patch.lng = row.lng ?? null;
     }
+    // On this path the caller is placing an order, not editing a record.
+    // Consent given today is recorded only if there is none already — the
+    // date that matters is the first one — and consent NOT given today
+    // never revokes what is on file, because an unticked box on one order
+    // is not somebody withdrawing.
+    if (row.sms_consent_at && !existing.sms_consent_at) patch.sms_consent_at = row.sms_consent_at;
     const { data, error } = await db
       .from("patients")
       .update(patch)

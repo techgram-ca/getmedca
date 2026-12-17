@@ -9,6 +9,7 @@ import { saveProfile } from "@/lib/actions/profile";
 import type { ProfileData } from "@/lib/load-profile";
 import { ThemeColorPicker } from "./theme-color-picker";
 import { UploadField } from "./upload-field";
+import { nationalDigits } from "@getmed/core/format";
 
 /**
  * Business details and branding.
@@ -32,7 +33,7 @@ export function ProfileForm({ data, patientUrl, signInEmail }: { data: ProfileDa
   const router = useRouter();
   const [pending, start] = useTransition();
   const [f, setF] = useState({
-    name: p.name ?? "", phone: p.phone ?? "", email: p.email ?? "", addressLine: p.address_line ?? "", city: p.city ?? "", postalCode: p.postal_code ?? "",
+    name: p.name ?? "", phone: nationalDigits(p.phone), email: p.email ?? "", addressLine: p.address_line ?? "", city: p.city ?? "", postalCode: p.postal_code ?? "",
     lat: null as number | null, lng: null as number | null, tagline: p.tagline ?? "", bio: p.bio ?? "",
     themeColor: p.theme_color ?? DEFAULT_THEME_COLOR,
   });

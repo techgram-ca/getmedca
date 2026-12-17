@@ -70,6 +70,7 @@ export async function createManualOrdersAction(input: unknown): Promise<ManualOr
         // name and phone, and where those did not match exactly it created a
         // second record for the same person.
         patientId: row.patientId ?? null,
+        consentConfirmed: row.consentConfirmed,
         patientName: row.patientName,
         patientPhone: row.patientPhone,
         patientDob: row.patientDob || null,
