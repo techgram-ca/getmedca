@@ -220,7 +220,7 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                 <span>
                   <span className="font-medium text-ink-900">Agreed to delivery updates by text</span>
                   <span className="mt-0.5 block text-ink-500">
-                    They said GetMed may text them about deliveries on this number. Leave unticked until they have.
+                    They said GetMed may text them about deliveries on this number.
                   </span>
                 </span>
               </label>

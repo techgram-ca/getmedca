@@ -118,12 +118,14 @@ export function PatientPicker({
                 )}
               >
                 <UserRound className="mt-0.5 size-4 shrink-0 text-ink-400" />
+                {/* Name and address only. A date of birth is for confirming
+                    who you are handing a prescription to, not for picking a
+                    row out of a list, and a dropdown of them put one on
+                    screen for every near-match of a search. */}
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-ink-900">{p.name}</span>
                   <span className="block truncate text-xs text-ink-500">
-                    {p.phone}
-                    {p.dob ? ` · born ${formatDateOnly(p.dob)}` : ""}
-                    {p.address_line ? ` · ${p.address_line}` : ""}
+                    {[p.address_line, p.city].filter(Boolean).join(", ") || "No address on file"}
                   </span>
                 </span>
               </button>
