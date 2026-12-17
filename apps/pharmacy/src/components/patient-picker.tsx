@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Search, UserRound, X } from "lucide-react";
-import { formatDateOnly } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
 import { Input, cn, useDebounce } from "@getmed/ui";
 import { searchPatientsAction } from "@/lib/actions/patients";
@@ -66,9 +65,11 @@ export function PatientPicker({
           <p className="flex items-center gap-1.5 text-sm font-semibold text-ink-950">
             <Check className="size-4 text-brand-700" /> {selected.name}
           </p>
-          <p className="mt-0.5 text-xs text-ink-600">
-            {selected.phone}
-            {selected.dob ? ` · born ${formatDateOnly(selected.dob)}` : ""}
+          {/* The address, like the dropdown above it: what confirms this is
+              the right person is where the parcel is going, and that is the
+              field about to be copied into the order. */}
+          <p className="mt-0.5 truncate text-xs text-ink-600">
+            {[selected.address_line, selected.city].filter(Boolean).join(", ") || "No address on file"}
           </p>
         </div>
         <button
@@ -118,12 +119,14 @@ export function PatientPicker({
                 )}
               >
                 <UserRound className="mt-0.5 size-4 shrink-0 text-ink-400" />
+                {/* Name and address only. A date of birth is for confirming
+                    who you are handing a prescription to, not for picking a
+                    row out of a list, and a dropdown of them put one on
+                    screen for every near-match of a search. */}
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-ink-900">{p.name}</span>
                   <span className="block truncate text-xs text-ink-500">
-                    {p.phone}
-                    {p.dob ? ` · born ${formatDateOnly(p.dob)}` : ""}
-                    {p.address_line ? ` · ${p.address_line}` : ""}
+                    {[p.address_line, p.city].filter(Boolean).join(", ") || "No address on file"}
                   </span>
                 </span>
               </button>
