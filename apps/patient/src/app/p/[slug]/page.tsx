@@ -88,8 +88,8 @@ export default async function PharmacyPage({ params, searchParams }: { params: P
 
   const navLinks = [
     { href: "#about", label: "About us" },
-    ...(p.pharmacists.length ? [{ href: "#team", label: "Our team" }] : []),
     ...(p.services.length ? [{ href: "#services", label: "Services" }] : []),
+    ...(p.pharmacists.length ? [{ href: "#team", label: "Our team" }] : []),
     { href: "#visit", label: "Visit us" },
   ];
 
@@ -253,20 +253,41 @@ export default async function PharmacyPage({ params, searchParams }: { params: P
         </div>
       </section>
 
-      {/* ── Team ─────────────────────────────────────────────── */}
-      {p.pharmacists.length ? (
-        <section id="team" className="scroll-mt-20 border-y border-ink-200 bg-brand-50 py-20">
+      {/* ── Consultation topics ──────────────────────────────── */}
+      {p.offers_consultation && p.issues.length ? (
+        <section className="border-y border-ink-200 bg-brand-50 py-16">
           <div className="mx-auto max-w-[1200px] px-6">
             <ScrollReveal>
-              <p className="mb-3 text-center text-xs font-bold uppercase tracking-widest text-brand-600">Our team</p>
-              <h2 className="text-center text-3xl font-extrabold tracking-tight text-ink-950">
-                {p.pharmacists.length === 1 ? "Meet your pharmacist" : "Meet your pharmacists"}
-              </h2>
-              <p className="mx-auto mt-3 max-w-[520px] text-center text-ink-500">
-                Real people you can call, not a call centre. We know our patients by name.
-              </p>
+              <div className="grid items-center gap-10 lg:grid-cols-[1fr_1.3fr]">
+                <div>
+                  <p className="mb-3 text-xs font-bold uppercase tracking-widest text-brand-600">Talk to us</p>
+                  <h2 className="text-3xl font-extrabold tracking-tight text-ink-950">We can help with more than prescriptions</h2>
+                  <p className="mt-3 leading-relaxed text-ink-500">
+                    Pick a topic and one of our pharmacists will call you back — usually the same day. No appointment, no booking fee.
+                  </p>
+                </div>
+                <ul className="flex flex-wrap gap-2">
+                  {p.issues.map((i) => (
+                    <li key={i.id}>
+                      {preview ? (
+                        <span className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-4 py-2 text-sm font-medium text-ink-400">
+                          <Stethoscope className="size-3.5 text-ink-400" />
+                          {i.name}
+                        </span>
+                      ) : (
+                      <Link
+                        href={`${consultHref}&issue=${i.slug}`}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 no-underline transition-soft hover:border-brand-600 hover:text-brand-700"
+                      >
+                        <Stethoscope className="size-3.5 text-brand-600" />
+                        {i.name}
+                      </Link>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </ScrollReveal>
-            <PharmacistGrid members={p.pharmacists} />
           </div>
         </section>
       ) : null}
@@ -313,41 +334,20 @@ export default async function PharmacyPage({ params, searchParams }: { params: P
         </section>
       ) : null}
 
-      {/* ── Consultation topics ──────────────────────────────── */}
-      {p.offers_consultation && p.issues.length ? (
-        <section className="border-y border-ink-200 bg-brand-50 py-16">
+      {/* ── Team ─────────────────────────────────────────────── */}
+      {p.pharmacists.length ? (
+        <section id="team" className="scroll-mt-20 border-y border-ink-200 bg-brand-50 py-20">
           <div className="mx-auto max-w-[1200px] px-6">
             <ScrollReveal>
-              <div className="grid items-center gap-10 lg:grid-cols-[1fr_1.3fr]">
-                <div>
-                  <p className="mb-3 text-xs font-bold uppercase tracking-widest text-brand-600">Talk to us</p>
-                  <h2 className="text-3xl font-extrabold tracking-tight text-ink-950">We can help with more than prescriptions</h2>
-                  <p className="mt-3 leading-relaxed text-ink-500">
-                    Pick a topic and one of our pharmacists will call you back — usually the same day. No appointment, no booking fee.
-                  </p>
-                </div>
-                <ul className="flex flex-wrap gap-2">
-                  {p.issues.map((i) => (
-                    <li key={i.id}>
-                      {preview ? (
-                        <span className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-4 py-2 text-sm font-medium text-ink-400">
-                          <Stethoscope className="size-3.5 text-ink-400" />
-                          {i.name}
-                        </span>
-                      ) : (
-                      <Link
-                        href={`${consultHref}&issue=${i.slug}`}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 no-underline transition-soft hover:border-brand-600 hover:text-brand-700"
-                      >
-                        <Stethoscope className="size-3.5 text-brand-600" />
-                        {i.name}
-                      </Link>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <p className="mb-3 text-center text-xs font-bold uppercase tracking-widest text-brand-600">Our team</p>
+              <h2 className="text-center text-3xl font-extrabold tracking-tight text-ink-950">
+                {p.pharmacists.length === 1 ? "Meet your pharmacist" : "Meet your pharmacists"}
+              </h2>
+              <p className="mx-auto mt-3 max-w-[520px] text-center text-ink-500">
+                Real people you can call, not a call centre. We know our patients by name.
+              </p>
             </ScrollReveal>
+            <PharmacistGrid members={p.pharmacists} />
           </div>
         </section>
       ) : null}
