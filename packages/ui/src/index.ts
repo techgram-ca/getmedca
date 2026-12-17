@@ -26,6 +26,7 @@ export * from "./components/table-filters";
 export * from "./components/consultations-table";
 export * from "./components/push-opt-in";
 export * from "./components/push-device";
+export * from "./components/phone-input";
 export * from "./components/refresh-button";
 export * from "./components/slide-rail";
 export * from "./components/nav-progress";

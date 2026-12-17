@@ -5,24 +5,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeftRight, ArrowRight, CheckCircle2, FileText, FileUp, Lock, MapPin, ShoppingBasket } from "lucide-react";
 import { isCompleteAddress } from "@getmed/core/validation";
 import type { FormFieldConfigRow } from "@getmed/db/types";
-import {
-  AddressAutocomplete,
-  Button,
-  Card,
-  CardContent,
-  Checkbox,
-  Field,
-  FormError,
-  FormErrorSummary,
-  Input,
-  LoadingOverlay,
-  Textarea,
-  Turnstile,
-  cn,
-  focusFirstError,
-  type AddressValue,
-  type FieldIssue,
-} from "@getmed/ui";
+import { AddressAutocomplete, Button, Card, CardContent, Checkbox, cn, Field, focusFirstError, FormError, FormErrorSummary, Input, LoadingOverlay, PHONE_HINT, PhoneInput, Textarea, Turnstile, type AddressValue, type FieldIssue } from "@getmed/ui";
 
 type Props = {
   pharmacy: { id: string; name: string; offersTransfer: boolean };
@@ -202,8 +185,8 @@ export function OrderForm({ pharmacy, config, initialAddress, initialCoords, ini
             <Field label="Date of birth" htmlFor="patientDob" required={required.has("patient_dob")} optional={!required.has("patient_dob")} error={fe("patientDob")}>
               <Input id="patientDob" name="patientDob" type="date" max={new Date().toISOString().slice(0, 10)} invalid={!!fe("patientDob")} />
             </Field>
-            <Field label="Mobile phone" htmlFor="patientPhone" required hint="We'll text a 6-digit code to verify." error={fe("patientPhone")}>
-              <Input id="patientPhone" name="patientPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder="(416) 555-0123" required invalid={!!fe("patientPhone")} />
+            <Field label="Mobile phone" htmlFor="patientPhone" required hint={`${PHONE_HINT} We'll text a 6-digit code to verify.`} error={fe("patientPhone")}>
+              <PhoneInput id="patientPhone" name="patientPhone" required invalid={!!fe("patientPhone")} />
             </Field>
           </div>
         </Section>

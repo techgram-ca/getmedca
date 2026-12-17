@@ -137,6 +137,16 @@ export function TaskBoard({
         </button>
       ) : null}
 
+      {/* At the top and the full width, rather than a circle floating over
+          the board. A floating button covers whichever card happens to be
+          under it, and this one scrolled with the list anyway, so it was
+          neither pinned nor out of the way. */}
+      <div className="px-3 pt-3">
+        <Button asChild variant="outline" className="w-full">
+          <Link href="/new"><Plus /> Add order</Link>
+        </Button>
+      </div>
+
       <div className="space-y-3 p-3">
         {tasks.length === 0 ? (
           <EmptyState
@@ -151,13 +161,6 @@ export function TaskBoard({
         )}
       </div>
 
-      <Link
-        href="/new"
-        aria-label="Raise an order for a pharmacy"
-        className="fixed bottom-[max(5.5rem,calc(5rem+env(safe-area-inset-bottom)))] right-4 z-10 grid size-14 place-items-center rounded-full bg-brand-600 text-white no-underline shadow-card transition-soft hover:bg-brand-700"
-      >
-        <Plus className="size-7" />
-      </Link>
     </div>
   );
 }

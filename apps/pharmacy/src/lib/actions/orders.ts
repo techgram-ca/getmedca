@@ -65,6 +65,12 @@ export async function createManualOrdersAction(input: unknown): Promise<ManualOr
     for (const row of parsed.data.orders) {
       const o = await createManualOrder(pharmacy.id, session.userId, {
         orderType: row.orderType,
+        // Picked from the dropdown and then dropped here, so choosing a
+        // patient did nothing: the order was saved against a fresh lookup by
+        // name and phone, and where those did not match exactly it created a
+        // second record for the same person.
+        patientId: row.patientId ?? null,
+        consentConfirmed: row.consentConfirmed,
         patientName: row.patientName,
         patientPhone: row.patientPhone,
         patientDob: row.patientDob || null,

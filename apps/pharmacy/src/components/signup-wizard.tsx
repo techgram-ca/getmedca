@@ -3,13 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { ArrowLeft, ArrowRight, Check, CloudUpload, Loader2 } from "lucide-react";
-import { AddressAutocomplete, Alert, Button, Card, CardContent, Field, Input, Logo, cn, toast } from "@getmed/ui";
+import { AddressAutocomplete, Alert, Button, Card, CardContent, cn, Field, Input, Logo, PHONE_HINT, PhoneInput, toast } from "@getmed/ui";
 import { advanceStep, saveSignupIssues, saveStep1, submitSignup } from "@/lib/actions/profile";
 import { logout } from "@/lib/actions/auth";
 import type { ProfileData } from "@/lib/load-profile";
 import { PharmacistsEditor } from "./pharmacists-editor";
 import { ServicesEditor } from "./services-editor";
 import { IssuePricingEditor } from "./issue-pricing-editor";
+import { nationalDigits } from "@getmed/core/format";
 
 const STEPS = ["Business", "Pharmacists", "Services", "Review"];
 
@@ -26,7 +27,7 @@ export function SignupWizard({ data }: { data: ProfileData }) {
   const [error, setError] = useState<string | null>(null);
 
   // ---- draft state (mirrors the DB row; written on Continue) ----
-  const [s1, setS1] = useState({ name: p.name ?? "", addressLine: p.address_line ?? "", city: p.city ?? "", postalCode: p.postal_code ?? "", lat: null as number | null, lng: null as number | null, phone: p.phone ?? "", email: p.email ?? "" });
+  const [s1, setS1] = useState({ name: p.name ?? "", addressLine: p.address_line ?? "", city: p.city ?? "", postalCode: p.postal_code ?? "", lat: null as number | null, lng: null as number | null, phone: nationalDigits(p.phone), email: p.email ?? "" });
   const [addressText, setAddressText] = useState([p.address_line, p.city, p.postal_code].filter(Boolean).join(", "));
   const [issues, setIssues] = useState({ issueIds: data.selectedIssueIds, issuePrices: data.issuePrices });
 
@@ -110,7 +111,7 @@ export function SignupWizard({ data }: { data: ProfileData }) {
                   <Field label="Address" htmlFor="address" required className="sm:col-span-2" hint="Choose from the suggestions so we can place you on the map.">
                     <AddressAutocomplete id="address" value={addressText} onChange={setAddressText} onSelect={(a) => setS1({ ...s1, addressLine: a.line, city: a.city ?? "", postalCode: a.postalCode ?? "", lat: a.lat ?? null, lng: a.lng ?? null })} />
                   </Field>
-                  <Field label="Phone" htmlFor="phone" required><Input id="phone" type="tel" value={s1.phone} onChange={(e) => setS1({ ...s1, phone: e.target.value })} /></Field>
+                  <Field label="Phone" htmlFor="phone" required hint={PHONE_HINT}><PhoneInput id="phone" value={s1.phone} onChange={(e) => setS1({ ...s1, phone: e.target.value })} /></Field>
                   <Field
                     label="Email for orders"
                     htmlFor="email"

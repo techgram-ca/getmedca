@@ -9,16 +9,28 @@ export type PatientInput = {
   addressLine?: string | null;
   city?: string | null;
   postalCode?: string | null;
+  /** Kept so a repeat order can be priced without re-picking the address. */
+  lat?: number | null;
+  lng?: number | null;
+  /**
+   * Whether they agree to SMS updates. True stamps the moment the first time
+   * it is given and leaves an earlier stamp alone; false clears it.
+   * Undefined says nothing either way, which is what an order placed before
+   * this existed means.
+   */
+  smsConsent?: boolean;
   notes?: string | null;
 };
 
 /** What the manual-order dropdown and the patients list both render. */
 export type PatientOption = Pick<
   PatientRow,
-  "id" | "name" | "phone" | "dob" | "address_line" | "city" | "postal_code" | "notes"
+  | "id" | "name" | "phone" | "dob" | "address_line" | "city" | "postal_code" | "lat" | "lng"
+  | "sms_consent_at" | "notes"
 >;
 
-export const PATIENT_COLUMNS = "id, name, phone, dob, address_line, city, postal_code, notes";
+export const PATIENT_COLUMNS =
+  "id, name, phone, dob, address_line, city, postal_code, lat, lng, sms_consent_at, notes";
 
 /**
  * The key two records have to share to be the same person.
@@ -119,6 +131,19 @@ export function patientPatch(input: PatientInput) {
   put("city", input.city, 120);
   put("postal_code", input.postalCode, 10);
   put("notes", input.notes, 1000);
+  // The point travels with the address it came from, and only with it: a
+  // new address line and a stale coordinate would send a driver to the old
+  // door with the new one printed on the bag.
+  if (input.addressLine !== undefined) {
+    row.lat = input.lat ?? null;
+    row.lng = input.lng ?? null;
+  }
+  // Consent is a thing somebody said at a moment, so it is stamped when
+  // given and cleared when withdrawn. Saying nothing is not withdrawal:
+  // undefined leaves whatever is on file, which is what an order placed
+  // before this field existed means.
+  if (input.smsConsent === true) row.sms_consent_at = new Date().toISOString();
+  else if (input.smsConsent === false) row.sms_consent_at = null;
   return row;
 }
 
@@ -182,6 +207,19 @@ export async function savePatient(
       // a statement that the one on file is wrong.
       if (row[key]) patch[key] = row[key];
     }
+    // The point moves with its address or not at all, and as a pair. Copying
+    // them separately, or onto an address line that did not also change, is
+    // how a record ends up naming one door and pointing at another.
+    if (patch.address_line) {
+      patch.lat = row.lat ?? null;
+      patch.lng = row.lng ?? null;
+    }
+    // On this path the caller is placing an order, not editing a record.
+    // Consent given today is recorded only if there is none already — the
+    // date that matters is the first one — and consent NOT given today
+    // never revokes what is on file, because an unticked box on one order
+    // is not somebody withdrawing.
+    if (row.sms_consent_at && !existing.sms_consent_at) patch.sms_consent_at = row.sms_consent_at;
     const { data, error } = await db
       .from("patients")
       .update(patch)
