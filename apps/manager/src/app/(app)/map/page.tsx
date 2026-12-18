@@ -1,4 +1,5 @@
 import { requireManager } from "@getmed/core/auth";
+import { formatCurrency } from "@getmed/core/format";
 import { DispatchMap, type MapPoint } from "@/components/dispatch-map";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
@@ -32,6 +33,9 @@ export default async function MapPage() {
         address: r.pharmacy_address ?? "",
         driverName: null,
         status: null,
+        orderId: null,
+        bagNumber: null,
+        handling: null,
       });
     }
     if (r.delivery_lat != null && r.delivery_lng != null) {
@@ -44,6 +48,13 @@ export default async function MapPage() {
         address: [r.delivery_address_line, r.delivery_city, r.delivery_postal_code].filter(Boolean).join(", "),
         driverName: r.driver_name,
         status: r.status,
+        orderId: r.id,
+        bagNumber: r.bag_number,
+        handling: {
+          requiresRefrigeration: r.requires_refrigeration,
+          hasNarcotics: r.has_narcotics,
+          cashToCollect: r.cash_to_collect != null ? formatCurrency(Number(r.cash_to_collect)) : null,
+        },
       });
     }
   }
