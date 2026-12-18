@@ -17,14 +17,30 @@ import {
   type CollectionAnswers,
   type CollectionDuty,
 } from "@getmed/core/orders/collection";
-import { Button, Card, CardContent, FormError, LoadingOverlay, Textarea, toast } from "@getmed/ui";
+import {
+  Button, Card, CardContent, FormError, HandlingBadges, LoadingOverlay, Textarea, toast, type Handling,
+} from "@getmed/ui";
 
 const BLANK: CollectionAnswer = { collected: null, note: null };
 
 /** Camera capture (PWA) + canvas signature pad → POST /api/orders/[id]/deliver. */
-export function ProofOfDelivery({ orderId, duty }: { orderId: string; duty: CollectionDuty }) {
+export function ProofOfDelivery({
+  orderId,
+  duty,
+  handling,
+}: {
+  orderId: string;
+  duty: CollectionDuty;
+  /** What this parcel needs, repeated at the door. */
+  handling: Handling;
+}) {
   const router = useRouter();
   const asks = hasCollectionDuty(duty);
+  // A controlled substance is handed to a person, and the photo that
+  // proves it is of their ID rather than of a doorstep. Nothing here
+  // enforces that — one photo is taken either way — so the screen has to
+  // say which one it wants, at the moment the camera opens.
+  const controlled = handling.hasNarcotics;
   const [answers, setAnswers] = useState<CollectionAnswers>({ cash: BLANK, prescription: BLANK });
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -94,6 +110,7 @@ export function ProofOfDelivery({ orderId, duty }: { orderId: string; duty: Coll
     <div className="relative mt-4 space-y-4">
       <LoadingOverlay show={busy} label="Uploading photo and signature…" />
       <FormError message={error} title="Delivery not completed" />
+      <HandlingBadges handling={handling} />
       {asks ? (
         <Card className="border-warning-500/40 bg-warning-100">
           <CardContent>
@@ -126,9 +143,17 @@ export function ProofOfDelivery({ orderId, duty }: { orderId: string; duty: Coll
       ) : null}
       <Card>
         <CardContent>
-          <p className="text-sm font-medium">{step(1)}. Photo at the door</p>
+          <p className="text-sm font-medium">
+            {step(1)}. {controlled ? "Photo of the patient's ID" : "Photo at the door"}
+          </p>
+          {controlled ? (
+            <p className="mt-1 text-xs font-medium text-amber-900">
+              Controlled substance. Hand it to the patient in person — never left at a door — and photograph the ID
+              they show you.
+            </p>
+          ) : null}
           <label className="mt-2 flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-ink-300 bg-ink-50">
-            {preview ? <img src={preview} alt="Delivery photo" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-sm text-ink-500"><Camera className="size-7 text-brand-600" /> Tap to take a photo</span>}
+            {preview ? <img src={preview} alt={controlled ? "Photo of the patient's ID" : "Delivery photo"} className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 px-4 text-center text-sm text-ink-500"><Camera className="size-7 text-brand-600" /> {controlled ? "Tap to photograph their ID" : "Tap to take a photo"}</span>}
             <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { const f = e.target.files?.[0] ?? null; setPhoto(f); setPreview(f ? URL.createObjectURL(f) : null); }} />
           </label>
         </CardContent>
