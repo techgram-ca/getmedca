@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import {
-  Banknote, Check, ChevronRight, FileText, MapPin, Navigation, Package, Pill, Snowflake, Store, Truck,
-} from "lucide-react";
+import { Check, ChevronRight, MapPin, Navigation, Package, Store, Truck } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
 import {
-  Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, SlideRail, cn, slideItem, toast,
+  Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, HandlingBadges, SlideRail,
+  cn, handlingItems, slideItem, toast,
 } from "@getmed/ui";
+import { HandlingNotes, type PickedParcel } from "@/components/handling-notes";
 import { pickUpAll, startDeliveriesAction } from "@/lib/actions/route";
 import { directionsUrl } from "@/lib/maps";
 
@@ -49,7 +49,7 @@ export function OrdersByPharmacy({
   const [pending, start] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   // Shown straight after collecting: the numbers to write on the bags.
-  const [justPicked, setJustPicked] = useState<{ bagNumber: number; name: string }[] | null>(null);
+  const [justPicked, setJustPicked] = useState<PickedParcel[] | null>(null);
   // Which parcels in the car the driver is about to set off with. A driver
   // leaving a counter with six bags starts six deliveries, not one.
   const [selected, setSelected] = useState<string[]>([]);
@@ -68,8 +68,17 @@ export function OrdersByPharmacy({
         router.refresh();
         return;
       }
-      const byId = new Map(g.orders.map((o) => [o.id, o.patientName]));
-      setJustPicked(r.picked.map((p) => ({ bagNumber: p.bagNumber, name: byId.get(p.orderId) ?? "Parcel" })));
+      const byId = new Map(g.orders.map((o) => [o.id, o]));
+      setJustPicked(
+        r.picked.map((p) => {
+          const o = byId.get(p.orderId);
+          return {
+            bagNumber: p.bagNumber,
+            name: o?.patientName ?? "Parcel",
+            handling: o ? toHandling(o.handling) : null,
+          };
+        }),
+      );
       router.refresh();
     });
   };
@@ -122,7 +131,8 @@ export function OrdersByPharmacy({
                       <Store className="size-3 shrink-0" />
                       <span className="truncate">{o.pharmacyName ?? "Pharmacy"}</span>
                     </span>
-                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-warning-100 text-xs font-bold text-amber-900">
+                    <span className="flex shrink-0 items-center gap-1 rounded-lg bg-warning-100 px-2 py-1 text-xs font-bold text-amber-900">
+                      <span className="font-medium uppercase tracking-wide opacity-70">Bag</span>
                       {o.bagNumber ?? "–"}
                     </span>
                   </div>
@@ -215,8 +225,9 @@ export function OrdersByPharmacy({
                     setSelected((s) => (v === true ? [...s, o.id] : s.filter((x) => x !== o.id)))
                   }
                 />
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-100 text-base font-bold text-brand-800">
-                  {o.bagNumber ?? "–"}
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-100 leading-none text-brand-800">
+                  <span className="text-[9px] font-medium uppercase tracking-wide opacity-70">Bag</span>
+                  <span className="text-base font-bold">{o.bagNumber ?? "–"}</span>
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 text-xs text-ink-500">
@@ -260,16 +271,20 @@ export function OrdersByPharmacy({
           <Alert tone="info">Each parcel keeps this number all day, whatever order you end up driving in.</Alert>
           <ul className="mt-3 space-y-2">
             {(justPicked ?? []).map((p) => (
-              <li key={p.bagNumber} className="flex items-center gap-3 rounded-xl border border-ink-200 p-3">
+              <li key={p.bagNumber} className="flex items-start gap-3 rounded-xl border border-ink-200 p-3">
                 <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-600 text-lg font-bold text-white">
                   {p.bagNumber}
                 </span>
-                <span className="min-w-0 flex-1 truncate font-medium text-ink-900">{p.name}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink-900">{p.name}</span>
+                  {p.handling ? <HandlingBadges compact className="mt-1.5" handling={p.handling} /> : null}
+                </span>
               </li>
             ))}
           </ul>
+          <HandlingNotes parcels={justPicked ?? []} />
           <Button className="mt-4 w-full" onClick={() => setJustPicked(null)}>
-            <Check /> Written
+            <Check /> Got it
           </Button>
         </DialogContent>
       </Dialog>
@@ -324,28 +339,19 @@ function Delivery({ order, slots }: { order: DriverOrder; slots: ReturnType<type
       ) : null}
       {slots.handling ? (
         <span className="mt-1 block min-h-6">
-          <Handling handling={order.handling} />
+          <HandlingBadges compact handling={toHandling(order.handling)} />
         </span>
       ) : null}
     </>
   );
 }
 
-function Handling({ handling }: { handling: DriverOrder["handling"] }) {
-  const items = [
-    handling.refrigeration ? { icon: Snowflake, label: "Cold chain" } : null,
-    handling.narcotics ? { icon: Pill, label: "Narcotics" } : null,
-    handling.cash ? { icon: Banknote, label: `Collect ${formatCurrency(Number(handling.cash))}` } : null,
-    handling.prescription ? { icon: FileText, label: "Collect prescription" } : null,
-  ].filter((x): x is { icon: typeof Snowflake; label: string } => !!x);
-  if (!items.length) return null;
-  return (
-    <span className="mt-1 flex flex-wrap gap-1.5">
-      {items.map((i) => (
-        <span key={i.label} className="inline-flex items-center gap-1 rounded-full bg-warning-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-          <i.icon className="size-3" /> {i.label}
-        </span>
-      ))}
-    </span>
-  );
+/** The card's handling shape, in the words the rest of the app uses. */
+export function toHandling(h: DriverOrder["handling"]) {
+  return {
+    requiresRefrigeration: h.refrigeration,
+    hasNarcotics: h.narcotics,
+    cashToCollect: h.cash != null ? formatCurrency(Number(h.cash)) : null,
+    collectPrescription: h.prescription,
+  };
 }

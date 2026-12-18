@@ -1,7 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { Alert } from "@getmed/ui";
+import { Alert, handlingItems, type Handling } from "@getmed/ui";
 import "mapbox-gl/dist/mapbox-gl.css";
 
 export type MapPoint = {
@@ -13,6 +14,10 @@ export type MapPoint = {
   address: string;
   driverName: string | null;
   status: string | null;
+  /** Deliveries only: the order behind the pin. */
+  orderId: string | null;
+  bagNumber: number | null;
+  handling: Handling | null;
 };
 
 const esc = (s: string) =>
@@ -31,6 +36,13 @@ const esc = (s: string) =>
  */
 export function DispatchMap({ points, token, missing }: { points: MapPoint[]; token?: string; missing: number }) {
   const holder = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  // Held in a ref so the map is not rebuilt when the router identity
+  // changes: tearing it down loses wherever the dispatcher had panned to.
+  const go = useRef(router.push);
+  useEffect(() => {
+    go.current = router.push;
+  }, [router]);
 
   useEffect(() => {
     if (!token || !holder.current || points.length === 0) return;
@@ -71,13 +83,37 @@ export function DispatchMap({ points, token, missing }: { points: MapPoint[]; to
               ? `<p style="margin:6px 0 0;font-weight:500;color:#0f7a73">Driver: ${esc(p.driverName)}</p>`
               : `<p style="margin:6px 0 0;font-weight:500;color:#dc2626">No driver assigned</p>`
             : `<p style="margin:6px 0 0;color:#52525b">Pickup</p>`,
-        ];
+          p.kind === "delivery" && p.bagNumber != null
+            ? `<p style="margin:4px 0 0;color:#52525b">Bag ${p.bagNumber}</p>`
+            : "",
+          // Same words, same colours as the driver sees: a dispatcher on the
+          // phone to a driver should be reading off the same parcel.
+          ...(p.handling ? handlingItems(p.handling) : []).map(
+            (h) => `<p style="margin:4px 0 0;font-weight:600;color:${h.color}">${esc(h.label)}</p>`,
+          ),
+        ].filter(Boolean);
+
+        const body = document.createElement("div");
+        body.style.cssText = "font-size:13px;line-height:1.35;max-width:220px";
+        body.innerHTML = lines.join("");
+
+        // One target, whatever the delivery is doing: the dispatcher's job
+        // is to see the whole order, not to take the next step on it.
+        if (p.kind === "delivery" && p.orderId) {
+          const orderId = p.orderId;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "Go to delivery";
+          button.style.cssText =
+            "margin-top:8px;width:100%;border:0;border-radius:10px;padding:8px 10px;font:inherit;" +
+            "font-weight:600;color:#fff;background:#0f7a73;cursor:pointer";
+          button.addEventListener("click", () => go.current(`/orders/${orderId}`));
+          body.appendChild(button);
+        }
 
         new mapboxgl.Marker({ element: el })
           .setLngLat([p.lng, p.lat])
-          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setHTML(
-            `<div style="font-size:13px;line-height:1.35;max-width:220px">${lines.join("")}</div>`,
-          ))
+          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body))
           .addTo(m);
       }
     })();

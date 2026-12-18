@@ -17,10 +17,30 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
   const deliveryAddr = [o.delivery_address_line, o.delivery_city, o.delivery_postal_code].filter(Boolean).join(", ");
   const dropMap = staticMap(o.delivery_lat, o.delivery_lng);
   const active = IN_FLIGHT_STATUSES.includes(o.status);
+  const handling = {
+    requiresRefrigeration: o.requires_refrigeration,
+    hasNarcotics: o.has_narcotics,
+    cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+    collectPrescription: o.collect_prescription,
+  };
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between"><h1 className="font-mono text-lg font-semibold">{shortId(o.id)}</h1><StatusBadge status={o.status} /></div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="font-mono text-lg font-semibold">{shortId(o.id)}</h1>
+          {/* The number written on the bag, which is what the driver is
+              hunting for in the back of the van — the reference above it is
+              for reading down a phone line to the office. */}
+          {o.bag_number != null ? (
+            <span className="flex shrink-0 items-center gap-1 rounded-lg bg-brand-100 px-2 py-1 text-xs font-bold text-brand-800">
+              <span className="font-medium uppercase tracking-wide opacity-70">Bag</span>
+              {o.bag_number}
+            </span>
+          ) : null}
+        </div>
+        <StatusBadge status={o.status} />
+      </div>
 
       {/* One card, not two. The pickup had its own card with its own map and
           its own Navigate button, which is the right screen for a driver on
@@ -36,15 +56,7 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
             <span>{deliveryAddr}</span>
           </p>
           <p className="mt-1 text-xs font-medium uppercase tracking-wide text-ink-500">{o.patient_name}</p>
-          <HandlingBadges
-            className="mt-3"
-            handling={{
-              requiresRefrigeration: o.requires_refrigeration,
-              hasNarcotics: o.has_narcotics,
-              cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
-              collectPrescription: o.collect_prescription,
-            }}
-          />
+          <HandlingBadges className="mt-3" handling={handling} />
           {o.delivery_notes ? <p className="mt-2 rounded-lg bg-accent-50 px-3 py-2 text-sm text-accent-800">{o.delivery_notes}</p> : null}
           <div className="mt-3 flex gap-2">
             <Button asChild size="sm" variant="outline" className="flex-1"><a href={directionsUrl(deliveryAddr, o.delivery_lat, o.delivery_lng)} target="_blank" rel="noreferrer"><Navigation /> Navigate</a></Button>
@@ -65,7 +77,14 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
 
       {active ? (
         <div className="space-y-2">
-          {o.status === "assigned" ? <PickupButton orderId={o.id} /> : null}
+          {o.status === "assigned" ? (
+            <PickupButton
+              orderId={o.id}
+              bagNumber={o.bag_number}
+              patientName={o.patient_name}
+              handling={handling}
+            />
+          ) : null}
           {o.status === "picked_up" ? <StartDeliveryButton orderId={o.id} /> : null}
           {o.status === "out_for_delivery" ? (
             <>
