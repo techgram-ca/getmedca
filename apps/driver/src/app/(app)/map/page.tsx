@@ -1,4 +1,5 @@
 import { requireDriver } from "@getmed/core/auth";
+import { formatCurrency } from "@getmed/core/format";
 import { loadDriverRoute } from "@getmed/core/routing";
 import { DriverMap, type DriverMapPoint } from "@/components/driver-map";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
@@ -62,7 +63,9 @@ export default async function MapPage() {
       parcelCount: p.count,
       inCar: false,
       done: false,
-      cold: false,
+      orderId: null,
+      status: null,
+      handling: null,
     });
   }
 
@@ -80,7 +83,13 @@ export default async function MapPage() {
       parcelCount: 0,
       inCar: IN_CAR_STATUSES.includes(r.status),
       done: false,
-      cold: r.requires_refrigeration,
+      orderId: r.id,
+      status: r.status,
+      handling: {
+        requiresRefrigeration: r.requires_refrigeration,
+        hasNarcotics: r.has_narcotics,
+        cashToCollect: r.cash_to_collect != null ? formatCurrency(Number(r.cash_to_collect)) : null,
+      },
     });
   }
 
@@ -101,7 +110,9 @@ export default async function MapPage() {
       parcelCount: 0,
       inCar: false,
       done: !!s.completedAt,
-      cold: false,
+      orderId: null,
+      status: null,
+      handling: null,
     });
   }
 

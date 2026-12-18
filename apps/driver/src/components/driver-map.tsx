@@ -1,7 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { Alert } from "@getmed/ui";
+import { Alert, handlingItems, type Handling } from "@getmed/ui";
 import "mapbox-gl/dist/mapbox-gl.css";
 
 export type DriverMapPoint = {
@@ -19,7 +20,10 @@ export type DriverMapPoint = {
   parcelCount: number;
   inCar: boolean;
   done: boolean;
-  cold: boolean;
+  /** Deliveries only: the order to open, and how far along it is. */
+  orderId: string | null;
+  status: string | null;
+  handling: Handling | null;
 };
 
 const esc = (s: string) =>
@@ -49,6 +53,13 @@ const FILL: Record<DriverMapPoint["kind"], string> = {
  */
 export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]; token?: string; missing: number }) {
   const holder = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  // Held in a ref so the map is not rebuilt when the router identity
+  // changes: tearing it down loses wherever the driver had panned to.
+  const go = useRef(router.push);
+  useEffect(() => {
+    go.current = router.push;
+  }, [router]);
 
   useEffect(() => {
     if (!token || !holder.current || points.length === 0) return;
@@ -118,17 +129,39 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
             ? `<p style="margin:6px 0 0;font-weight:500;color:#52525b">${p.parcelCount} to collect</p>`
             : "",
           p.kind === "delivery" && p.inCar ? `<p style="margin:4px 0 0;color:#52525b">In your van</p>` : "",
-          p.cold ? `<p style="margin:4px 0 0;font-weight:600;color:#1d4ed8">Keep refrigerated</p>` : "",
+          // The same words as the cards and the badge colours, so a parcel
+          // does not read as two different things on two screens.
+          ...(p.handling ? handlingItems(p.handling) : []).map(
+            (h) => `<p style="margin:4px 0 0;font-weight:600;color:${h.color}">${esc(h.label)}</p>`,
+          ),
           p.done ? `<p style="margin:4px 0 0;color:#15803d">Done</p>` : "",
         ].filter(Boolean);
 
+        const body = document.createElement("div");
+        body.style.cssText = "font-size:13px;line-height:1.35;max-width:220px";
+        body.innerHTML = lines.join("");
+
+        // Where the delivery is in its own life decides where this goes.
+        // Out for delivery means the driver is at the door, so it opens the
+        // proof-of-delivery screen; anything earlier is collected and
+        // started from the orders list, so it goes there instead. It never
+        // opens a page that would only bounce them back.
+        if (p.kind === "delivery" && p.orderId) {
+          const started = p.status === "out_for_delivery";
+          const to = started ? `/orders/${p.orderId}/deliver` : "/";
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = started ? "Complete delivery" : "Go to delivery";
+          button.style.cssText =
+            "margin-top:8px;width:100%;border:0;border-radius:10px;padding:8px 10px;font:inherit;" +
+            "font-weight:600;color:#fff;background:#0f7a73;cursor:pointer";
+          button.addEventListener("click", () => go.current(to));
+          body.appendChild(button);
+        }
+
         new mapboxgl.Marker({ element: el })
           .setLngLat([p.lng, p.lat])
-          .setPopup(
-            new mapboxgl.Popup({ offset: 16, closeButton: false }).setHTML(
-              `<div style="font-size:13px;line-height:1.35;max-width:220px">${lines.join("")}</div>`,
-            ),
-          )
+          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body))
           .addTo(m);
       }
     })();

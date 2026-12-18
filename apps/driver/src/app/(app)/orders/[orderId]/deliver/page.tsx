@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { requireDriver } from "@getmed/core/auth";
-import { shortId } from "@getmed/core/format";
+import { formatCurrency, shortId } from "@getmed/core/format";
 import { ProofOfDelivery } from "@/components/proof-of-delivery";
 
 export default async function DeliverPage({ params }: { params: Promise<{ orderId: string }> }) {
@@ -8,7 +8,7 @@ export default async function DeliverPage({ params }: { params: Promise<{ orderI
   const { driver, db } = await requireDriver();
   const { data: o } = await db
     .from("orders_driver")
-    .select("id, status, patient_name, cash_to_collect, collect_prescription")
+    .select("id, status, patient_name, cash_to_collect, collect_prescription, requires_refrigeration, has_narcotics")
     .eq("id", orderId)
     .eq("assigned_driver_id", driver.id)
     .maybeSingle();
@@ -25,6 +25,12 @@ export default async function DeliverPage({ params }: { params: Promise<{ orderI
         duty={{
           cash: o.cash_to_collect != null ? Number(o.cash_to_collect) : null,
           prescription: o.collect_prescription,
+        }}
+        handling={{
+          requiresRefrigeration: o.requires_refrigeration,
+          hasNarcotics: o.has_narcotics,
+          cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+          collectPrescription: o.collect_prescription,
         }}
       />
     </div>

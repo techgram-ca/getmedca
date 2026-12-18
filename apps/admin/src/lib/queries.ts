@@ -16,7 +16,7 @@ export function adminOrders(db: ServiceClient) {
  * the server, then the server to the browser as props — to render fourteen.
  */
 export const ORDER_LIST_COLUMNS =
-  "id, created_at, status, order_type, source, patient_name, patient_phone, pharmacy_id, assigned_driver_id, delivery_type, delivery_fee_charged, delivery_quote_min, delivery_quote_max";
+  "id, created_at, status, order_type, source, patient_name, patient_phone, pharmacy_id, assigned_driver_id, delivery_type, delivery_fee_charged, delivery_quote_min, delivery_quote_max, requires_refrigeration, has_narcotics, cash_to_collect, collect_prescription";
 
 export function adminOrderList(db: ServiceClient) {
   return db.from("orders_admin").select(ORDER_LIST_COLUMNS);

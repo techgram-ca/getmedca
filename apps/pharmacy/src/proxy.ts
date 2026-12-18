@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { redirectWithSession, updateSession } from "@getmed/db/proxy";
+import { redirectWithSession, signedOutRedirect, updateSession } from "@getmed/db/proxy";
 
 // Password recovery has to be reachable while signed out — that is the whole
 // point of it. Leaving these off sent anyone clicking "Forgot your password?"
@@ -31,7 +31,7 @@ export async function proxy(request: NextRequest) {
   if (!userId || role !== "pharmacy") {
     const url = new URL("/login", request.url);
     url.searchParams.set("next", pathname);
-    return redirectWithSession(session, url);
+    return signedOutRedirect(session, url, request);
   }
   return response;
 }

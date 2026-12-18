@@ -1,5 +1,5 @@
 import { requireAdmin } from "@getmed/core/auth";
-import { dayBounds, defaultDateWindow } from "@getmed/core/format";
+import { dayBounds, defaultDateWindow, formatCurrency } from "@getmed/core/format";
 import { PageHeader } from "@getmed/ui";
 import { AdminOrdersTable, type AdminOrderRow } from "@/components/orders-table";
 import { adminOrderList, withNames } from "@/lib/queries";
@@ -41,6 +41,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     delivery_fee_charged: o.delivery_fee_charged != null ? Number(o.delivery_fee_charged) : null,
     delivery_quote_min: o.delivery_quote_min != null ? Number(o.delivery_quote_min) : null,
     delivery_quote_max: o.delivery_quote_max != null ? Number(o.delivery_quote_max) : null,
+    handling: {
+      requiresRefrigeration: o.requires_refrigeration,
+      hasNarcotics: o.has_narcotics,
+      cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+      collectPrescription: o.collect_prescription,
+    },
   }));
 
   return (

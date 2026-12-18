@@ -11,6 +11,7 @@ import {
   Button,
   EmptyState,
   FilterSelect,
+  HandlingBadges,
   Input,
   StatusBadge,
   TBody,
@@ -21,6 +22,7 @@ import {
   Table,
   TableFilters,
   toast,
+  type Handling,
 } from "@getmed/ui";
 import { useDateWindow } from "@/lib/use-date-window";
 import { assignDriverAction, setDeliveryZoneAction } from "@/lib/actions/orders";
@@ -46,6 +48,8 @@ export type AdminOrderRow = {
   delivery_fee_charged: number | null;
   delivery_quote_min: number | null;
   delivery_quote_max: number | null;
+  /** How the parcel has to be carried, in the same words the driver sees. */
+  handling: Handling;
 };
 
 export type DriverOption = { id: string; name: string };
@@ -211,9 +215,10 @@ function OrderRow({ order, drivers }: { order: AdminOrderRow; drivers: DriverOpt
       </TD>
       <TD><div>{order.patient_name}</div><div className="text-xs text-ink-500">{order.patient_phone}</div></TD>
       <TD>{order.pharmacyName ?? "—"}</TD>
-      <TD className="whitespace-nowrap">
+      <TD>
+        <HandlingBadges compact className="mb-1" handling={order.handling} />
         {order.delivery_type ? (
-          <>
+          <div className="whitespace-nowrap">
             <div className="text-sm">{zoneLabel(order.delivery_type)}</div>
             <div className="text-xs text-ink-500">
               {order.delivery_fee_charged != null ? (
@@ -226,9 +231,9 @@ function OrderRow({ order, drivers }: { order: AdminOrderRow; drivers: DriverOpt
                 "—"
               )}
             </div>
-          </>
+          </div>
         ) : (
-          <span className="text-ink-400">Not set</span>
+          <span className="whitespace-nowrap text-ink-400">Not set</span>
         )}
       </TD>
       <TD>

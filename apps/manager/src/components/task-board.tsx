@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Snowflake, Pill, Banknote, Truck, UserMinus } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Truck, UserMinus } from "lucide-react";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
-import { formatDateOnly, shiftDay } from "@getmed/core/format";
+import { formatCurrency, formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
-import { Badge, Button, EmptyState, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
+import { Badge, Button, EmptyState, HandlingBadges, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
 import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 import type { OrderStatus } from "@getmed/db/types";
@@ -293,7 +293,18 @@ function TaskCard({
                 <span className="rounded bg-brand-100 px-1.5 py-0.5 font-bold text-brand-800">D{i + 1}</span>
                 <span className="font-mono underline">{stop.reference}</span>
               </Link>
-              <StatusChip status={stop.status} />
+              <span className="flex shrink-0 items-center gap-1.5">
+                {/* What is written on the parcel. A dispatcher on the phone
+                    to a driver asks for it by this number, not by the
+                    reference above, which is for the office. */}
+                {stop.bagNumber != null ? (
+                  <span className="flex items-center gap-1 rounded bg-ink-100 px-1.5 py-0.5 text-[11px] font-bold text-ink-700">
+                    <span className="font-medium uppercase tracking-wide opacity-70">Bag</span>
+                    {stop.bagNumber}
+                  </span>
+                ) : null}
+                <StatusChip status={stop.status} />
+              </span>
             </div>
             {/* Address first and largest: it is what decides where this stop
                 sits on a map and in a round. The name is what somebody says
@@ -482,21 +493,18 @@ function DriverPicker({
   );
 }
 
+/** The board's handling shape, in the words every other screen uses. */
 function Handling({ handling }: { handling: { refrigeration: boolean; narcotics: boolean; cash: number | null } }) {
-  const items = [
-    handling.refrigeration ? { icon: Snowflake, label: "Cold chain" } : null,
-    handling.narcotics ? { icon: Pill, label: "Narcotics" } : null,
-    handling.cash ? { icon: Banknote, label: `Collect $${handling.cash}` } : null,
-  ].filter((x): x is { icon: typeof Snowflake; label: string } => !!x);
-  if (!items.length) return null;
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5">
-      {items.map((i) => (
-        <span key={i.label} className="inline-flex items-center gap-1 rounded-full bg-warning-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-          <i.icon className="size-3" /> {i.label}
-        </span>
-      ))}
-    </div>
+    <HandlingBadges
+      compact
+      className="mt-2"
+      handling={{
+        requiresRefrigeration: handling.refrigeration,
+        hasNarcotics: handling.narcotics,
+        cashToCollect: handling.cash != null ? formatCurrency(Number(handling.cash)) : null,
+      }}
+    />
   );
 }
 
