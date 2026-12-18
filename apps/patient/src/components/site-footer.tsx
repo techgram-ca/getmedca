@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Logo } from "@getmed/ui";
+import { Logo, SocialLinks } from "@getmed/ui";
 
 const LINKS = [
   { label: "How it works", href: "/how-it-works" },
@@ -28,9 +28,12 @@ export function SiteFooter() {
           </li>
         </ul>
 
-        <p className="flex items-center gap-1 text-xs text-ink-500">
-          Made with <span className="text-brand-600">♥</span> by GetMed © {new Date().getFullYear()}
-        </p>
+        <div className="flex items-center gap-4">
+          <SocialLinks />
+          <p className="flex items-center gap-1 text-xs text-ink-500">
+            Made with <span className="text-brand-600">♥</span> by GetMed © {new Date().getFullYear()}
+          </p>
+        </div>
       </div>
       <p className="mx-auto mt-6 max-w-[1200px] text-xs text-ink-400">
         Your information is handled in accordance with PIPEDA and PHIPA. Orders and documents are stored in Canada.{" "}
