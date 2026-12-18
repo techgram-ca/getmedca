@@ -1,5 +1,6 @@
 import type { ServiceClient } from "@getmed/db/service";
 import type { PharmacyInvoiceRow } from "@getmed/db/types";
+import { BUSINESS_ZONE } from "../format";
 import { monthBounds, monthId } from "./summary";
 
 /** One pharmacy's month, as the billing screen needs it. */
@@ -42,7 +43,10 @@ export function isClosedMonth(period: string, now = new Date()): boolean {
 export function monthLabel(period: string): string {
   const bounds = monthBounds(period);
   if (!bounds) return period;
-  return bounds.start.toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" });
+  // In the zone the bounds are drawn in. They used to start at midnight
+  // UTC, where reading them back as UTC was the only thing that worked;
+  // they now start at local midnight, so this has to follow.
+  return bounds.start.toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: BUSINESS_ZONE });
 }
 
 /**

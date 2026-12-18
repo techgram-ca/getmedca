@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildBreakdown, monthBounds, type InvoiceLine } from "./summary.ts";
+import { buildBreakdown, monthBounds, monthId, type InvoiceLine } from "./summary.ts";
 
 const line = (type: InvoiceLine["type"], fee: number, id = Math.random().toString()): InvoiceLine => ({
   orderId: id,
@@ -45,11 +45,27 @@ test("empty period produces no rows", () => {
   assert.deepEqual(buildBreakdown([]), []);
 });
 
-test("month bounds cover exactly one UTC month", () => {
-  const b = monthBounds("2026-02")!;
-  assert.equal(b.start.toISOString(), "2026-02-01T00:00:00.000Z");
-  assert.equal(b.end.toISOString(), "2026-03-01T00:00:00.000Z");
+test("month bounds cover one month in the business's own zone", () => {
+  // Midnight on the 1st in Toronto, not in London. Bounded in UTC, the last
+  // five hours of January were billed as February, and February's invoice
+  // printed its period as starting on the 31st of January.
+  const feb = monthBounds("2026-02")!;
+  assert.equal(feb.start.toISOString(), "2026-02-01T05:00:00.000Z");
+  assert.equal(feb.end.toISOString(), "2026-03-01T05:00:00.000Z");
+  // Summer is an hour closer to UTC, so the offset cannot be a constant.
+  assert.equal(monthBounds("2026-07")!.start.toISOString(), "2026-07-01T04:00:00.000Z");
+  // A month the clocks change inside still starts and ends at local midnight.
+  const march = monthBounds("2026-03")!;
+  assert.equal(march.start.toISOString(), "2026-03-01T05:00:00.000Z");
+  assert.equal(march.end.toISOString(), "2026-04-01T04:00:00.000Z");
   assert.equal(monthBounds("2026-13"), null);
+});
+
+test("a delivery late on the last evening belongs to the month it is still in", () => {
+  // Nine in the evening on the 30th of November here is already the 1st of
+  // December in UTC. The charge belongs on November's invoice.
+  assert.equal(monthId(new Date("2026-12-01T02:00:00Z")), "2026-11");
+  assert.equal(monthId(new Date("2026-12-01T05:00:00Z")), "2026-12");
 });
 
 test("failed attempts bill on their own row, not inside a delivery tier", () => {

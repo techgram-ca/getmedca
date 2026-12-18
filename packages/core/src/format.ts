@@ -196,6 +196,48 @@ export function businessDay(d: Date = new Date(), timeZone: string = BUSINESS_ZO
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
+/**
+ * How far ahead of UTC the zone is, in minutes, at a given instant.
+ *
+ * Read from Intl rather than carried as a constant, because the answer
+ * changes twice a year: Toronto is 300 minutes behind UTC in January and
+ * 240 in July, and a figure hard-coded from either one is wrong for half
+ * the year.
+ */
+function zoneOffsetMinutes(at: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour12: false,
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((x) => x.type === type)?.value);
+  // Midnight comes back as hour 24 in some runtimes.
+  const asIfUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+  return (asIfUtc - Math.floor(at.getTime() / 1000) * 1000) / 60000;
+}
+
+/**
+ * The instant at which a wall-clock time begins in the business's own zone.
+ *
+ * `new Date(Date.UTC(2026, 11, 1))` is midnight in London, which is seven in
+ * the evening on the 30th of November here. Used to bound a month, that
+ * silently moves the last five hours of every month into the next one's
+ * invoice, and prints the period as starting the day before it does.
+ *
+ * Applied twice because the offset itself depends on the answer: the guess
+ * is corrected with the offset in force at the guess, and that correction
+ * can cross a daylight-saving boundary.
+ */
+export function zonedInstant(
+  y: number, month: number, day: number, hour = 0, minute = 0, timeZone: string = BUSINESS_ZONE,
+): Date {
+  const wall = Date.UTC(y, month, day, hour, minute);
+  let utc = wall - zoneOffsetMinutes(new Date(wall), timeZone) * 60000;
+  utc = wall - zoneOffsetMinutes(new Date(utc), timeZone) * 60000;
+  return new Date(utc);
+}
+
 /** The day `days` either side of a `YYYY-MM-DD`, staying a calendar day. */
 export function shiftDay(day: string, days: number): string {
   const [y, m, d] = day.split("-").map(Number);
