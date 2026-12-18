@@ -7,6 +7,8 @@
  * measures scanners as much as pharmacists.
  */
 
+import { businessDay } from "../format";
+
 /** Unambiguous in a URL, and nothing here is ever read aloud. */
 const ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TOKEN_LENGTH = 12;
@@ -124,7 +126,11 @@ export function summariseVisits(visits: Visit[]): VisitSummary {
     const at = new Date(v.created_at);
     if (Number.isNaN(at.getTime())) continue;
     human += 1;
-    days.add(at.toISOString().slice(0, 10));
+    // Toronto's days, matching the view that counts the same thing in SQL.
+    // An ISO slice is UTC, where a visit at six in the evening and one at
+    // eight the same evening fall on two different dates — and "came back
+    // on another day" is the whole point of this number.
+    days.add(businessDay(at));
     const where = v.path?.trim();
     if (where) byDestination[where] = (byDestination[where] ?? 0) + 1;
     if (!first || at < first) first = at;

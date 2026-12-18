@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { businessYear } from "@getmed/core/format";
 import { Logo, SocialLinks } from "@getmed/ui";
 
 const LINKS = [
@@ -31,7 +32,7 @@ export function SiteFooter() {
         <div className="flex items-center gap-4">
           <SocialLinks />
           <p className="flex items-center gap-1 text-xs text-ink-500">
-            Made with <span className="text-brand-600">♥</span> by GetMed © {new Date().getFullYear()}
+            Made with <span className="text-brand-600">♥</span> by GetMed © {businessYear()}
           </p>
         </div>
       </div>

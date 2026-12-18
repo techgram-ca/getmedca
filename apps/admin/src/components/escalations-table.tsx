@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { isOnLocalDay, shortId, timeAgo } from "@getmed/core/format";
+import { businessDay, isOnLocalDay, shortId, timeAgo } from "@getmed/core/format";
 import type { OrderStatus } from "@getmed/db/types";
 import {
   Badge,
@@ -45,7 +45,9 @@ export function EscalationsTable({ rows, from, to }: { rows: EscalationRow[]; fr
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const digits = q.replace(/\D/g, "");
-    const day = new Date().toISOString().slice(0, 10);
+    // The day it is here. An ISO slice is the UTC day, which after seven
+    // in the evening is tomorrow, and "Today" then matched nothing.
+    const day = businessDay();
     return rows.filter((r) => {
       const state = r.escalation_status ?? "open";
       // "open" is the default view: anything not yet resolved still needs someone.

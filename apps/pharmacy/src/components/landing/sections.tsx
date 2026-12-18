@@ -17,6 +17,7 @@ import {
   UserMinus,
   Users,
 } from "lucide-react";
+import { businessYear } from "@getmed/core/format";
 import { Button, Logo, ScrollReveal, SectionLabel, SocialLinks } from "@getmed/ui";
 import { LOCAL_DEMAND_STAT, MARKET_STATS } from "@/lib/market-stats";
 
@@ -432,7 +433,7 @@ export function FinalCta() {
           <div className="flex items-center gap-4">
             <SocialLinks />
             <p className="flex items-center gap-1 text-xs text-ink-500">
-              Made with <span className="text-brand-600">♥</span> by GetMed © {new Date().getFullYear()}
+              Made with <span className="text-brand-600">♥</span> by GetMed © {businessYear()}
             </p>
           </div>
         </div>

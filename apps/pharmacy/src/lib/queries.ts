@@ -1,3 +1,4 @@
+import { businessDay, startOfBusinessDay } from "@getmed/core/format";
 import type { ServiceClient } from "@getmed/db/service";
 
 /** Orders visible to a pharmacy: only phone-verified submissions. */
@@ -20,9 +21,14 @@ export function visibleOrderList(db: ServiceClient, pharmacyId: string) {
 
 export async function dashboardStats(db: ServiceClient, pharmacyId: string) {
   const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  // Today and this month as the counter lives them. Taken from the server's
+  // clock, both began at seven the previous evening in Toronto: "today"
+  // counted five hours of yesterday, and the first of the month was billed
+  // against the month before.
+  const today = businessDay(now);
+  const startOfDay = startOfBusinessDay(today).toISOString();
   const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString();
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  const monthStart = startOfBusinessDay(`${today.slice(0, 7)}-01`).toISOString();
 
   const [pendingRes, todayRes, weekRes, consultsRes, deliveredRes, acceptedRes] = await Promise.all([
     visibleOrders(db, pharmacyId).eq("status", "pending"),

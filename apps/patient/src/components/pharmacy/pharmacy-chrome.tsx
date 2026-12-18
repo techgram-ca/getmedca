@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Menu, Phone, X } from "lucide-react";
+import { businessYear } from "@getmed/core/format";
 import { Avatar, Button, PoweredByGetMed, cn } from "@getmed/ui";
 import { ActionButton } from "./action-button";
 
@@ -121,7 +122,7 @@ export function PharmacyFooter({ pharmacy, address }: { pharmacy: ChromePharmacy
         </div>
         <div className="flex flex-col gap-1 text-sm text-ink-500 sm:items-end">
           {pharmacy.phone ? <a href={`tel:${pharmacy.phone}`} className="no-underline hover:text-brand-700">{pharmacy.phone}</a> : null}
-          <p className="text-xs">© {new Date().getFullYear()} {pharmacy.name}. All rights reserved.</p>
+          <p className="text-xs">© {businessYear()} {pharmacy.name}. All rights reserved.</p>
           <PoweredByGetMed />
         </div>
       </div>

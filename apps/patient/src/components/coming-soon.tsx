@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Clock, MapPin } from "lucide-react";
+import { businessYear } from "@getmed/core/format";
 import { Button, Logo, SectionLabel } from "@getmed/ui";
 import { HowItWorksSection } from "@/components/how-it-works-section";
 import { WhyChooseSection } from "@/components/why-choose-section";
@@ -66,7 +67,7 @@ export function ComingSoon({ message }: { message: string | null }) {
           policy has to be reachable from anywhere the public can reach. */}
       <footer className="border-t border-ink-200 px-6 py-8">
         <p className="mx-auto max-w-[1200px] text-center text-sm text-ink-500">
-          © {new Date().getFullYear()} GetMed Pharmacy Network ·{" "}
+          © {businessYear()} GetMed Pharmacy Network ·{" "}
           <Link href="/privacy" className="no-underline transition-colors hover:text-ink-900">Privacy</Link>
         </p>
       </footer>

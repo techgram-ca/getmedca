@@ -1,7 +1,7 @@
 import { createServiceClient, type ServiceClient } from "@getmed/db/service";
 import type { DeliveryZone, OrderInsert, OrderRow, OrderStatus } from "@getmed/db/types";
 import { AppError, ForbiddenError, InvalidTransitionError, NotFoundError } from "../errors";
-import { formatCurrency, orderTypeLabel, shortId, statusLabel } from "../format";
+import { businessDay, formatCurrency, orderTypeLabel, shortId, startOfBusinessDay, statusLabel } from "../format";
 import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { resolveCollection, type CollectionAnswers } from "./collection";
 import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
@@ -1063,8 +1063,11 @@ export async function pickUpPharmacyOrders(
 
   // Today's highest, so the numbering continues across pharmacies instead
   // of restarting at each counter and putting two number 1s in one car.
-  const since = new Date();
-  since.setHours(0, 0, 0, 0);
+  //
+  // Today here, not on the server: midnight UTC is seven the previous
+  // evening in Toronto, so a morning round went on counting up from
+  // yesterday's last bag instead of starting again at one.
+  const since = startOfBusinessDay(businessDay());
   const { data: used } = await db
     .from("orders")
     .select("bag_number")

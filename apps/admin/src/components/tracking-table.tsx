@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Check, ChevronLeft, ChevronRight, Code2, Copy, Mail, MailCheck, MailX, Plus, RotateCcw, Send } from "lucide-react";
+import { businessDay } from "@getmed/core/format";
 import {
   OUTREACH_STAGES, joinUrl, renderOutreachEmail, STAGE_LABELS,
   type LinkRule, type OutreachStage,
@@ -64,8 +65,10 @@ const NO_FILTERS: Filters = { q: "", city: "", stage: "", sentOn: "" };
 function localDay(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  // Toronto's calendar, not the reader's. Derived from the browser's own
+  // clock, this filed an email differently for an admin working from
+  // another province.
+  return businessDay(d);
 }
 
 /**

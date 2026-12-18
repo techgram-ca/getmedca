@@ -97,6 +97,19 @@ test("the headline is separate days, because that is what a scanner cannot fake"
   assert.equal(s.lastHuman?.toISOString(), "2026-10-21T10:00:00.000Z");
 });
 
+test("one evening is one day, however UTC files it", () => {
+  // Six and eight in the evening in Toronto: 22:00 and 00:00 UTC, which
+  // are two different ISO dates. Counted that way, somebody who glanced at
+  // the link twice over dinner read as having come back another day —
+  // which is the one thing this number is for.
+  const s = summariseVisits([
+    { created_at: "2026-09-30T22:00:00Z", likely_bot: false },
+    { created_at: "2026-10-01T00:00:00Z", likely_bot: false },
+  ]);
+  assert.equal(s.human, 2);
+  assert.equal(s.days, 1);
+});
+
 test("an invite only a scanner touched reads as untouched", () => {
   const s = summariseVisits([{ created_at: "2026-10-18T09:00:01Z", likely_bot: true }]);
   assert.equal(s.human, 0);

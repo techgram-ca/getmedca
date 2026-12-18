@@ -1,6 +1,6 @@
 "use client";
 
-import { isOnLocalDay, dateInputValue } from "@getmed/core/format";
+import { businessDay, isOnLocalDay } from "@getmed/core/format";
 import { ConsultationsTable, type ConsultationRow } from "@getmed/ui";
 import { useDateWindow } from "@/lib/use-date-window";
 import { updateConsultationStatusAction } from "@/lib/actions/consultations";
@@ -16,7 +16,7 @@ export function ConsultationsView({ rows, from, to }: { rows: ConsultationRow[];
       onWindowChange={setWindow}
       onRefresh={refresh}
       loading={loading}
-      isToday={(iso) => isOnLocalDay(iso, dateInputValue(new Date()))}
+      isToday={(iso) => isOnLocalDay(iso, businessDay())}
       onStatusChange={updateConsultationStatusAction}
       openHref={(id) => `/consultations/${id}`}
     />

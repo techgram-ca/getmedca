@@ -1,36 +1,55 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dateInputValue, dayBounds, defaultDateWindow, isOnLocalDay, normalizePhone, pharmacySlug } from "./format";
+import { businessDay, dayBounds, defaultDateWindow, isOnLocalDay, normalizePhone, pharmacySlug, startOfBusinessDay } from "./format";
 
 test("the default window is today and the four days before it", () => {
-  const w = defaultDateWindow(5, new Date("2026-09-30T14:00:00"));
+  const w = defaultDateWindow(5, new Date("2026-09-30T14:00:00Z"));
   assert.equal(w.to, "2026-09-30");
   assert.equal(w.from, "2026-09-26", "five days inclusive, not five days back");
 });
 
+test("the window is anchored to the day it is here, not in UTC", () => {
+  // Half past eight on a September evening in Toronto is already the next
+  // day in UTC. A board opened after dinner used to jump to tomorrow —
+  // empty — and the day's own orders fell off the bottom of the window.
+  const evening = new Date("2026-10-01T00:30:00Z");
+  assert.equal(defaultDateWindow(5, evening).to, "2026-09-30");
+  assert.equal(businessDay(evening), "2026-09-30");
+});
+
 test("the window covers whole local days, with the last day included", () => {
   const { startIso, endIso } = dayBounds("2026-09-26", "2026-09-30");
-  // The end is the start of the following day, so an order placed at 23:59 on
-  // the last day is inside the window — an `lte` on that date would miss it.
-  assert.equal(new Date(startIso).getDate(), 26);
-  assert.equal(new Date(endIso).getDate(), 1);
-  assert.equal(new Date(endIso).getMonth(), 9, "September 30 rolls into October 1");
+  // Midnight in Toronto, which is 04:00 UTC in the summer. The end is the
+  // start of the following day, so an order placed at 23:59 on the last day
+  // is inside the window — an `lte` on that date would miss it.
+  assert.equal(startIso, "2026-09-26T04:00:00.000Z");
+  assert.equal(endIso, "2026-10-01T04:00:00.000Z");
 });
 
-test("a single-day window is still a whole day", () => {
-  const { startIso, endIso } = dayBounds("2026-09-30", "2026-09-30");
-  assert.equal(new Date(endIso).getTime() - new Date(startIso).getTime(), 86400000);
+test("a single-day window is a whole day, including the ones that are not 24 hours", () => {
+  const hours = (from: string, to: string) => {
+    const { startIso, endIso } = dayBounds(from, to);
+    return (new Date(endIso).getTime() - new Date(startIso).getTime()) / 3_600_000;
+  };
+  assert.equal(hours("2026-09-30", "2026-09-30"), 24);
+  // The clocks go back on 1 November 2026 and forward on 8 March.
+  assert.equal(hours("2026-11-01", "2026-11-01"), 25);
+  assert.equal(hours("2026-03-08", "2026-03-08"), 23);
 });
 
-test("a timestamp is matched against the local calendar day", () => {
-  const noon = new Date("2026-09-30T12:00:00").toISOString();
-  assert.equal(isOnLocalDay(noon, "2026-09-30"), true);
-  assert.equal(isOnLocalDay(noon, "2026-09-29"), false);
+test("a timestamp is matched against the day it was here", () => {
+  assert.equal(isOnLocalDay("2026-09-30T16:00:00Z", "2026-09-30"), true);
+  assert.equal(isOnLocalDay("2026-09-30T16:00:00Z", "2026-09-29"), false);
+  // Half past eight in the evening here, already tomorrow in UTC.
+  assert.equal(isOnLocalDay("2026-10-01T00:30:00Z", "2026-09-30"), true);
+  assert.equal(isOnLocalDay("2026-10-01T00:30:00Z", "2026-10-01"), false);
   assert.equal(isOnLocalDay(null, "2026-09-30"), false);
+  assert.equal(isOnLocalDay("not a date", "2026-09-30"), false);
 });
 
-test("date input values are zero-padded", () => {
-  assert.equal(dateInputValue(new Date("2026-01-05T10:00:00")), "2026-01-05");
+test("a day starts at midnight here, in either half of the year", () => {
+  assert.equal(startOfBusinessDay("2026-01-05").toISOString(), "2026-01-05T05:00:00.000Z");
+  assert.equal(startOfBusinessDay("2026-07-05").toISOString(), "2026-07-05T04:00:00.000Z");
 });
 
 test("a pharmacy slug carries its postal code, so one chain can have many branches", () => {
