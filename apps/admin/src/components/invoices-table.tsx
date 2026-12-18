@@ -21,13 +21,12 @@ import { markPaid, markUnpaid, sendReminders } from "@/lib/actions/invoices";
  * answers "what does this one owe" without a second screen.
  */
 export function InvoicesTable({
-  month, months, rows, totals, pharmacyUrl,
+  month, months, rows, totals,
 }: {
   month: string;
   months: string[];
   rows: AdminInvoiceRow[];
   totals: AdminInvoiceTotals;
-  pharmacyUrl: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -247,8 +246,11 @@ export function InvoicesTable({
                   </TD>
                   <TD>
                     <span className="flex justify-end gap-2">
-                      <Button asChild size="sm" variant="ghost" title="The invoice as the pharmacy sees it">
-                        <a href={`${pharmacyUrl}/invoices/${r.period}`} target="_blank" rel="noreferrer">
+                      {/* The same PDF the pharmacy downloads, built here.
+                          Linking to the pharmacy app sent an admin to a
+                          sign-in screen for an account they do not have. */}
+                      <Button asChild size="sm" variant="ghost" title="Download this invoice as a PDF">
+                        <a href={`/api/invoices/${r.pharmacyId}/${r.period}/pdf`} download>
                           <FileText />
                         </a>
                       </Button>

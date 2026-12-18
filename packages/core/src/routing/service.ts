@@ -2,6 +2,7 @@ import type { ServiceClient } from "@getmed/db/service";
 import type { DriverRouteRow, DriverRouteStopRow } from "@getmed/db/types";
 import { haversineM, routeCostMatrix, routeLegs, type LngLat } from "../geo/mapbox";
 import { AppError } from "../errors";
+import { businessDay } from "../format";
 import { isMisleadingLeg, optimizeRoute, serviceSecondsFor, type RouteStop, type ServiceTimes } from "./optimize";
 import { getPlatformSettings } from "../settings";
 import { IN_FLIGHT_STATUSES } from "../orders/state-machine";
@@ -46,10 +47,16 @@ export type RouteView = {
   pending: { added: number; removed: number };
 };
 
-/** The driver's calendar day, as `YYYY-MM-DD`. */
+/**
+ * The driver's calendar day, as `YYYY-MM-DD`.
+ *
+ * The day it is where the driving happens, not where the server is. Read
+ * from the machine, this rolled over at seven in the evening: a driver
+ * still out on a winter round was handed tomorrow's empty route, and the
+ * stops they had left belonged to a day that was over.
+ */
 export function routeDay(now = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return businessDay(now);
 }
 
 /**

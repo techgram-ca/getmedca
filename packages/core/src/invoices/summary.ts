@@ -1,5 +1,6 @@
 import type { ServiceClient } from "@getmed/db/service";
 import type { DeliveryZone, OrderChargeKind, OrderSource } from "@getmed/db/types";
+import { businessDay, zonedInstant } from "../format";
 import { DELIVERY_ZONES, zoneLabel } from "../pricing";
 
 export type InvoiceLine = {
@@ -43,17 +44,26 @@ export type InvoiceSummary = {
   lines: InvoiceLine[];
 };
 
+/**
+ * The month, as the business lives it.
+ *
+ * In UTC, December begins at seven in the evening on the 30th of November
+ * here — so every delivery in the last five hours of a month was billed to
+ * the next one, and the invoice printed its own period as starting a day
+ * early. Both of those are the same mistake, fixed in one place.
+ */
 export function monthBounds(id: string): { start: Date; end: Date } | null {
   const m = /^(\d{4})-(\d{2})$/.exec(id);
   if (!m) return null;
   const y = Number(m[1]);
   const mo = Number(m[2]) - 1;
   if (mo < 0 || mo > 11) return null;
-  return { start: new Date(Date.UTC(y, mo, 1)), end: new Date(Date.UTC(y, mo + 1, 1)) };
+  return { start: zonedInstant(y, mo, 1), end: zonedInstant(y, mo + 1, 1) };
 }
 
+/** Which invoice an instant belongs to — by the local calendar, not UTC. */
 export function monthId(d = new Date()): string {
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  return businessDay(d).slice(0, 7);
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -163,11 +173,19 @@ export async function listInvoiceMonths(db: ServiceClient, pharmacyId: string): 
     .maybeSingle();
   const start = first?.created_at ? new Date(first.created_at) : new Date();
   const months: string[] = [];
-  const cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
-  const now = new Date();
-  while (cursor <= now && months.length < 36) {
-    months.push(monthId(cursor));
-    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  // Walked by calendar month in the business's own zone, so the first
+  // month is the one the first charge was raised in here, and the last is
+  // the one we are in here — not whichever month it happens to be in UTC.
+  const [firstYear, firstMonth] = monthId(start).split("-").map(Number) as [number, number];
+  const current = monthId();
+  let y = firstYear;
+  let mo = firstMonth - 1;
+  for (let i = 0; i < 36; i += 1) {
+    const id = `${y}-${String(mo + 1).padStart(2, "0")}`;
+    months.push(id);
+    if (id >= current) break;
+    mo += 1;
+    if (mo > 11) { mo = 0; y += 1; }
   }
   const out: InvoiceSummary[] = [];
   for (const m of months.reverse()) {

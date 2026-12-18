@@ -196,6 +196,57 @@ export function businessDay(d: Date = new Date(), timeZone: string = BUSINESS_ZO
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
+/**
+ * How far ahead of UTC the zone is, in minutes, at a given instant.
+ *
+ * Read from Intl rather than carried as a constant, because the answer
+ * changes twice a year: Toronto is 300 minutes behind UTC in January and
+ * 240 in July, and a figure hard-coded from either one is wrong for half
+ * the year.
+ */
+function zoneOffsetMinutes(at: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour12: false,
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((x) => x.type === type)?.value);
+  // Midnight comes back as hour 24 in some runtimes.
+  const asIfUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+  return (asIfUtc - Math.floor(at.getTime() / 1000) * 1000) / 60000;
+}
+
+/**
+ * The instant at which a wall-clock time begins in the business's own zone.
+ *
+ * `new Date(Date.UTC(2026, 11, 1))` is midnight in London, which is seven in
+ * the evening on the 30th of November here. Used to bound a month, that
+ * silently moves the last five hours of every month into the next one's
+ * invoice, and prints the period as starting the day before it does.
+ *
+ * Applied twice because the offset itself depends on the answer: the guess
+ * is corrected with the offset in force at the guess, and that correction
+ * can cross a daylight-saving boundary.
+ */
+export function zonedInstant(
+  y: number, month: number, day: number, hour = 0, minute = 0, timeZone: string = BUSINESS_ZONE,
+): Date {
+  const wall = Date.UTC(y, month, day, hour, minute);
+  let utc = wall - zoneOffsetMinutes(new Date(wall), timeZone) * 60000;
+  utc = wall - zoneOffsetMinutes(new Date(utc), timeZone) * 60000;
+  return new Date(utc);
+}
+
+/**
+ * The year it is here — for a copyright line, which is the only place a bare
+ * year appears. The server's year turns over five hours early, so on New
+ * Year's Eve every footer announced the next year over dinner.
+ */
+export function businessYear(d: Date = new Date()): string {
+  return businessDay(d).slice(0, 4);
+}
+
 /** The day `days` either side of a `YYYY-MM-DD`, staying a calendar day. */
 export function shiftDay(day: string, days: number): string {
   const [y, m, d] = day.split("-").map(Number);
@@ -204,8 +255,18 @@ export function shiftDay(day: string, days: number): string {
   return moved.toISOString().slice(0, 10);
 }
 
-export function dateInputValue(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/**
+ * The instant a `YYYY-MM-DD` begins here.
+ *
+ * Not `new Date("2026-12-18T00:00:00")`, which is midnight on whichever
+ * machine reads it: UTC on a server, the visitor's own zone in a browser.
+ * The same page would then load one window on the server and filter it
+ * against a different one in the browser, and the two disagreed for five
+ * hours every evening.
+ */
+export function startOfBusinessDay(day: string): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  return zonedInstant(y!, (m ?? 1) - 1, d ?? 1);
 }
 
 /** How many days a list page loads before the user asks for more. */
@@ -217,21 +278,22 @@ export const DEFAULT_WINDOW_DAYS = 5;
  * decides how much comes back from the server.
  */
 export function defaultDateWindow(days = DEFAULT_WINDOW_DAYS, now = new Date()): { from: string; to: string } {
-  const start = new Date(now);
-  start.setDate(start.getDate() - (days - 1));
-  return { from: dateInputValue(start), to: dateInputValue(now) };
+  const to = businessDay(now);
+  return { from: shiftDay(to, -(Math.max(days, 1) - 1)), to };
 }
 
 /** Start of a `YYYY-MM-DD` day and start of the day after it, as ISO strings. */
 export function dayBounds(from: string, to: string): { startIso: string; endIso: string } {
-  const start = new Date(`${from}T00:00:00`);
-  const end = new Date(`${to}T00:00:00`);
-  end.setDate(end.getDate() + 1);
-  return { startIso: start.toISOString(), endIso: end.toISOString() };
+  return {
+    startIso: startOfBusinessDay(from).toISOString(),
+    endIso: startOfBusinessDay(shiftDay(to, 1)).toISOString(),
+  };
 }
 
-/** True when a timestamp falls on the given local calendar day. */
+/** True when a timestamp falls on the given day, as the business reckons days. */
 export function isOnLocalDay(iso: string | null | undefined, day: string): boolean {
   if (!iso) return false;
-  return dateInputValue(new Date(iso)) === day;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return false;
+  return businessDay(at) === day;
 }

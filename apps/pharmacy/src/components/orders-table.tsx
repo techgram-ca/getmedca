@@ -5,7 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { Check, ClipboardList, Pencil, X } from "lucide-react";
 import { availableActions, type OrderAction } from "@getmed/core/orders/state-machine";
 import { REMOTE_ZONE } from "@getmed/core/pricing";
-import { dateInputValue, formatCurrency, formatDate, isOnLocalDay, shortId, statusLabel } from "@getmed/core/format";
+import { businessDay, formatCurrency, formatDate, isOnLocalDay, shortId, statusLabel } from "@getmed/core/format";
 import type { OrderStatus } from "@getmed/db/types";
 import {
   Badge,
@@ -68,7 +68,7 @@ export function PharmacyOrdersTable({ rows, from, to, refrigerationFee }: { rows
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const digits = q.replace(/\D/g, "");
-    const day = dateInputValue(new Date());
+    const day = businessDay();
     return rows.filter((o) => {
       if (status && o.status !== status) return false;
       if (type && o.order_type !== type) return false;

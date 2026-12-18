@@ -31,3 +31,4 @@ export * from "./components/refresh-button";
 export * from "./components/slide-rail";
 export * from "./components/nav-progress";
 export * from "./components/pull-to-refresh";
+export * from "./components/social-links";

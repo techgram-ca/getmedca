@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { formatCurrency, formatDate, shortId } from "../format";
 import { zoneLabel } from "../pricing";
+import { INVOICE_LOGO } from "./logo";
 import type { InvoiceSummary } from "./summary";
 
 /** Render a monthly invoice PDF (server-side, no browser needed). */
@@ -11,16 +12,42 @@ export async function renderInvoicePdf(inv: InvoiceSummary): Promise<Uint8Array>
   let page = doc.addPage([612, 792]);
   const teal = rgb(0.05, 0.47, 0.45);
   const gray = rgb(0.4, 0.4, 0.4);
+  // Set once the header below is drawn; continuation pages start at 740,
+  // where there is no header to clear.
   let y = 740;
 
   const text = (s: string, x: number, size = 11, f = font, color = rgb(0.1, 0.1, 0.1)) => {
     page.drawText(s, { x, y, size, font: f, color });
   };
 
-  page.drawRectangle({ x: 0, y: 760, width: 612, height: 32, color: teal });
-  page.drawText("GetMed", { x: 40, y: 770, size: 16, font: bold, color: rgb(1, 1, 1) });
-  page.drawText("Monthly delivery invoice", { x: 430, y: 770, size: 11, font, color: rgb(1, 1, 1) });
+  // The wordmark on white, not reversed out of a coloured band. Two of its
+  // three colours are dark — the teal half of "getmed" and the black
+  // subtitle — so a teal band would swallow most of the mark, and a band
+  // that bleeds to the paper's edge is ink a pharmacy pays for to file a
+  // bill. The brand colour stays, as the rule under it.
+  const logo = await doc.embedPng(INVOICE_LOGO.png);
+  const logoW = 132;
+  const logoH = (logoW * INVOICE_LOGO.height) / INVOICE_LOGO.width;
+  const logoBottom = 792 - 44 - logoH;
+  page.drawImage(logo, { x: 40, y: logoBottom, width: logoW, height: logoH });
 
+  const caption = "Monthly delivery invoice";
+  const captionSize = 11;
+  page.drawText(caption, {
+    x: 572 - font.widthOfTextAtSize(caption, captionSize),
+    y: logoBottom + (logoH - captionSize) / 2,
+    size: captionSize,
+    font,
+    color: gray,
+  });
+  // Measured off the mark rather than fixed, or the rule runs through the
+  // "PHARMACY NETWORK" line under the wordmark.
+  const ruleY = logoBottom - 16;
+  page.drawLine({ start: { x: 40, y: ruleY }, end: { x: 572, y: ruleY }, thickness: 1.5, color: teal });
+
+  // Clear of the rule rather than tucked under it: the pharmacy's own name
+  // is the first thing read on the page and was sitting against the header.
+  y = ruleY - 30;
   text(inv.pharmacyName, 40, 18, bold);
   y -= 22;
   text(`Invoice ${inv.id}`, 40, 11, font, gray);

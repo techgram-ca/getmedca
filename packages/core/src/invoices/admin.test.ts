@@ -19,10 +19,15 @@ const row = (over: Partial<AdminInvoiceRow> = {}): AdminInvoiceRow => ({
   ...over,
 });
 
-test("a month is open until the moment it ends", () => {
+test("a month is open until the moment it ends here, not in UTC", () => {
   assert.equal(isClosedMonth("2025-04", new Date("2025-04-30T23:59:59Z")), false);
-  assert.equal(isClosedMonth("2025-04", new Date("2025-05-01T00:00:00Z")), true);
-  assert.equal(isClosedMonth("2025-04", new Date("2025-04-01T00:00:00Z")), false);
+  // April ends at midnight in Toronto, which is four in the morning UTC.
+  // Those four hours are still April's business: closing the month at
+  // midnight UTC declared it settled while deliveries were still going out.
+  assert.equal(isClosedMonth("2025-04", new Date("2025-05-01T00:00:00Z")), false);
+  assert.equal(isClosedMonth("2025-04", new Date("2025-05-01T03:59:59Z")), false);
+  assert.equal(isClosedMonth("2025-04", new Date("2025-05-01T04:00:00Z")), true);
+  assert.equal(isClosedMonth("2025-04", new Date("2025-04-01T04:00:00Z")), false);
 });
 
 test("a malformed period is never treated as closed", () => {
