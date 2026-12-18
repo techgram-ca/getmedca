@@ -17,7 +17,8 @@ import {
   UserMinus,
   Users,
 } from "lucide-react";
-import { Button, Logo, ScrollReveal, SectionLabel } from "@getmed/ui";
+import { businessYear } from "@getmed/core/format";
+import { Button, Logo, ScrollReveal, SectionLabel, SocialLinks } from "@getmed/ui";
 import { LOCAL_DEMAND_STAT, MARKET_STATS } from "@/lib/market-stats";
 
 /* ── Market opportunity ─────────────────────────────────────────────── */
@@ -429,9 +430,12 @@ export function FinalCta() {
             <li><Link href="/signup" className="text-sm text-ink-500 no-underline hover:text-ink-950">Sign up</Link></li>
           </ul>
 
-          <p className="flex items-center gap-1 text-xs text-ink-500">
-            Made with <span className="text-brand-600">♥</span> by GetMed © {new Date().getFullYear()}
-          </p>
+          <div className="flex items-center gap-4">
+            <SocialLinks />
+            <p className="flex items-center gap-1 text-xs text-ink-500">
+              Made with <span className="text-brand-600">♥</span> by GetMed © {businessYear()}
+            </p>
+          </div>
         </div>
       </footer>
     </>

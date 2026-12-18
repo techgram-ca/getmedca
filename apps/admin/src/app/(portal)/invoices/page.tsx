@@ -31,7 +31,6 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         months={months}
         rows={rows}
         totals={summarise(rows)}
-        pharmacyUrl={process.env.NEXT_PUBLIC_PHARMACY_URL ?? "https://pharmacy.getmed.ca"}
       />
     </div>
   );

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BadgeCheck, Clock, Inbox, MapPin, ShieldCheck, Truck, Wallet } from "lucide-react";
+import { businessYear } from "@getmed/core/format";
 import { createServiceClient } from "@getmed/db/service";
 import { formatCurrency } from "@getmed/core/format";
 import { groupRatesByPrice } from "@getmed/core/pricing";
@@ -210,7 +211,7 @@ export default async function DeliveryRatesPage({ params }: { params: Promise<{ 
 
       <footer className="border-t border-ink-200 px-6 py-8">
         <p className="mx-auto max-w-[1100px] text-center text-sm text-ink-500">
-          © {new Date().getFullYear()} GetMed Pharmacy Network
+          © {businessYear()} GetMed Pharmacy Network
         </p>
       </footer>
     </div>

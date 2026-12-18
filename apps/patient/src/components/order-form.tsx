@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ArrowLeftRight, ArrowRight, CheckCircle2, FileText, FileUp, Lock, MapPin, ShoppingBasket } from "lucide-react";
+import { businessDay } from "@getmed/core/format";
 import { isCompleteAddress } from "@getmed/core/validation";
 import type { FormFieldConfigRow } from "@getmed/db/types";
 import { AddressAutocomplete, Button, Card, CardContent, Checkbox, cn, Field, focusFirstError, FormError, FormErrorSummary, Input, LoadingOverlay, PHONE_HINT, PhoneInput, Textarea, Turnstile, type AddressValue, type FieldIssue } from "@getmed/ui";
@@ -183,7 +184,7 @@ export function OrderForm({ pharmacy, config, initialAddress, initialCoords, ini
               <Input id="patientName" name="patientName" autoComplete="name" required invalid={!!fe("patientName")} />
             </Field>
             <Field label="Date of birth" htmlFor="patientDob" required={required.has("patient_dob")} optional={!required.has("patient_dob")} error={fe("patientDob")}>
-              <Input id="patientDob" name="patientDob" type="date" max={new Date().toISOString().slice(0, 10)} invalid={!!fe("patientDob")} />
+              <Input id="patientDob" name="patientDob" type="date" max={businessDay()} invalid={!!fe("patientDob")} />
             </Field>
             <Field label="Mobile phone" htmlFor="patientPhone" required hint={`${PHONE_HINT} We'll text a 6-digit code to verify.`} error={fe("patientPhone")}>
               <PhoneInput id="patientPhone" name="patientPhone" required invalid={!!fe("patientPhone")} />

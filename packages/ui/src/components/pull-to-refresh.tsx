@@ -37,12 +37,22 @@ export function PullToRefresh({
 }) {
   const [pull, setPull] = React.useState(0);
   const [running, setRunning] = React.useState(false);
-  const busy = running || refreshing;
+  // Whether the refresh in flight is the one this gesture asked for.
+  //
+  // `refreshing` goes true for any refresh, the header button's included,
+  // and showing the indicator for that one dragged the page down and put a
+  // spinner on screen for somebody who had just pressed a button six
+  // inches above it. The indicator belongs to the gesture, not to the
+  // fetch — so pressing the button now changes nothing here.
+  const [pulled, setPulled] = React.useState(false);
+  // A fetch is in flight, whoever started it: enough to refuse a second.
+  const fetching = running || refreshing;
+  const busy = pulled && fetching;
   const startY = React.useRef<number | null>(null);
   // Read inside the listener, which is registered once and must not close
-  // over a stale `busy`.
+  // over a stale value.
   const busyRef = React.useRef(false);
-  busyRef.current = busy;
+  busyRef.current = fetching;
 
   React.useEffect(() => {
     const onStart = (e: TouchEvent) => {
@@ -78,6 +88,7 @@ export function PullToRefresh({
       setPull((current) => {
         if (current < THRESHOLD) return 0;
         setRunning(true);
+        setPulled(true);
         void (async () => {
           try {
             await onRefresh();
@@ -106,6 +117,13 @@ export function PullToRefresh({
   React.useEffect(() => {
     if (!busy) setPull(0);
   }, [busy]);
+
+  // Hands the indicator back once the fetch it was raised for is done. Held
+  // until `refreshing` falls as well as `running`, because `router.refresh()`
+  // returns the moment it is asked, not the moment the server answers.
+  React.useEffect(() => {
+    if (pulled && !fetching) setPulled(false);
+  }, [pulled, fetching]);
 
   const showing = pull > 0 || busy;
 
