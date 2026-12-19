@@ -20,24 +20,47 @@ export default async function MapPage() {
     .in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES]);
 
   const points: MapPoint[] = [];
-  const seenPharmacies = new Set<string>();
+
+  // One pickup per counter, and only while something of theirs is still on
+  // it. A parcel that is picked up or out for delivery is in a van, so the
+  // counter it came from is not a stop any more — leaving its pin up had a
+  // dispatcher looking at collections that were already done, which showed
+  // most plainly after a handover, when they went back to the map.
+  const toCollect = new Map<string, { name: string; address: string; lat: number; lng: number; count: number }>();
   for (const r of rows ?? []) {
-    if (r.pharmacy_lat != null && r.pharmacy_lng != null && !seenPharmacies.has(r.pharmacy_id)) {
-      seenPharmacies.add(r.pharmacy_id);
-      points.push({
-        kind: "pickup",
-        id: `p-${r.pharmacy_id}`,
-        lat: r.pharmacy_lat,
-        lng: r.pharmacy_lng,
-        pharmacyName: r.pharmacy_name ?? "Pharmacy",
-        address: r.pharmacy_address ?? "",
-        driverName: null,
-        status: null,
-        orderId: null,
-        bagNumber: null,
-        handling: null,
-      });
+    if (r.status !== "ready_for_delivery" && r.status !== "assigned") continue;
+    if (r.pharmacy_lat == null || r.pharmacy_lng == null) continue;
+    const got = toCollect.get(r.pharmacy_id);
+    if (got) {
+      got.count += 1;
+      continue;
     }
+    toCollect.set(r.pharmacy_id, {
+      name: r.pharmacy_name ?? "Pharmacy",
+      address: r.pharmacy_address ?? "",
+      lat: r.pharmacy_lat,
+      lng: r.pharmacy_lng,
+      count: 1,
+    });
+  }
+  for (const [pharmacyId, p] of toCollect) {
+    points.push({
+      kind: "pickup",
+      id: `p-${pharmacyId}`,
+      lat: p.lat,
+      lng: p.lng,
+      pharmacyName: p.name,
+      address: p.address,
+      driverName: null,
+      status: null,
+      parcelCount: p.count,
+      orderId: null,
+      bagNumber: null,
+      handling: null,
+    });
+  }
+
+  for (const r of rows ?? []) {
     if (r.delivery_lat != null && r.delivery_lng != null) {
       points.push({
         kind: "delivery",
@@ -48,6 +71,7 @@ export default async function MapPage() {
         address: [r.delivery_address_line, r.delivery_city, r.delivery_postal_code].filter(Boolean).join(", "),
         driverName: r.driver_name,
         status: r.status,
+        parcelCount: 0,
         orderId: r.id,
         bagNumber: r.bag_number,
         handling: {

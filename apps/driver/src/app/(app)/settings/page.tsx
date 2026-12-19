@@ -1,5 +1,6 @@
 import { requireDriver } from "@getmed/core/auth";
 import { Card, CardContent } from "@getmed/ui";
+import { BackLink } from "@/components/back-link";
 import { HomeAddressForm } from "@/components/home-address-form";
 import { NotificationSettings } from "@/components/notification-settings";
 import { PasswordForm } from "@/components/password-form";
@@ -9,6 +10,7 @@ export default async function SettingsPage() {
   const { driver, session } = await requireDriver();
   return (
     <div className="space-y-4">
+      <BackLink href="/" label="Back to orders" className="-mt-1" />
       <h1 className="text-lg font-semibold">Settings</h1>
       <Card><CardContent className="text-sm">
         <p className="font-medium">{driver.name}</p>

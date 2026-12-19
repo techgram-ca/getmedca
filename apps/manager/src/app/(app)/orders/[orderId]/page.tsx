@@ -1,14 +1,14 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, Phone } from "lucide-react";
+import { Phone } from "lucide-react";
 import { requireManager } from "@getmed/core/auth";
 import { formatCurrency, formatDate, shortId, statusLabel } from "@getmed/core/format";
 import { loadDeliveryProof, orderCharges } from "@getmed/core/orders";
 import { zoneLabel } from "@getmed/core/pricing";
 import {
-  Badge, Button, Card, CardContent, CardHeader, CardTitle, DeliveryProofCard, HandlingBadges,
+  Badge, Card, CardContent, CardHeader, CardTitle, DeliveryProofCard, HandlingBadges,
   StatusBadge, TBody, TD, TH, THead, TR, Table,
 } from "@getmed/ui";
+import { BackLink } from "@/components/back-link";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +44,7 @@ export default async function ManagerOrderDetail({ params }: { params: Promise<{
 
   return (
     <div className="space-y-4 p-3">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link href="/"><ChevronLeft /> Back to the board</Link>
-      </Button>
+      <BackLink href="/" label="Back to the board" />
 
       <div className="surface p-4">
         <div className="flex items-center justify-between gap-3">

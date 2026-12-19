@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ArrowLeft, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import { AddressAutocomplete, Alert, Button, Field, Input, PhoneInput, Select, Switch, Textarea, toast, type AddressValue } from "@getmed/ui";
+import { BackLink } from "@/components/back-link";
 import { createOrderForPharmacy } from "@/lib/actions/orders";
 
 type Pharmacy = { id: string; name: string | null; city: string | null };
@@ -67,9 +67,7 @@ export function NewOrderForm({ pharmacies }: { pharmacies: Pharmacy[] }) {
 
   return (
     <div className="p-3">
-      <Button asChild size="sm" variant="ghost" className="-ml-2 mb-2">
-        <Link href="/"><ArrowLeft /> Back to the board</Link>
-      </Button>
+      <BackLink href="/" label="Back to the board" className="mb-2" />
 
       <form
         className="surface space-y-4 p-4"
