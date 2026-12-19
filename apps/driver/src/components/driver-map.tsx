@@ -142,16 +142,22 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
         body.innerHTML = lines.join("");
 
         // Where the delivery is in its own life decides where this goes.
-        // Out for delivery means the driver is at the door, so it opens the
-        // proof-of-delivery screen; anything earlier is collected and
-        // started from the orders list, so it goes there instead. It never
-        // opens a page that would only bounce them back.
+        // At the door — out for delivery — it opens proof of delivery. In
+        // the van, it opens the delivery itself, which is where the start
+        // button is. Still on the counter, it opens the orders list, which
+        // is where a counter is collected, parcel by parcel or all at once.
+        // It never opens a page that would only bounce them back.
         if (p.kind === "delivery" && p.orderId) {
           const started = p.status === "out_for_delivery";
-          const to = started ? `/orders/${p.orderId}/deliver` : "/";
+          const inVan = p.status === "picked_up";
+          const to = started
+            ? `/orders/${p.orderId}/deliver`
+            : inVan
+              ? `/orders/${p.orderId}`
+              : "/";
           const button = document.createElement("button");
           button.type = "button";
-          button.textContent = started ? "Complete delivery" : "Go to delivery";
+          button.textContent = started ? "Complete delivery" : inVan ? "Start delivery" : "Go to delivery";
           button.style.cssText =
             "margin-top:8px;width:100%;border:0;border-radius:10px;padding:8px 10px;font:inherit;" +
             "font-weight:600;color:#fff;background:#0f7a73;cursor:pointer";

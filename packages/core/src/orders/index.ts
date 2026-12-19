@@ -6,3 +6,5 @@ export * from "./charges";
 export * from "./proof";
 export * from "./dispatch";
 export * from "./collection";
+export * from "./events";
+export * from "./handover";

@@ -4,6 +4,7 @@ import { Camera, MapPin, Navigation, Phone, Store, Users, XCircle } from "lucide
 import { requireDriver } from "@getmed/core/auth";
 import { formatCurrency, shortId } from "@getmed/core/format";
 import { Button, Card, CardContent, HandlingBadges, StatusBadge } from "@getmed/ui";
+import { BackLink } from "@/components/back-link";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 import { PickupButton } from "@/components/pickup-button";
 import { StartDeliveryButton } from "@/components/start-delivery-button";
@@ -26,6 +27,7 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
 
   return (
     <div className="space-y-4">
+      <BackLink href="/" label="Back to orders" className="-mt-1" />
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="font-mono text-lg font-semibold">{shortId(o.id)}</h1>
@@ -92,7 +94,11 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
               <Button asChild size="lg" variant="outline" className="w-full"><Link href={`/orders/${o.id}/fail`}><XCircle /> Delivery failed</Link></Button>
             </>
           ) : null}
-          <Button asChild variant="ghost" className="w-full"><Link href={`/orders/${o.id}/reassign`}><Users /> Hand off to another driver</Link></Button>
+          {/* Collected, not yet set off with. Once the patient has been
+              told it is on its way, swapping drivers is dispatch's call. */}
+          {o.status === "picked_up" ? (
+            <Button asChild variant="ghost" className="w-full"><Link href={`/orders/${o.id}/reassign`}><Users /> Hand over to another driver</Link></Button>
+          ) : null}
         </div>
       ) : (
         <p className="text-center text-sm text-ink-500">This delivery is complete.</p>

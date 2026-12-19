@@ -1,13 +1,14 @@
 import type { OrderStatus } from "@getmed/db/types";
+import { statusLabel } from "../format";
 
 /**
  * What a dispatcher's phone says when an order moves.
  *
- * Written as sentences rather than as a status word and an id, because this
- * lands on a locked phone that nobody is going to unlock to work out what
- * "picked_up — A1B2C3" means. Who did the thing is the part that matters at
- * a glance: a manager seeing "picked up by Sam from Queen West" knows the
- * round is running without opening anything.
+ * Short headlines: something new needs a driver, something has been given
+ * one, or something has moved on. The detail lives on the second line. A
+ * lock screen gives these two short lines and the phone already
+ * says which app they came from, so a title that repeats the app or spells
+ * out a sentence is a title that gets truncated before it says anything.
  *
  * Pure, so the wording can be read and tested without a database, a push
  * service or an order.
@@ -24,52 +25,59 @@ export type DispatchFacts = {
 
 const someone = (name: string | null | undefined, fallback: string) => name?.trim() || fallback;
 
+/** Before a driver has it, the pharmacy and the destination are what dispatch acts on. */
+function waiting(status: OrderStatus): boolean {
+  return status === "pending" || status === "accepted" || status === "ready_for_delivery";
+}
+
 /** The headline, by where the order has got to. */
-export function dispatchTitle(status: OrderStatus, facts: DispatchFacts): string {
-  const pharmacy = someone(facts.pharmacyName, "the pharmacy");
-  const driver = someone(facts.driverName, "a driver");
+export function dispatchTitle(status: OrderStatus, _facts: DispatchFacts): string {
   switch (status) {
     case "pending":
       return "New order placed";
     case "accepted":
-      return `Order is accepted by ${pharmacy}`;
+      return "Order accepted";
     case "ready_for_delivery":
-      return `Order is ready for a driver at ${pharmacy}`;
+      return "New order ready for assignment";
     case "assigned":
-      return `Order is assigned to ${driver}`;
-    case "picked_up":
-      return `Order is picked up by ${driver} from ${pharmacy}`;
-    case "out_for_delivery":
-      return `Order is out for delivery by ${driver}`;
-    case "delivered":
-      return `Order delivered by ${driver}`;
+      return "New order assigned";
+    // The one event dispatch has to act on rather than note, so it keeps a
+    // headline of its own: buried under "status updated" it costs the
+    // minutes that decide whether the parcel goes out again today.
     case "failed":
-      return `Delivery failed — ${driver}`;
+      return "Delivery failed";
     case "rejected":
-      return `Order rejected by ${pharmacy}`;
+      return "Order rejected";
     case "cancelled":
-      return `Order cancelled by ${pharmacy}`;
+      return "Order cancelled";
     case "timed_out":
-      return `Order not accepted in time by ${pharmacy}`;
+      return "Order not accepted in time";
+    default:
+      return "Order status updated";
   }
 }
 
 /**
- * The second line: which order, and where it is going.
+ * The second line: who and what, in the fewest words that still answer it.
  *
- * The reference lives here rather than in the title so the sentence above is
- * never the thing that gets truncated on a narrow lock screen.
+ * Before a driver: the pharmacy to chase and the city it is going to.
+ * After: the driver carrying it and where it has got to — which is what a
+ * dispatcher glancing at a locked phone wants, and which the order
+ * reference never told them.
  */
 export function dispatchBody(status: OrderStatus, facts: DispatchFacts): string {
-  const parts = [facts.reference];
-  // Before a driver has it, naming the pharmacy in the body repeats the
-  // title; after, the destination is the useful half.
-  if (status === "pending" || status === "assigned") {
+  const parts: string[] = [];
+  if (waiting(status)) {
     if (facts.pharmacyName) parts.push(facts.pharmacyName);
+    if (facts.city) parts.push(facts.city);
+  } else {
+    parts.push(someone(facts.driverName, "No driver"));
+    parts.push(statusLabel(status));
+    if (facts.city) parts.push(facts.city);
   }
-  if (facts.city) parts.push(facts.city);
   if (facts.handlingNote) parts.push(facts.handlingNote);
-  return parts.join(" · ");
+  // Nothing to say about it but which one it is.
+  return parts.length ? parts.join(" · ") : facts.reference;
 }
 
 export function dispatchPush(status: OrderStatus, facts: DispatchFacts): { title: string; body: string } {

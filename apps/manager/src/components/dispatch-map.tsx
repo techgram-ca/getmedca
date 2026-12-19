@@ -14,6 +14,8 @@ export type MapPoint = {
   address: string;
   driverName: string | null;
   status: string | null;
+  /** Pickups only: how many parcels are still on that counter. */
+  parcelCount: number;
   /** Deliveries only: the order behind the pin. */
   orderId: string | null;
   bagNumber: number | null;
@@ -82,7 +84,7 @@ export function DispatchMap({ points, token, missing }: { points: MapPoint[]; to
             ? p.driverName
               ? `<p style="margin:6px 0 0;font-weight:500;color:#0f7a73">Driver: ${esc(p.driverName)}</p>`
               : `<p style="margin:6px 0 0;font-weight:500;color:#dc2626">No driver assigned</p>`
-            : `<p style="margin:6px 0 0;color:#52525b">Pickup</p>`,
+            : `<p style="margin:6px 0 0;color:#52525b">${p.parcelCount} to collect</p>`,
           p.kind === "delivery" && p.bagNumber != null
             ? `<p style="margin:4px 0 0;color:#52525b">Bag ${p.bagNumber}</p>`
             : "",

@@ -1,6 +1,7 @@
 import { requireDriver } from "@getmed/core/auth";
 import { formatDate, shortId } from "@getmed/core/format";
 import { EmptyState, StatusBadge } from "@getmed/ui";
+import { BackLink } from "@/components/back-link";
 import { History } from "lucide-react";
 
 export default async function HistoryPage() {
@@ -9,6 +10,7 @@ export default async function HistoryPage() {
   const list = data ?? [];
   return (
     <div>
+      <BackLink href="/" label="Back to orders" className="-mt-1 mb-1" />
       <h1 className="mb-3 text-lg font-semibold">Past deliveries</h1>
       {list.length === 0 ? <EmptyState icon={<History />} title="No completed deliveries yet" /> : (
         <ul className="divide-y divide-ink-100 surface">
