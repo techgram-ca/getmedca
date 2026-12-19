@@ -1,4 +1,5 @@
 import { requireDriver } from "@getmed/core/auth";
+import { handoversForDriver } from "@getmed/core/orders";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 import { OrdersByPharmacy, type PharmacyGroup, type DriverOrder } from "@/components/orders-by-pharmacy";
 
@@ -15,11 +16,20 @@ export const dynamic = "force-dynamic";
  */
 export default async function OrdersPage() {
   const { driver, db } = await requireDriver();
-  const { data } = await db
-    .from("orders_dispatch")
-    .select("*")
-    .eq("assigned_driver_id", driver.id)
-    .in("status", [...IN_FLIGHT_STATUSES]);
+  const [{ data }, handovers, { data: others }] = await Promise.all([
+    db
+      .from("orders_dispatch")
+      .select("*")
+      .eq("assigned_driver_id", driver.id)
+      .in("status", [...IN_FLIGHT_STATUSES]),
+    handoversForDriver(driver.id, { db }),
+    db
+      .from("drivers")
+      .select("id, name, phone, vehicle_make, vehicle_model")
+      .eq("active", true)
+      .neq("id", driver.id)
+      .order("name"),
+  ]);
 
   const orders = data ?? [];
   const toOrder = (o: (typeof orders)[number]): DriverOrder => ({
@@ -66,6 +76,12 @@ export default async function OrdersPage() {
       delivering={delivering}
       groups={[...groups.values()].sort((a, b) => a.name.localeCompare(b.name))}
       inCar={inCar}
+      handovers={handovers}
+      drivers={others ?? []}
+      // Not a hard-coded number: an office that moves gets a new one, and a
+      // driver told to "call dispatch" with no number to tap is being told
+      // nothing. Unset, the cards say to call and show no button.
+      dispatchPhone={process.env.NEXT_PUBLIC_DISPATCH_PHONE ?? null}
     />
   );
 }

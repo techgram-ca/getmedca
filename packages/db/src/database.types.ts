@@ -419,7 +419,35 @@ export type OrderEventRow = {
   action: string;
   actor_role: string;
   actor_id: string | null;
+  /** Who did it, named when it happened. Null on rows written before 0056. */
+  actor_name: string | null;
+  /** Who it was done to, where there is one: the driver assigned or offered parcels. */
+  subject_name: string | null;
   note: string | null;
+  created_at: string;
+};
+
+/** A request to move parcels from one driver's car to another's. */
+export type HandoverStatus = "pending" | "accepted" | "rejected" | "cancelled";
+
+export type HandoverRow = {
+  id: string;
+  from_driver_id: string;
+  to_driver_id: string;
+  status: HandoverStatus;
+  /** Why it was refused, asked for at the moment of refusing. */
+  reason: string | null;
+  /** Set when someone other than the two drivers ended it. */
+  resolved_by: string | null;
+  resolved_role: "driver" | "manager" | "admin" | null;
+  created_at: string;
+  responded_at: string | null;
+};
+
+export type HandoverItemRow = {
+  id: string;
+  handover_id: string;
+  order_id: string;
   created_at: string;
 };
 
@@ -892,6 +920,8 @@ export type Database = {
       >;
       orders: Tbl<OrderRow, OrderInsert>;
       order_events: Tbl<OrderEventRow, Pick<OrderEventRow, "order_id" | "action" | "actor_role"> & Partial<OrderEventRow>>;
+      handovers: Tbl<HandoverRow, Pick<HandoverRow, "from_driver_id" | "to_driver_id"> & Partial<HandoverRow>>;
+      handover_items: Tbl<HandoverItemRow, Pick<HandoverItemRow, "handover_id" | "order_id"> & Partial<HandoverItemRow>>;
       proof_of_delivery: Tbl<ProofOfDeliveryRow, Pick<ProofOfDeliveryRow, "order_id" | "photo_path" | "signature_path"> & Partial<ProofOfDeliveryRow>>;
       order_charges: Tbl<OrderChargeRow, Pick<OrderChargeRow, "order_id" | "pharmacy_id" | "kind" | "amount"> & Partial<OrderChargeRow>>;
       pharmacy_invoices: Tbl<PharmacyInvoiceRow, Pick<PharmacyInvoiceRow, "pharmacy_id" | "period"> & Partial<PharmacyInvoiceRow>>;
@@ -994,6 +1024,7 @@ export type Database = {
       pharmacy_status: PharmacyStatus;
       order_type: OrderType;
       order_status: OrderStatus;
+      handover_status: HandoverStatus;
       escalation_status: EscalationStatus;
       consultation_status: ConsultationStatus;
       callback_window: CallbackWindow;

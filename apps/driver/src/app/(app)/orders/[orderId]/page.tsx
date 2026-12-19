@@ -94,7 +94,11 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
               <Button asChild size="lg" variant="outline" className="w-full"><Link href={`/orders/${o.id}/fail`}><XCircle /> Delivery failed</Link></Button>
             </>
           ) : null}
-          <Button asChild variant="ghost" className="w-full"><Link href={`/orders/${o.id}/reassign`}><Users /> Hand off to another driver</Link></Button>
+          {/* Collected, not yet set off with. Once the patient has been
+              told it is on its way, swapping drivers is dispatch's call. */}
+          {o.status === "picked_up" ? (
+            <Button asChild variant="ghost" className="w-full"><Link href={`/orders/${o.id}/reassign`}><Users /> Hand over to another driver</Link></Button>
+          ) : null}
         </div>
       ) : (
         <p className="text-center text-sm text-ink-500">This delivery is complete.</p>

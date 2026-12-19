@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { FileText, Lock } from "lucide-react";
 import { requirePharmacy } from "@getmed/core/auth";
 import { formatCurrency, formatDate, formatDateOnly, formatDistance, orderTypeLabel, shortId, statusLabel } from "@getmed/core/format";
-import { loadDeliveryProof, orderCharges } from "@getmed/core/orders";
+import { describeEvent, loadDeliveryProof, orderCharges } from "@getmed/core/orders";
 import { pharmacyCanModify } from "@getmed/core/orders/state-machine";
 import { getPlatformSettings } from "@getmed/core/settings";
 import { REMOTE_ZONE, loadPricingContext } from "@getmed/core/pricing";
@@ -175,8 +175,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
               {(events ?? []).map((e) => (
                 <li key={e.id} className="relative">
                   <span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full bg-brand-500 ring-4 ring-white" />
-                  <p className="font-medium capitalize">{e.action.replace(/_/g, " ")}{e.to_status ? ` → ${statusLabel(e.to_status)}` : ""}</p>
-                  <p className="text-xs text-ink-500">{formatDate(e.created_at)} · {e.actor_role}</p>
+                  <p className="font-medium">{describeEvent(e)}</p>
+                  <p className="text-xs text-ink-500">{formatDate(e.created_at)}</p>
                   {e.note ? <p className="mt-0.5 text-xs text-ink-600">{e.note}</p> : null}
                 </li>
               ))}
