@@ -31,7 +31,13 @@ export default async function PharmacyDetail({ params }: { params: Promise<{ pha
     <div>
       <PageHeader
         title={<span className="flex items-center gap-3"><Avatar src={logoUrl} name={p.name ?? "P"} size={40} className="rounded-lg" />{p.name ?? "Unnamed pharmacy"}<Badge tone={p.status === "approved" ? "success" : p.status === "pending" ? "warning" : "neutral"} className="capitalize">{p.status}</Badge></span>}
-        description={`${[p.address_line, p.city, p.postal_code].filter(Boolean).join(", ")} · submitted ${formatDate(p.submitted_at)}`}
+        // An account an admin created has no address and nothing submitted,
+        // so "submitted —" under a blank address said nothing at all.
+        description={
+          p.submitted_at
+            ? `${[p.address_line, p.city, p.postal_code].filter(Boolean).join(", ")} · submitted ${formatDate(p.submitted_at)}`
+            : `Added ${formatDate(p.created_at)} · onboarding not submitted yet (step ${p.signup_step})`
+        }
         actions={<PharmacyStatusActions pharmacyId={p.id} status={p.status} listed={p.listed} />}
       />
       {p.inactive_reason ? <p className="mb-4 rounded-lg bg-warning-100 px-3 py-2 text-sm text-amber-900">Inactive reason: {p.inactive_reason}</p> : null}
