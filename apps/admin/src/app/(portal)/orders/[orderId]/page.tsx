@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ShieldOff } from "lucide-react";
 import { requireAdmin } from "@getmed/core/auth";
 import { formatCurrency, formatDate, formatDistance, formatDuration, orderTypeLabel, shortId, statusLabel } from "@getmed/core/format";
-import { loadDeliveryProof, orderCharges } from "@getmed/core/orders";
+import { describeEvent, loadDeliveryProof, orderCharges, pendingHandoverForOrder } from "@getmed/core/orders";
 import { zoneLabel, resolvePricing } from "@getmed/core/pricing";
 import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, DeliveryProofCard, HandlingBadges, PageHeader, StatusBadge } from "@getmed/ui";
 import { DeliveryDistance } from "@/components/delivery-distance";
@@ -23,13 +23,14 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
   // One round trip for everything the page needs. These used to run in three
   // waves — names, then the four below, then pricing — and each wave paid the
   // full latency to the database before the next could start.
-  const [[o], { data: events }, { data: drivers }, proof, charges, pricing] = await Promise.all([
+  const [[o], { data: events }, { data: drivers }, proof, charges, pricing, handover] = await Promise.all([
     withNames(db, [row]),
     db.from("order_events").select("*").eq("order_id", orderId).order("created_at"),
     db.from("drivers").select("id, name, phone, vehicle_make, vehicle_model").eq("active", true).order("name"),
     loadDeliveryProof(db, orderId),
     orderCharges(db, orderId),
     resolvePricing(db, row.pharmacy_id),
+    pendingHandoverForOrder(orderId, { db }),
   ]);
   const billed = charges.reduce((sum, c) => sum + c.amount, 0);
   const r = escalationReason(o!);
@@ -163,16 +164,28 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
             </CardContent>
           </Card>
         </div>
-        <Card className="self-start">
+        <div className="space-y-4 self-start">
+        {/* Read-only here. A handover is settled by the two drivers, or by
+            the dispatcher who is on the phone to both of them. */}
+        {handover ? (
+          <Alert tone="warning" title="Handover waiting to be accepted">
+            {handover.fromDriverName} has offered{" "}
+            {handover.parcels.length === 1 ? "this delivery" : `${handover.parcels.length} deliveries`} to{" "}
+            {handover.toDriverName} and still has{" "}
+            {handover.parcels.length === 1 ? "it" : "them"}. Nothing moves until {handover.toDriverName} accepts.
+          </Alert>
+        ) : null}
+        <Card>
           <CardHeader><CardTitle>Timeline</CardTitle></CardHeader>
           <CardContent>
             <ol className="relative ml-2 space-y-4 border-l border-ink-200 pl-4 text-sm">
               {(events ?? []).map((e) => (
-                <li key={e.id} className="relative"><span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full bg-brand-500 ring-4 ring-white" /><p className="font-medium capitalize">{e.action.replace(/_/g, " ")}{e.to_status ? ` → ${statusLabel(e.to_status)}` : ""}</p><p className="text-xs text-ink-500">{formatDate(e.created_at)} · {e.actor_role}</p>{e.note ? <p className="mt-0.5 text-xs text-ink-600">{e.note}</p> : null}</li>
+                <li key={e.id} className="relative"><span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full bg-brand-500 ring-4 ring-white" /><p className="font-medium">{describeEvent(e)}</p><p className="text-xs text-ink-500">{formatDate(e.created_at)}</p>{e.note ? <p className="mt-0.5 text-xs text-ink-600">{e.note}</p> : null}</li>
               ))}
             </ol>
           </CardContent>
         </Card>
+        </div>
       </div>
       <Button asChild variant="link" className="mt-6"><Link href="/orders">← Orders</Link></Button>
     </div>

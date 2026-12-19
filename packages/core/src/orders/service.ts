@@ -4,6 +4,7 @@ import { AppError, ForbiddenError, InvalidTransitionError, NotFoundError } from 
 import { businessDay, formatCurrency, orderTypeLabel, shortId, startOfBusinessDay, statusLabel } from "../format";
 import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { resolveCollection, type CollectionAnswers } from "./collection";
+import { logOrderEvent } from "./events";
 import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
@@ -44,16 +45,9 @@ async function logEvent(
   actorRole: string,
   actorId: string | null,
   note?: string | null,
+  subjectName?: string | null,
 ) {
-  await db.from("order_events").insert({
-    order_id: order.id,
-    from_status: order.status,
-    to_status: to,
-    action,
-    actor_role: actorRole,
-    actor_id: actorId,
-    note: note ?? null,
-  });
+  await logOrderEvent(db, order, { action, to, actorRole, actorId, note, subjectName });
 }
 
 /**
@@ -68,6 +62,8 @@ async function transition(
   actorId: string | null,
   patch: Partial<OrderRow>,
   note?: string | null,
+  /** The person it was done to, where there is one: the driver assigned. */
+  subjectName?: string | null,
 ): Promise<OrderRow> {
   if (!canTransition(action, order.status, actor)) {
     throw new InvalidTransitionError(order.status, TRANSITIONS[action].to);
@@ -82,7 +78,7 @@ async function transition(
     .maybeSingle();
   if (error) throw error;
   if (!data) throw new InvalidTransitionError(order.status, to);
-  await logEvent(db, order, action, to, actor, actorId, note);
+  await logEvent(db, order, action, to, actor, actorId, note, subjectName);
   // Every status change, to every dispatcher, from the one place they all
   // pass through. Hooked here rather than at each call site because "every
   // status change" is a promise that a list of call sites quietly breaks the
@@ -798,7 +794,7 @@ export async function assignDriver(
   const updated = await transition(db, order, "assign_driver", actor, actorId, {
     assigned_driver_id: driverId,
     assigned_at: new Date().toISOString(),
-  }, driver.name);
+  }, null, driver.name);
   const pharmacy = await loadPharmacy(db, order.pharmacy_id);
   await Promise.all([
     notify(db, "driver.assigned", { phone: driver.phone, email: driver.email }, {
@@ -936,7 +932,7 @@ export async function reassignDelivery(
   if (error) throw error;
   if (!data) throw new AppError("Someone else moved this delivery first", 409);
 
-  await logEvent(db, order, "reassign", null, actor, actorId, `${previous?.name ?? "a driver"} → ${target.name}`);
+  await logEvent(db, order, "reassign", null, actor, actorId, `From ${previous?.name ?? "a driver"}`, target.name);
   await dropRouteStop(db, orderId);
 
   const pharmacy = await loadPharmacy(db, order.pharmacy_id);
@@ -1254,44 +1250,14 @@ export async function timeOutOrder(orderId: string, ctx: Ctx = {}) {
 }
 
 /**
- * Driver-to-driver reassignment. NOT a status change and NO admin gate.
- * Logs reassigned_at / reassigned_by on the order.
+ * A driver moving parcels to another driver is a handover now, not a
+ * reassignment: see `./handover.ts`. It is a request the other driver has
+ * to accept, because the old one-tap version left a record saying one
+ * thing while the bag sat in somebody else's car.
+ *
+ * Dispatch still moves a delivery outright — that is `reassignDelivery`
+ * above, and it carries an authority a driver does not have.
  */
-export async function reassignDriver(orderId: string, fromDriverId: string, toDriverId: string, ctx: Ctx = {}) {
-  const db = dbOf(ctx);
-  const order = await loadOrder(db, orderId);
-  assertDriverAssigned(order, fromDriverId);
-  if (fromDriverId === toDriverId) throw new AppError("Choose a different driver");
-  if (!IN_FLIGHT_STATUSES.includes(order.status)) throw new AppError("This order can no longer be reassigned", 409);
-  const { data: target } = await db.from("drivers").select("*").eq("id", toDriverId).eq("active", true).maybeSingle();
-  if (!target) throw new NotFoundError("Driver not found or inactive");
-  const { data, error } = await db
-    .from("orders")
-    .update({ assigned_driver_id: toDriverId, reassigned_at: new Date().toISOString(), reassigned_by: fromDriverId })
-    .eq("id", orderId)
-    .eq("assigned_driver_id", fromDriverId)
-    .select("*")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new AppError("Order was reassigned by someone else", 409);
-  await logEvent(db, order, "reassign", null, "driver", fromDriverId, `→ ${target.name}`);
-  const pharmacy = await loadPharmacy(db, order.pharmacy_id);
-  await Promise.all([
-    notify(db, "driver.assigned", { phone: target.phone, email: target.email }, {
-      orderId: shortId(orderId),
-      pharmacyName: pharmacy?.name,
-      pharmacyAddress: [pharmacy?.address_line, pharmacy?.city].filter(Boolean).join(", "),
-      deliveryAddress: [order.delivery_address_line, order.delivery_city].filter(Boolean).join(", "),
-    }),
-    pushToDriver(db, toDriverId, {
-      title: `Order handed to you for ${pharmacy?.name ?? "a pharmacy"}`,
-      body: [shortId(orderId), order.delivery_city].filter(Boolean).join(" · "),
-      url: `/orders/${orderId}`,
-      tag: `order-${orderId}`,
-    }, { event: "driver.handover", audience: "driver", orderId }),
-  ]);
-  return data;
-}
 
 /** Admin escalation handling: mark contacted / resolved with an outcome note. */
 export async function updateEscalation(

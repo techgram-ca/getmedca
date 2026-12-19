@@ -1,14 +1,15 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, Phone } from "lucide-react";
+import { Phone } from "lucide-react";
 import { requireManager } from "@getmed/core/auth";
 import { formatCurrency, formatDate, shortId, statusLabel } from "@getmed/core/format";
-import { loadDeliveryProof, orderCharges } from "@getmed/core/orders";
+import { describeEvent, loadDeliveryProof, orderCharges, pendingHandoverForOrder } from "@getmed/core/orders";
 import { zoneLabel } from "@getmed/core/pricing";
 import {
-  Badge, Button, Card, CardContent, CardHeader, CardTitle, DeliveryProofCard, HandlingBadges,
+  Badge, Card, CardContent, CardHeader, CardTitle, DeliveryProofCard, HandlingBadges,
   StatusBadge, TBody, TD, TH, THead, TR, Table,
 } from "@getmed/ui";
+import { BackLink } from "@/components/back-link";
+import { HandoverPanel } from "@/components/handover-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -34,19 +35,22 @@ export default async function ManagerOrderDetail({ params }: { params: Promise<{
   const { data: o } = await db.from("orders_dispatch").select("*").eq("id", orderId).maybeSingle();
   if (!o) notFound();
 
-  const [{ data: events }, proof, charges] = await Promise.all([
+  const [{ data: events }, proof, charges, handover] = await Promise.all([
     db.from("order_events").select("*").eq("order_id", orderId).order("created_at"),
     loadDeliveryProof(db, orderId),
     orderCharges(db, orderId),
+    pendingHandoverForOrder(orderId, { db }),
   ]);
   const billed = charges.reduce((sum, c) => sum + c.amount, 0);
   const deliveryAddress = [o.delivery_address_line, o.delivery_city, o.delivery_postal_code].filter(Boolean).join(", ");
 
   return (
     <div className="space-y-4 p-3">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link href="/"><ChevronLeft /> Back to the board</Link>
-      </Button>
+      <BackLink href="/" label="Back to the board" />
+
+      {/* Above the detail, because it is the only thing on this page that
+          is waiting on somebody. */}
+      {handover ? <HandoverPanel handover={handover} /> : null}
 
       <div className="surface p-4">
         <div className="flex items-center justify-between gap-3">
@@ -133,11 +137,9 @@ export default async function ManagerOrderDetail({ params }: { params: Promise<{
               <li key={e.id} className="flex items-start gap-3 px-4 py-2.5 text-sm">
                 <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-brand-600" />
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium text-ink-900">
-                    {e.to_status ? statusLabel(e.to_status) : e.action.replace(/_/g, " ")}
-                  </span>
+                  <span className="block font-medium text-ink-900">{describeEvent(e)}</span>
                   <span className="block text-xs text-ink-500">
-                    {formatDate(e.created_at)} · by {e.actor_role}
+                    {formatDate(e.created_at)}
                     {e.note ? ` · ${e.note}` : ""}
                   </span>
                 </span>

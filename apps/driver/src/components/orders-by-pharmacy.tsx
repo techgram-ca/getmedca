@@ -9,7 +9,15 @@ import {
   Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, HandlingBadges, SlideRail,
   cn, handlingItems, slideItem, toast,
 } from "@getmed/ui";
+import type { HandoverSummary } from "@getmed/core/orders";
 import { HandlingNotes, type PickedParcel } from "@/components/handling-notes";
+import {
+  HandoverButton,
+  IncomingHandover,
+  OutgoingHandover,
+  SettledHandover,
+  type PickableDriver,
+} from "@/components/handover-cards";
 import { pickUpAll, startDeliveriesAction } from "@/lib/actions/route";
 import { directionsUrl } from "@/lib/maps";
 
@@ -40,10 +48,16 @@ export function OrdersByPharmacy({
   delivering,
   groups,
   inCar,
+  handovers,
+  drivers,
+  dispatchPhone,
 }: {
   delivering: DriverOrder[];
   groups: PharmacyGroup[];
   inCar: DriverOrder[];
+  handovers: { incoming: HandoverSummary[]; outgoing: HandoverSummary[]; settledToday: HandoverSummary[] };
+  drivers: PickableDriver[];
+  dispatchPhone: string | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -53,6 +67,16 @@ export function OrdersByPharmacy({
   // Which parcels in the car the driver is about to set off with. A driver
   // leaving a counter with six bags starts six deliveries, not one.
   const [selected, setSelected] = useState<string[]>([]);
+
+  // Parcels already offered to somebody else. Still this driver's — that is
+  // the whole point of a handover needing an answer — but not theirs to set
+  // off with or to offer twice while the other driver is deciding.
+  const offered = new Map<string, string>();
+  for (const h of handovers.outgoing) {
+    for (const p of h.parcels) offered.set(p.orderId, h.toDriverName);
+  }
+  const free = inCar.filter((o) => !offered.has(o.id));
+  const picked = selected.filter((id) => !offered.has(id));
 
   const collect = (g: PharmacyGroup) => {
     setBusyId(g.pharmacyId);
@@ -84,7 +108,7 @@ export function OrdersByPharmacy({
   };
 
   const startSelected = () => {
-    const ids = selected.length ? selected : inCar.map((o) => o.id);
+    const ids = picked.length ? picked : free.map((o) => o.id);
     setBusyId("start");
     start(async () => {
       const r = await startDeliveriesAction(ids);
@@ -102,7 +126,9 @@ export function OrdersByPharmacy({
     });
   };
 
-  if (delivering.length === 0 && groups.length === 0 && inCar.length === 0) {
+  const hasHandovers =
+    handovers.incoming.length > 0 || handovers.outgoing.length > 0 || handovers.settledToday.length > 0;
+  if (delivering.length === 0 && groups.length === 0 && inCar.length === 0 && !hasHandovers) {
     return (
       <EmptyState
         icon={<Package />}
@@ -155,6 +181,20 @@ export function OrdersByPharmacy({
           </div>
         </section>
       ) : null}
+
+      {/* Somebody else's parcels, waiting on an answer from this driver.
+          One card per sending driver: two people can offer at once, and two
+          boots of bags shown as one list is how a parcel goes missing. */}
+      {handovers.incoming.map((h) => (
+        <IncomingHandover key={h.id} handover={h} dispatchPhone={dispatchPhone} />
+      ))}
+
+      {/* Today's answers. A refusal especially: the parcels came back to
+          this driver's car and somebody has to decide what happens to them,
+          so it stays on the screen rather than vanishing into a log. */}
+      {handovers.settledToday.map((h) => (
+        <SettledHandover key={h.id} handover={h} dispatchPhone={dispatchPhone} />
+      ))}
 
       {groups.length > 0 ? (
         <section>
@@ -214,12 +254,22 @@ export function OrdersByPharmacy({
           <p className="mb-2 text-xs text-ink-500">
             The patient is told when you start, not when you collect — so start the ones you are driving to now.
           </p>
+          {handovers.outgoing.length > 0 ? (
+            <div className="mb-2 space-y-2">
+              {handovers.outgoing.map((h) => (
+                <OutgoingHandover key={h.id} handover={h} />
+              ))}
+            </div>
+          ) : null}
           <ul className="space-y-2">
             {inCar.map((o) => (
-              <li key={o.id} className="surface flex items-start gap-3 p-3.5">
+              <li key={o.id} className={cn("surface flex items-start gap-3 p-3.5", offered.has(o.id) && "opacity-60")}>
                 <Checkbox
                   className="mt-1 shrink-0"
-                  aria-label={`Start the delivery for ${o.patientName}`}
+                  aria-label={`Select the delivery for ${o.patientName}`}
+                  // Offered away: not this driver's to start, and not
+                  // theirs to offer to a second person either.
+                  disabled={offered.has(o.id)}
                   checked={selected.includes(o.id)}
                   onCheckedChange={(v) =>
                     setSelected((s) => (v === true ? [...s, o.id] : s.filter((x) => x !== o.id)))
@@ -234,6 +284,11 @@ export function OrdersByPharmacy({
                     <Store className="size-3 shrink-0" />
                     <span className="truncate">{o.pharmacyName ?? "Pharmacy"}</span>
                   </p>
+                  {offered.has(o.id) ? (
+                    <p className="mt-0.5 text-xs font-medium text-blue-900">
+                      Offered to {offered.get(o.id)} — still yours until they accept
+                    </p>
+                  ) : null}
                   {/* Its own needs, not the list's: reserving room matters
                       across a swipe, where the eye returns to the same spot,
                       and only wastes a phone screen down a list. */}
@@ -252,15 +307,19 @@ export function OrdersByPharmacy({
           <Button
             className="mt-3 w-full bg-warning-500 hover:bg-amber-700"
             size="lg"
+            disabled={free.length === 0}
             loading={pending && busyId === "start"}
             loadingText="Starting…"
             onClick={startSelected}
           >
             <Truck />
-            {selected.length
-              ? `Start ${selected.length} ${selected.length === 1 ? "delivery" : "deliveries"}`
-              : `Start all ${inCar.length}`}
+            {picked.length
+              ? `Start ${picked.length} ${picked.length === 1 ? "delivery" : "deliveries"}`
+              : `Start all ${free.length}`}
           </Button>
+          {/* Deliberately not "start all": handing over is always a chosen
+              few, so it stays dark until the driver has ticked them. */}
+          <HandoverButton className="mt-2 w-full" orderIds={picked} drivers={drivers} />
         </section>
       ) : null}
 

@@ -1,7 +1,6 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { requireManager } from "@getmed/core/auth";
-import { Button, Card, CardContent } from "@getmed/ui";
+import { Card, CardContent } from "@getmed/ui";
+import { BackLink } from "@/components/back-link";
 import { NotificationSettings } from "@/components/notification-settings";
 import { PasswordForm } from "@/components/password-form";
 import { logout } from "@/lib/actions/auth";
@@ -12,9 +11,7 @@ export default async function SettingsPage() {
   const { manager, session } = await requireManager();
   return (
     <div className="space-y-4 p-3">
-      <Button asChild size="sm" variant="ghost" className="-ml-2">
-        <Link href="/"><ArrowLeft /> Back to the board</Link>
-      </Button>
+      <BackLink href="/" label="Back to the board" />
       <h1 className="text-lg font-semibold text-ink-950">Settings</h1>
 
       <Card><CardContent className="text-sm">

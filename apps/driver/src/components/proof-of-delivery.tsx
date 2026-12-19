@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import SignaturePad from "signature_pad";
-import { Banknote, Camera, Eraser, Check, FileText } from "lucide-react";
+import { Banknote, Camera, Eraser, Check, FileText, X } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
 // The deep path on purpose: @getmed/core/orders re-exports the order service,
 // which reaches Twilio and the filesystem. In a client component that is a
@@ -18,8 +18,10 @@ import {
   type CollectionDuty,
 } from "@getmed/core/orders/collection";
 import {
-  Button, Card, CardContent, FormError, HandlingBadges, LoadingOverlay, Textarea, toast, type Handling,
+  Button, Card, CardContent, FormError, HandlingBadges, Spinner, Textarea, toast, type Handling,
 } from "@getmed/ui";
+import { formatBytes, preparePhoto } from "@/lib/photo";
+import { postWithProgress, UploadError } from "@/lib/upload";
 
 const BLANK: CollectionAnswer = { collected: null, note: null };
 
@@ -43,13 +45,23 @@ export function ProofOfDelivery({
   const controlled = handling.hasNarcotics;
   const [answers, setAnswers] = useState<CollectionAnswers>({ cash: BLANK, prescription: BLANK });
   const [photo, setPhoto] = useState<File | null>(null);
+  const [originalBytes, setOriginalBytes] = useState<number | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [hasSignature, setHasSignature] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // How far the bytes have got, and whether they have stopped moving. A
+  // driver on one bar needs to tell a slow upload from a dead one, and a
+  // spinner cannot say which it is.
+  const [sent, setSent] = useState(0);
+  const [phase, setPhase] = useState<"uploading" | "finishing" | null>(null);
+  const [stalled, setStalled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const pad = useRef<SignaturePad | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const lastTick = useRef(0);
 
   useEffect(() => {
     const c = canvas.current;
@@ -73,6 +85,39 @@ export function ProofOfDelivery({
     };
   }, []);
 
+  // The preview holds a blob URL alive; letting go of it when the driver
+  // retakes the photo keeps a long shift from piling them up.
+  useEffect(() => {
+    if (!preview) return;
+    return () => URL.revokeObjectURL(preview);
+  }, [preview]);
+
+  // Nothing off the wire for twelve seconds, while bytes are supposed to be
+  // leaving: say so, rather than spin in silence.
+  useEffect(() => {
+    if (phase !== "uploading") return;
+    const timer = setInterval(() => {
+      if (Date.now() - lastTick.current > 12_000) setStalled(true);
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  const takePhoto = async (file: File | null) => {
+    if (!file) return;
+    setPhoto(null);
+    setPreview(null);
+    setOriginalBytes(null);
+    setPreparing(true);
+    try {
+      const prepared = await preparePhoto(file, { detailed: controlled });
+      setPhoto(prepared.file);
+      setOriginalBytes(prepared.originalBytes);
+      setPreview(URL.createObjectURL(prepared.file));
+    } finally {
+      setPreparing(false);
+    }
+  };
+
   const gaps = asks ? collectionGaps(duty, answers) : [];
   // The collection questions come first when there are any: the driver is
   // still at the door and can still fix a forgotten envelope, which is no
@@ -94,21 +139,58 @@ export function ProofOfDelivery({
       fd.set(`collected_${what}`, a.collected ? "yes" : "no");
       if (a.note) fd.set(`collected_${what}_note`, a.note);
     }
-    const res = await fetch(`/api/orders/${orderId}/deliver`, { method: "POST", body: fd });
-    const j = (await res.json().catch(() => ({}))) as { error?: string };
-    setBusy(false);
-    if (!res.ok) {
-      setError(j.error ?? "We couldn't upload the proof of delivery. Check your signal and try again.");
-      return;
+    const controller = new AbortController();
+    abort.current = controller;
+    lastTick.current = Date.now();
+    setSent(0);
+    setStalled(false);
+    setPhase("uploading");
+
+    // Set on the way out, so the form is not handed back to the driver while
+    // the router is already navigating off it.
+    let delivered = false;
+    try {
+      const res = await postWithProgress(`/api/orders/${orderId}/deliver`, fd, {
+        signal: controller.signal,
+        onProgress: ({ loaded, total }) => {
+          lastTick.current = Date.now();
+          setStalled(false);
+          setSent(total > 0 ? loaded / total : 0);
+          // The bytes are at our door; what is left is the bucket and the
+          // database, which report nothing, so the bar stops climbing here.
+          if (loaded >= total) setPhase("finishing");
+        },
+      });
+      if (res.ok) {
+        delivered = true;
+        toast.success("Delivered — nice work");
+        router.push("/");
+        router.refresh();
+        return;
+      }
+      setError(res.body.error ?? "We couldn't upload the proof of delivery. Check your signal and try again.");
+    } catch (err) {
+      // Cancelling is an answer, not a fault: the photo, the signature and
+      // the answers are all still on the screen to send again.
+      if (err instanceof UploadError && err.kind === "aborted") return;
+      setError(
+        err instanceof UploadError && err.kind === "timeout"
+          ? "The upload gave up after two minutes. Nothing here is lost — move somewhere with better signal and send it again."
+          : "We couldn't upload the proof of delivery. Check your signal and try again.",
+      );
+    } finally {
+      abort.current = null;
+      if (!delivered) {
+        setBusy(false);
+        setPhase(null);
+        setSent(0);
+        setStalled(false);
+      }
     }
-    toast.success("Delivered — nice work");
-    router.push("/");
-    router.refresh();
   };
 
   return (
     <div className="relative mt-4 space-y-4">
-      <LoadingOverlay show={busy} label="Uploading photo and signature…" />
       <FormError message={error} title="Delivery not completed" />
       <HandlingBadges handling={handling} />
       {asks ? (
@@ -153,14 +235,36 @@ export function ProofOfDelivery({
             </p>
           ) : null}
           <label className="mt-2 flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-ink-300 bg-ink-50">
-            {preview ? <img src={preview} alt={controlled ? "Photo of the patient's ID" : "Delivery photo"} className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 px-4 text-center text-sm text-ink-500"><Camera className="size-7 text-brand-600" /> {controlled ? "Tap to photograph their ID" : "Tap to take a photo"}</span>}
-            <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { const f = e.target.files?.[0] ?? null; setPhoto(f); setPreview(f ? URL.createObjectURL(f) : null); }} />
+            {preview ? <img src={preview} alt={controlled ? "Photo of the patient's ID" : "Delivery photo"} className="h-full w-full object-cover" /> : preparing ? <Spinner label="Preparing the photo…" /> : <span className="flex flex-col items-center gap-1 px-4 text-center text-sm text-ink-500"><Camera className="size-7 text-brand-600" /> {controlled ? "Tap to photograph their ID" : "Tap to take a photo"}</span>}
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only"
+              disabled={busy || preparing}
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                // Cleared so that retaking the same shot fires change again.
+                e.target.value = "";
+                void takePhoto(file);
+              }}
+            />
           </label>
+          {/* Said out loud, because it is the reason the wait is short: a
+              4 MB photo off the camera leaves the phone as a few hundred KB. */}
+          {photo && !preparing ? (
+            <p className="mt-2 text-xs text-ink-500">
+              Ready to send · {formatBytes(photo.size)}
+              {originalBytes != null && originalBytes > photo.size ? (
+                <span className="text-ink-400"> (from {formatBytes(originalBytes)})</span>
+              ) : null}
+            </p>
+          ) : null}
         </CardContent>
       </Card>
       <Card>
         <CardContent>
-          <div className="flex items-center justify-between"><p className="text-sm font-medium">{step(2)}. Recipient signature</p><Button size="sm" variant="ghost" onClick={() => { pad.current?.clear(); setHasSignature(false); }}><Eraser /> Clear</Button></div>
+          <div className="flex items-center justify-between"><p className="text-sm font-medium">{step(2)}. Recipient signature</p><Button size="sm" variant="ghost" disabled={busy} onClick={() => { pad.current?.clear(); setHasSignature(false); }}><Eraser /> Clear</Button></div>
           <canvas ref={canvas} className="mt-2 h-44 w-full touch-none rounded-xl border border-ink-300 bg-white" aria-label="Signature pad" />
           <p className="mt-1 text-xs text-ink-500">Ask the recipient to sign with their finger.</p>
         </CardContent>
@@ -172,6 +276,7 @@ export function ProofOfDelivery({
             id="pod-note"
             rows={3}
             maxLength={500}
+            disabled={busy}
             className="mt-2"
             placeholder="Left with the building concierge. Patient not home."
             value={note}
@@ -187,7 +292,39 @@ export function ProofOfDelivery({
           {gaps.map((g) => <li key={g}>· {g}</li>)}
         </ul>
       ) : null}
-      <Button size="lg" className="w-full" disabled={!photo || !hasSignature || gaps.length > 0} loading={busy} loadingText="Uploading…" onClick={submit}>
+      {/* Where the old full-screen overlay was. It covered the whole page,
+          said nothing about progress and could not be dismissed, so a driver
+          in a dead spot was locked out of their own screen. This sits in the
+          flow instead: the page stays theirs, the bar shows bytes actually
+          leaving, and Cancel always works. */}
+      {phase ? (
+        <Card>
+          <CardContent>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-medium">
+                {phase === "finishing" ? "Saving the delivery…" : "Uploading photo and signature…"}
+              </p>
+              <Button size="sm" variant="ghost" onClick={() => abort.current?.abort()}>
+                <X /> Cancel
+              </Button>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-ink-100">
+              <div
+                className="h-full rounded-full bg-brand-600 transition-[width] duration-200"
+                style={{ width: `${Math.round((phase === "finishing" ? 0.95 : 0.04 + 0.86 * sent) * 100)}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-xs text-ink-500">
+              {phase === "finishing"
+                ? "The photo is through. Nearly there."
+                : stalled
+                  ? "Your signal looks weak — this is still trying. You can keep waiting, or cancel and send it again from a better spot."
+                  : `${Math.round(sent * 100)}% sent`}
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
+      <Button size="lg" className="w-full" disabled={!photo || preparing || !hasSignature || gaps.length > 0} loading={busy} loadingText="Sending…" onClick={submit}>
         <Check /> Mark as delivered
       </Button>
     </div>
