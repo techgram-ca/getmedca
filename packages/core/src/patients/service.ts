@@ -246,46 +246,77 @@ export async function deletePatient(db: ServiceClient, pharmacyId: string, id: s
 }
 
 
-/** One row of the admin's read-only list: a patient and whose list it is on. */
-export type AdminPatientRow = PatientOption & {
+/**
+ * One row of the admin's read-only list.
+ *
+ * Deliberately narrower than PatientOption: the whole list crosses the wire
+ * to be filtered in the browser, so it carries what the table draws and
+ * nothing else. Notes and consent timestamps are patient data that this
+ * screen never shows, and data that is not sent cannot leak from a page
+ * left open on a support desk.
+ */
+export type AdminPatientRow = {
+  id: string;
+  name: string;
+  phone: string;
+  dob: string | null;
+  address_line: string | null;
+  city: string | null;
+  postal_code: string | null;
   pharmacy_id: string;
   pharmacy: { name: string | null } | null;
   created_at: string;
 };
 
-export const ADMIN_PATIENT_LIMIT = 500;
+const ADMIN_PATIENT_COLUMNS = "id, name, phone, dob, address_line, city, postal_code";
+
+/** How many rows the browser is asked to hold. Beyond this the page says so. */
+export const ADMIN_PATIENT_LIMIT = 5_000;
+
+/** What one request can return, whatever we ask for. */
+const PAGE = 1_000;
 
 /**
- * Patients across every pharmacy, for support.
+ * Every patient across every pharmacy, in one go, for support.
  *
  * Read-only by design and by policy: the row-level rule grants admin select
  * and nothing else. A patient record belongs to the pharmacy that built it,
  * and an admin editing one behind the counter's back is a correction nobody
  * there would know had happened.
  *
- * Capped and honest about it. PostgREST stops at a thousand rows without
- * saying so, and a list that silently loses the second half is worse than
- * one that says it is showing the first.
+ * Returned whole rather than filtered, because the filtering happens in the
+ * browser: support types a phone number, reads the row, types another. Each
+ * of those was a round trip, and a list that redraws half a second after
+ * every keystroke is one people stop typing into.
+ *
+ * Fetched in ranges because PostgREST caps a response at a thousand rows
+ * and does not say so — a cap that would quietly halve the list. The second
+ * sort key is load-bearing: two patients added in the same second would
+ * otherwise order differently between one range and the next, and a row can
+ * only be duplicated on one page by being missing from another.
  */
 export async function listAllPatients(
   db: ServiceClient,
-  opts: { pharmacyId?: string; search?: string } = {},
+  opts: { limit?: number } = {},
 ): Promise<{ rows: AdminPatientRow[]; truncated: boolean }> {
-  let query = db
-    .from("patients")
-    .select(`${PATIENT_COLUMNS}, pharmacy_id, created_at, pharmacy:pharmacies(name)`)
-    .order("created_at", { ascending: false })
-    .limit(ADMIN_PATIENT_LIMIT + 1);
+  const ceiling = opts.limit ?? ADMIN_PATIENT_LIMIT;
+  const target = ceiling + 1;
+  const rows: AdminPatientRow[] = [];
 
-  if (opts.pharmacyId) query = query.eq("pharmacy_id", opts.pharmacyId);
-  const search = opts.search?.trim();
-  if (search) {
-    const safe = search.replace(/[,()\\]/g, " ").trim();
-    if (safe) query = query.or(`name.ilike.%${safe}%,phone.ilike.%${safe}%`);
+  for (let from = 0; from < target; from += PAGE) {
+    const to = Math.min(from + PAGE, target) - 1;
+    const { data, error } = await db
+      .from("patients")
+      .select(`${ADMIN_PATIENT_COLUMNS}, pharmacy_id, created_at, pharmacy:pharmacies(name)`)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+    if (error) throw error;
+    const got = (data ?? []) as unknown as AdminPatientRow[];
+    rows.push(...got);
+    if (got.length < to - from + 1) break;
   }
 
-  const { data, error } = await query;
-  if (error) throw error;
-  const all = (data ?? []) as unknown as AdminPatientRow[];
-  return { rows: all.slice(0, ADMIN_PATIENT_LIMIT), truncated: all.length > ADMIN_PATIENT_LIMIT };
+  return { rows: rows.slice(0, ceiling), truncated: rows.length > ceiling };
 }
+
