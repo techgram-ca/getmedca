@@ -67,6 +67,7 @@ export function OrdersByPharmacy({
   // Which parcels in the car the driver is about to set off with. A driver
   // leaving a counter with six bags starts six deliveries, not one.
   const [selected, setSelected] = useState<string[]>([]);
+  const [confirmStart, setConfirmStart] = useState(false);
 
   // Parcels already offered to somebody else. Still this driver's — that is
   // the whole point of a handover needing an answer — but not theirs to set
@@ -108,7 +109,8 @@ export function OrdersByPharmacy({
   };
 
   const startSelected = () => {
-    const ids = picked.length ? picked : free.map((o) => o.id);
+    const ids = starting;
+    setConfirmStart(false);
     setBusyId("start");
     start(async () => {
       const r = await startDeliveriesAction(ids);
@@ -125,6 +127,12 @@ export function OrdersByPharmacy({
       router.refresh();
     });
   };
+
+  // What Start would set off with. Named, because the confirmation lists it
+  // back: a driver can only check that nothing in it belongs to someone else
+  // if they can see what is in it.
+  const starting = picked.length ? picked : free.map((o) => o.id);
+  const startingRows = free.filter((o) => starting.includes(o.id));
 
   const hasHandovers =
     handovers.incoming.length > 0 || handovers.outgoing.length > 0 || handovers.settledToday.length > 0;
@@ -310,7 +318,7 @@ export function OrdersByPharmacy({
             disabled={free.length === 0}
             loading={pending && busyId === "start"}
             loadingText="Starting…"
-            onClick={startSelected}
+            onClick={() => setConfirmStart(true)}
           >
             <Truck />
             {picked.length
@@ -322,6 +330,54 @@ export function OrdersByPharmacy({
           <HandoverButton className="mt-2 w-full" orderIds={picked} drivers={drivers} />
         </section>
       ) : null}
+
+      {/* Setting off is the last moment a handover is possible, and nothing
+          on the screen used to say so. The patient is told a named driver is
+          coming; after that, moving the parcel is dispatch's call. */}
+      <Dialog open={confirmStart} onOpenChange={(o) => !o && setConfirmStart(false)}>
+        <DialogContent
+          title={startingRows.length === 1 ? "Start this delivery?" : `Start ${startingRows.length} deliveries?`}
+          className="max-w-sm"
+        >
+          <p className="text-sm text-ink-700">
+            {startingRows.length === 1 ? "It" : `All ${startingRows.length}`} will be marked out for delivery and each
+            patient will be notified.
+          </p>
+          <p className="mt-2 text-sm font-semibold text-ink-900">
+            After this you cannot hand {startingRows.length === 1 ? "it" : "them"} to another driver. If one of these
+            belongs to any other driver, hand it over first.
+          </p>
+          <ul className="mt-3 max-h-56 list-none space-y-1.5 overflow-y-auto">
+            {startingRows.map((o) => (
+              <li key={o.id} className="flex items-center gap-2 rounded-lg bg-ink-50 px-2.5 py-2">
+                {o.bagNumber != null ? (
+                  <Badge tone="brand" className="shrink-0">#{o.bagNumber}</Badge>
+                ) : null}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-ink-900">{o.patientName}</span>
+                  <span className="block truncate text-[11px] text-ink-500">{o.address}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-ink-500">
+            If something happens on the road, call dispatch — they can move a delivery to another driver.
+          </p>
+          <div className="mt-4 flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setConfirmStart(false)}>
+              Go back
+            </Button>
+            <Button
+              className="flex-1 bg-warning-500 hover:bg-amber-700"
+              loading={pending && busyId === "start"}
+              loadingText="Starting…"
+              onClick={startSelected}
+            >
+              <Truck /> Start {startingRows.length}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* The one moment the numbers matter: parcels are in hand and a pen is
           the next thing the driver reaches for. */}

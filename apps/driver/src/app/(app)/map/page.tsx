@@ -25,7 +25,16 @@ export default async function MapPage() {
 
   const seqByOrder = new Map<string, number>();
   const seqByPharmacy = new Map<string, number>();
+  // Held out of the round. Still on the map — the driver may well go there
+  // later — but outside the numbering, which is the order of the round.
+  const outOrders = new Set<string>();
+  const outPharmacies = new Set<string>();
   for (const s of view.stops) {
+    if (s.excluded) {
+      if (s.kind === "delivery" && s.orderId) outOrders.add(s.orderId);
+      if (s.kind === "pickup" && s.pharmacyId) outPharmacies.add(s.pharmacyId);
+      continue;
+    }
     if (s.seq == null) continue;
     if (s.kind === "delivery" && s.orderId) seqByOrder.set(s.orderId, s.seq);
     if (s.kind === "pickup" && s.pharmacyId) seqByPharmacy.set(s.pharmacyId, s.seq);
@@ -59,6 +68,7 @@ export default async function MapPage() {
       title: p.name,
       address: p.address,
       seq: seqByPharmacy.get(pharmacyId) ?? null,
+      excluded: outPharmacies.has(pharmacyId),
       bagNumber: null,
       parcelCount: p.count,
       inCar: false,
@@ -79,6 +89,7 @@ export default async function MapPage() {
       title: r.patient_name ?? "Delivery",
       address: [r.delivery_address_line, r.delivery_city, r.delivery_postal_code].filter(Boolean).join(", "),
       seq: seqByOrder.get(r.id) ?? null,
+      excluded: outOrders.has(r.id),
       bagNumber: r.bag_number,
       parcelCount: 0,
       inCar: IN_CAR_STATUSES.includes(r.status),
@@ -106,10 +117,13 @@ export default async function MapPage() {
       title: s.label,
       address: s.addressLine ?? "",
       seq: s.seq,
+      excluded: false,
       bagNumber: null,
       parcelCount: 0,
       inCar: false,
-      done: !!s.completedAt,
+      // A waypoint the driver has ticked off leaves the round altogether,
+      // so one that is still here is still to be driven to.
+      done: false,
       orderId: null,
       status: null,
       handling: null,

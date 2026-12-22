@@ -6,8 +6,8 @@ import { requireDriver } from "@getmed/core/auth";
 import { AppError } from "@getmed/core/errors";
 import { pickUpPharmacyOrders, startDeliveries } from "@getmed/core/orders";
 import {
-  addRouteWaypoint, completeWaypoint, confirmRouteEnd, excludeRouteStop, loadDriverRoute,
-  optimizeDriverRoute, reorderRoute, restoreRouteStop, setRouteEndpoints,
+  addRouteWaypoint, clearRoute, completeWaypoint, loadDriverRoute,
+  optimizeDriverRoute, reorderRoute, setRouteEndpoints,
 } from "@getmed/core/routing";
 
 type R<T = unknown> = ({ ok: true } & T) | { ok: false; error: string };
@@ -50,17 +50,58 @@ export async function startDeliveriesAction(
 }
 
 const optimizeSchema = z.object({
-  startAt: z.object({ lat: z.number(), lng: z.number(), label: z.string().optional() }).nullable().optional(),
+  // Required, and with no fallback: the planner asks the phone for a fix and
+  // refuses to go on without one, so there is nothing sensible to default to
+  // here either.
+  startAt: z.object({ lat: z.number(), lng: z.number(), label: z.string().max(240).optional() }),
+  excludeKeys: z.array(z.string().max(80)).max(500).optional(),
+  // Three states; see OptimizeInput. `null` is "nowhere in particular",
+  // absent is "unchanged".
+  endAt: z
+    .object({
+      label: z.string().trim().max(240).nullable(),
+      lat: z.number().nullable(),
+      lng: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
-export async function optimize(input: unknown = {}): Promise<R> {
+/**
+ * Plans the round, from where the driver is standing.
+ *
+ * Everything the planner collected arrives in one call — the fix, and the
+ * complete set of stops to hold back — because they are one decision. Sent
+ * separately, a driver whose signal dropped between the two would be given a
+ * round built from half of what they said.
+ */
+export async function optimize(input: unknown): Promise<R> {
   try {
-    const d = optimizeSchema.parse(input ?? {});
+    const d = optimizeSchema.parse(input);
     const { driver, db } = await requireDriver();
     // How long a stop takes on top of the drive is not this app's to decide:
     // the planner reads it from the platform settings, so an admin changing
     // it re-plans every round without a deploy.
-    await optimizeDriverRoute(db, driver.id, { startAt: d.startAt ?? undefined });
+    await optimizeDriverRoute(db, driver.id, {
+      startAt: d.startAt,
+      excludeKeys: d.excludeKeys,
+      ...(d.endAt === undefined ? {} : { endAt: d.endAt }),
+    });
+    revalidatePath("/");
+    revalidatePath("/route");
+    revalidatePath("/map");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Throws the round away. Everything held out of it goes too; see core. */
+export async function clearRouteAction(): Promise<R> {
+  try {
+    const { driver, db } = await requireDriver();
+    await clearRoute(db, driver.id);
+    revalidatePath("/");
     revalidatePath("/route");
     revalidatePath("/map");
     return { ok: true };
@@ -89,35 +130,6 @@ export async function addWaypoint(input: unknown): Promise<R> {
   }
 }
 
-/**
- * Takes a stop out of today's round. Still the driver's either way — the
- * route screen keeps showing it, because a delivery that is neither routed
- * nor handed over is the one that gets forgotten.
- */
-export async function excludeStop(stopId: string, reason: "deferred" | "handover"): Promise<R> {
-  try {
-    const { driver, db } = await requireDriver();
-    await assertOwnStop(db, driver.id, stopId);
-    await excludeRouteStop(db, stopId, reason);
-    revalidatePath("/route");
-    return { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
-export async function restoreStop(stopId: string): Promise<R> {
-  try {
-    const { driver, db } = await requireDriver();
-    await assertOwnStop(db, driver.id, stopId);
-    await restoreRouteStop(db, stopId);
-    revalidatePath("/route");
-    return { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
 export async function markWaypointDone(stopId: string): Promise<R> {
   try {
     const { driver, db } = await requireDriver();
@@ -131,19 +143,19 @@ export async function markWaypointDone(stopId: string): Promise<R> {
 }
 
 const endSchema = z.object({
-  which: z.enum(["start", "end"]),
   label: z.string().trim().max(240).nullable(),
   lat: z.number().nullable(),
   lng: z.number().nullable(),
 });
 
 /**
- * Moves one end of today's round.
+ * Moves where the round finishes.
+ *
+ * Only the end. The round starts wherever the driver was standing when they
+ * planned it, which the planner reads from the phone and nobody types.
  *
  * A null label means "use my home", which writes the home address onto the
- * route rather than clearing it. Clearing it would leave the solver with no
- * start at all while the screen still showed the home address — the round
- * would quietly be measured from its own first pickup.
+ * route rather than clearing it.
  */
 export async function setEndpoint(input: unknown): Promise<R> {
   try {
@@ -154,7 +166,7 @@ export async function setEndpoint(input: unknown): Promise<R> {
       d.label == null
         ? { label: driver.home_address_line, lat: driver.home_lat, lng: driver.home_lng }
         : { label: d.label, lat: d.lat, lng: d.lng };
-    await setRouteEndpoints(db, route.id, { [d.which]: point });
+    await setRouteEndpoints(db, route.id, { end: point });
     revalidatePath("/route");
     return { ok: true };
   } catch (e) {
@@ -171,9 +183,8 @@ const homeSchema = z.object({
 /**
  * The address a driver starts and finishes from.
  *
- * Saved on the driver, and pushed onto today's round as well when that end
- * is still sitting on the old home address — otherwise setting it this
- * morning would not take effect until tomorrow's route row is created.
+ * Saved on the driver, and carried onto the round where it still shows the
+ * address being replaced.
  */
 export async function setHomeAddress(input: unknown): Promise<R> {
   try {
@@ -187,15 +198,14 @@ export async function setHomeAddress(input: unknown): Promise<R> {
       .eq("id", driver.id);
     if (error) throw error;
 
+    // Pushed onto the round as well when that end is still sitting on the
+    // old home address — otherwise setting it this morning would not take
+    // effect until the round after next. Only the end: the start is a fix
+    // from the phone, taken afresh every time a round is planned.
     const { route } = await loadDriverRoute(db, driver.id);
-    const patch: Parameters<typeof setRouteEndpoints>[2] = {};
-    if (route.start_label == null || route.start_label === previous) {
-      patch.start = { label: d.label, lat: d.lat, lng: d.lng };
-    }
     if (route.end_label == null || route.end_label === previous) {
-      patch.end = { label: d.label, lat: d.lat, lng: d.lng };
+      await setRouteEndpoints(db, route.id, { end: { label: d.label, lat: d.lat, lng: d.lng } });
     }
-    if (patch.start || patch.end) await setRouteEndpoints(db, route.id, patch);
 
     revalidatePath("/settings");
     revalidatePath("/route");
@@ -237,31 +247,6 @@ export async function reorderStops(input: unknown): Promise<R> {
     await reorderRoute(db, driver.id, d.stopIds);
     revalidatePath("/route");
     revalidatePath("/map");
-    return { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
-const confirmEndSchema = z.object({
-  label: z.string().trim().max(240).nullable(),
-  lat: z.number().nullable(),
-  lng: z.number().nullable(),
-});
-
-/**
- * Answers "where do you finish today?", once a day.
- *
- * A null label means nowhere fixed: the round is then ordered without a
- * return leg, which is the right plan for a driver who stops wherever the
- * last delivery leaves them.
- */
-export async function confirmEndPoint(input: unknown): Promise<R> {
-  try {
-    const d = confirmEndSchema.parse(input);
-    const { driver, db } = await requireDriver();
-    await confirmRouteEnd(db, driver.id, d);
-    revalidatePath("/route");
     return { ok: true };
   } catch (e) {
     return fail(e);
