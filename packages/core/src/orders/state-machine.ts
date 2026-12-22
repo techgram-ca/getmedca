@@ -1,4 +1,4 @@
-import type { OrderStatus } from "@getmed/db/types";
+import type { OrderSource, OrderStatus } from "@getmed/db/types";
 
 /**
  * `manager` is dispatch staff. Recorded separately from `admin` rather than
@@ -89,6 +89,24 @@ export const TERMINAL_STATUSES: readonly OrderStatus[] = ["delivered", "failed",
 
 /** Statuses that converge on the admin escalation pattern. */
 export const ESCALATION_STATUSES: readonly OrderStatus[] = ["rejected", "cancelled", "timed_out", "failed"];
+
+/**
+ * Whether a pharmacy cancelling this order leaves a patient for GetMed.
+ *
+ * Escalation means someone has to ring a patient who is expecting a delivery
+ * and has nobody else to ask. That is true of an order placed on the public
+ * site, and of one GetMed raised itself after a phone call — in both the
+ * patient's only relationship is with us.
+ *
+ * It is not true of an order the pharmacy typed in. That patient is the
+ * pharmacy's own, often standing at their counter, and the pharmacy that
+ * cancelled is the one who will tell them. Raising it to an admin queues a
+ * call that nobody needs to make, and a queue full of those is a queue the
+ * real ones get lost in.
+ */
+export function cancellationEscalates(source: OrderSource): boolean {
+  return source !== "manual";
+}
 
 export function canTransition(action: OrderAction, from: OrderStatus, actor: Actor): boolean {
   const t = TRANSITIONS[action];

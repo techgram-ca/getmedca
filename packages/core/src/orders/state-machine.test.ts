@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, pharmacyCanModify } from "./state-machine.ts";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, pharmacyCanModify } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -144,4 +144,25 @@ test("a pickup happens from 'assigned', never from the ready queue", () => {
 
 test("assigning a driver lands on exactly the status a pickup starts from", () => {
   assert.ok(TRANSITIONS.pick_up.from.includes(TRANSITIONS.assign_driver.to));
+});
+
+// A pharmacy cancelling: whose patient is left waiting.
+
+test("an order placed on the public site escalates — the patient has only us", () => {
+  assert.equal(cancellationEscalates("online"), true);
+});
+
+test("an order GetMed raised itself escalates — we made that promise", () => {
+  assert.equal(cancellationEscalates("staff"), true);
+});
+
+test("an order the pharmacy typed in does not — they will tell their own patient", () => {
+  assert.equal(cancellationEscalates("manual"), false);
+});
+
+test("cancelled stays an escalation status, so a failure elsewhere still raises one", () => {
+  // The rule lives at the cancel call site, not in the status list: a
+  // delivery that fails is GetMed's whatever the order's source.
+  assert.ok(ESCALATION_STATUSES.includes("cancelled"));
+  assert.ok(ESCALATION_STATUSES.includes("failed"));
 });
