@@ -14,6 +14,8 @@ export type DriverMapPoint = {
   address: string;
   /** Position in the optimized round, when there is one. */
   seq: number | null;
+  /** Held out of the round: on the map for orientation, not in the numbering. */
+  excluded: boolean;
   /** The number written on the bag. Deliveries only. */
   bagNumber: number | null;
   /** How many parcels are waiting. Pickups only. */
@@ -111,12 +113,27 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
 
       for (const p of points) {
         const el = document.createElement("div");
+        // A stop the driver left out of the round is still somewhere they
+        // may go today, so it stays on the map — hollowed out and unnumbered,
+        // because the numbers are the order of the round and it is not in it.
         el.className = [
-          "grid size-7 place-items-center border-2 border-white text-[11px] font-bold shadow-card",
+          "grid size-7 place-items-center border-2 text-[11px] font-bold shadow-card",
           p.kind === "pickup" ? "rounded-md" : "rounded-full",
-          p.done ? "bg-ink-400 text-white" : FILL[p.kind],
+          p.excluded
+            ? "border-dashed border-ink-400 bg-white text-ink-500"
+            : p.done
+              ? "border-white bg-ink-400 text-white"
+              : `border-white ${FILL[p.kind]}`,
         ].join(" ");
-        el.textContent = p.seq != null ? String(p.seq) : p.kind === "pickup" ? "P" : p.kind === "delivery" ? "D" : "•";
+        el.textContent = p.excluded
+          ? "·"
+          : p.seq != null
+            ? String(p.seq)
+            : p.kind === "pickup"
+              ? "P"
+              : p.kind === "delivery"
+                ? "D"
+                : "•";
         el.setAttribute("aria-label", `${p.kind}: ${p.title}`);
 
         const lines = [
@@ -135,6 +152,7 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
             (h) => `<p style="margin:4px 0 0;font-weight:600;color:${h.color}">${esc(h.label)}</p>`,
           ),
           p.done ? `<p style="margin:4px 0 0;color:#15803d">Done</p>` : "",
+          p.excluded ? `<p style="margin:4px 0 0;color:#a16207">Not in this round</p>` : "",
         ].filter(Boolean);
 
         const body = document.createElement("div");

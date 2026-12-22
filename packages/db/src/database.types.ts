@@ -216,7 +216,7 @@ export type DriverRow = {
 export type DriverRouteRow = {
   id: string;
   driver_id: string;
-  /** The driver's own calendar day. */
+  /** The day the round was started. Kept for reading back; not its identity. */
   day: string;
   start_label: string | null;
   start_lat: number | null;
@@ -247,7 +247,7 @@ export type DriverRouteRow = {
 export type DriverRouteStopRow = {
   id: string;
   route_id: string;
-  /** Null means it is theirs today but not routed. See excluded_reason. */
+  /** Null means it is theirs but not in the round. See `excluded`. */
   seq: number | null;
   kind: "pickup" | "delivery" | "waypoint";
   pharmacy_id: string | null;
@@ -258,7 +258,8 @@ export type DriverRouteStopRow = {
   lng: number | null;
   /** Waypoints only; a pickup or delivery reads completion off its order. */
   completed_at: string | null;
-  excluded_reason: "deferred" | "handover" | null;
+  /** Out of this round, still the driver's. Shown under the route for information. */
+  excluded: boolean;
   /** Road distance to this stop was far above the straight line to it. */
   misleading_leg: boolean;
   created_at: string;

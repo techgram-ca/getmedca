@@ -1,19 +1,23 @@
 import { requireDriver } from "@getmed/core/auth";
-import { loadDriverRoute, routeServiceTimes, serviceSecondsFor } from "@getmed/core/routing";
+import { loadDriverRoute, planCandidates, routeServiceTimes, serviceSecondsFor } from "@getmed/core/routing";
 import { RouteView } from "@/components/route-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function RoutePage() {
   const { driver, db } = await requireDriver();
-  const [view, service] = await Promise.all([loadDriverRoute(db, driver.id), routeServiceTimes(db)]);
+  const [view, service, candidates] = await Promise.all([
+    loadDriverRoute(db, driver.id),
+    routeServiceTimes(db),
+    planCandidates(db, driver.id),
+  ]);
 
   // How much of the estimate is standing still. Shown because "the time
   // looks wrong" is almost always this and nothing on the screen said so:
   // the figure is driving plus a few minutes a stop, and across a round
   // the few minutes are the larger surprise.
   const atStops = view.stops
-    .filter((st) => st.seq != null && st.completedAt == null)
+    .filter((st) => st.seq != null)
     .reduce((n, st) => n + serviceSecondsFor(st.kind, service), 0);
 
   return (
@@ -23,9 +27,28 @@ export default async function RoutePage() {
       homeLng={driver.home_lng}
       unplaceable={view.unplaceable}
       pending={view.pending}
+      done={view.done}
+      planItems={candidates.map((c) => ({
+        stopKey: c.key,
+        kind: c.kind,
+        label: c.label,
+        addressLine: c.addressLine,
+        parcelCount: c.parcelCount,
+        bagNumber: c.bagNumber,
+        pharmacyName: c.pharmacyName,
+        pharmacyId: c.pharmacyId,
+        status: c.status,
+        excluded: c.excluded,
+        isNew: c.isNew,
+      }))}
+      // Meeting points the driver has already added and not yet driven to.
+      planPoints={view.stops
+        .filter((s) => s.kind === "waypoint")
+        .map((s) => ({ id: s.id, label: s.label, addressLine: s.addressLine }))}
       route={{
-        startLabel: view.route.start_label,
         endLabel: view.route.end_label,
+        endLat: view.route.end_lat,
+        endLng: view.route.end_lng,
         endConfirmed: view.route.end_confirmed_at != null,
         distanceM: view.route.working_distance_m,
         durationS: view.route.working_duration_s,
@@ -44,8 +67,7 @@ export default async function RoutePage() {
         addressLine: s.addressLine,
         lat: s.lat,
         lng: s.lng,
-        excludedReason: s.excludedReason,
-        completedAt: s.completedAt,
+        excluded: s.excluded,
         orderId: s.orderId,
         bagNumber: s.bagNumber,
         patientName: s.patientName,

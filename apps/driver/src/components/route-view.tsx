@@ -13,18 +13,15 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  ArrowRight, Check, Clock, CornerUpRight, Flag, GripVertical, House, MapPin, Navigation,
-  Package, Plus, Route as RouteIcon, TriangleAlert, Undo2, UserRoundPlus, X,
+  Check, Clock, Flag, GripVertical, MapPin, Navigation, Package,
+  Route as RouteIcon, TriangleAlert,
 } from "lucide-react";
 import { formatCurrency, formatDistance, formatDuration } from "@getmed/core/format";
+import { Alert, Badge, Button, HandlingBadges, toast } from "@getmed/ui";
+import { markWaypointDone, reorderStops } from "@/lib/actions/route";
 import {
-  AddressAutocomplete, Alert, Badge, Button, Dialog, DialogContent, Field, HandlingBadges,
-  Input, toast, type AddressValue,
-} from "@getmed/ui";
-import {
-  addWaypoint, confirmEndPoint, excludeStop, markWaypointDone, optimize, reorderStops,
-  restoreStop, setEndpoint,
-} from "@/lib/actions/route";
+  ClearRouteButton, RoutePlanner, type PlanItemProps, type PlanPointProps,
+} from "@/components/route-planner";
 import { directionsUrl } from "@/lib/maps";
 
 export type RouteStopProps = {
@@ -35,8 +32,7 @@ export type RouteStopProps = {
   addressLine: string | null;
   lat: number | null;
   lng: number | null;
-  excludedReason: "deferred" | "handover" | null;
-  completedAt: string | null;
+  excluded: boolean;
   orderId: string | null;
   bagNumber: number | null;
   patientName: string | null;
@@ -46,8 +42,9 @@ export type RouteStopProps = {
 };
 
 export type RouteSummaryProps = {
-  startLabel: string | null;
   endLabel: string | null;
+  endLat: number | null;
+  endLng: number | null;
   endConfirmed: boolean;
   /** First pickup to last drop, in the order being driven now. */
   distanceM: number | null;
@@ -64,7 +61,7 @@ export type RouteSummaryProps = {
 
 type Result = { ok: boolean; error?: string };
 type Run = (fn: () => Promise<Result>, done?: string) => void;
-type Pending = { added: number; removed: number };
+type Pending = { added: number };
 
 /**
  * The round, in the order it will actually be driven.
@@ -80,25 +77,27 @@ type Pending = { added: number; removed: number };
  * re-sorts behind them: only the numbers are measured again.
  */
 export function RouteView({
-  route, stops, unplaceable, pending, homeLabel, homeLat, homeLng,
+  route, stops, unplaceable, pending, done, planItems, planPoints, homeLabel, homeLat, homeLng,
 }: {
   route: RouteSummaryProps;
   stops: RouteStopProps[];
   unplaceable: { id: string; reason: "unreachable" | "missing-pickup" }[];
   pending: Pending;
+  /** Stops behind the driver on this round, for the progress line. */
+  done: number;
+  planItems: PlanItemProps[];
+  planPoints: PlanPointProps[];
   homeLabel: string | null;
   homeLat: number | null;
   homeLng: number | null;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<RouteStopProps | null>(null);
-  const [editing, setEditing] = useState<"start" | "end" | null>(null);
+  const [planning, setPlanning] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const routed = stops.filter((s) => s.seq != null);
-  const held = stops.filter((s) => s.seq == null);
+  const held = stops.filter((s) => s.excluded);
   // Mirrors the server list while a drop is in flight, so the stop stays
   // where it was dropped instead of snapping back for a second.
   const [order, setOrder] = useState<string[] | null>(null);
@@ -106,9 +105,11 @@ export function RouteView({
   const byId = new Map(routed.map((s) => [s.id, s]));
   const list = ids.map((id) => byId.get(id)).filter((s): s is RouteStopProps => !!s);
 
-  const pendingCount = pending.added + pending.removed;
   const neverOptimized = !route.optimizedAt;
-  const canOptimize = neverOptimized || pendingCount > 0;
+  // Planned and nothing new since: there is nothing for the solver to do
+  // that the driver has not already seen, so the button says so instead of
+  // spending a Directions call to prove it.
+  const canOptimize = neverOptimized || pending.added > 0;
 
   const run: Run = (fn, done) =>
     start(async () => {
@@ -149,21 +150,6 @@ export function RouteView({
     });
   };
 
-  const optimizeFromHere = () => {
-    if (!navigator.geolocation) {
-      toast.error("This device will not share its location");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) =>
-        run(
-          () => optimize({ startAt: { lat: pos.coords.latitude, lng: pos.coords.longitude } }),
-          "Reordered from where you are",
-        ),
-      () => toast.error("Could not get your location"),
-    );
-  };
-
   return (
     <div className="space-y-4">
       <section className="surface p-4">
@@ -176,6 +162,14 @@ export function RouteView({
           ) : null}
         </div>
         <p className="mt-0.5 text-xs text-ink-500">First pickup to last drop. Getting there and home again is not counted.</p>
+        {/* What is behind them. Finished stops leave the list, so without
+            this a driver three hours in sees a short round and no sign of
+            the morning that made it short. */}
+        {done > 0 ? (
+          <p className="mt-2 text-sm font-semibold text-green-700">
+            {done} done · {routed.length} to go
+          </p>
+        ) : null}
 
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <Figure label="As planned" distance={route.plannedDistanceM} duration={route.plannedDurationS} />
@@ -199,24 +193,23 @@ export function RouteView({
             loading={busy && !saving}
             loadingText="Working…"
             disabled={!canOptimize}
-            onClick={() => run(() => optimize({}), neverOptimized ? "Route planned" : "Route re-ordered")}
+            onClick={() => setPlanning(true)}
           >
             <RouteIcon />
-            {neverOptimized ? "Optimize route" : pendingCount > 0 ? `Re-optimize (${pendingCount} new)` : "Route is optimized"}
+            {neverOptimized
+              ? "Optimize route"
+              : pending.added > 0
+                ? `Re-optimize route (${pending.added} new)`
+                : "Route is optimized"}
           </Button>
-          <Button variant="outline" disabled={busy} onClick={optimizeFromHere} aria-label="Reorder what is left, starting from where I am now">
-            <Navigation />
-          </Button>
-          <Button variant="outline" disabled={busy} onClick={() => setAdding(true)} aria-label="Add a stop that is not a delivery">
-            <Plus />
-          </Button>
+          {neverOptimized ? null : <ClearRouteButton held={held.length} run={run} busy={busy} />}
         </div>
         <p className="mt-2 text-[11px] text-ink-400">
           {neverOptimized
-            ? "Nothing ordered yet."
+            ? "Nothing ordered yet. You will be asked where you are, where you finish, and what is in this round."
             : canOptimize
-              ? `${pending.added > 0 ? `${pending.added} new ` : ""}${pending.removed > 0 ? `${pending.added > 0 ? "and " : ""}${pending.removed} gone ` : ""}since this was ordered.`
-              : "Nothing new to order. Drag a stop to change the order yourself — it will not be re-sorted."}
+              ? `${pending.added} new since this was ordered.`
+              : "Drag a stop to change the order yourself — it will not be re-sorted. Clear the round to plan it again."}
         </p>
       </section>
 
@@ -234,8 +227,9 @@ export function RouteView({
         </Alert>
       ) : (
         <div className="space-y-2">
-          <Endpoint which="start" label={route.startLabel ?? homeLabel} onEdit={() => setEditing("start")} />
-
+          {/* No start row. The round begins wherever the driver was standing
+              when they planned it, and a line repeating that is a line
+              between them and the stop they are driving to next. */}
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
@@ -245,76 +239,59 @@ export function RouteView({
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               <ol className="list-none space-y-2">
                 {list.map((s, i) => (
-                  <SortableStop
-                    key={s.id}
-                    stop={s}
-                    position={i + 1}
-                    pending={busy}
-                    onRemove={() => setRemoving(s)}
-                    run={run}
-                  />
+                  <SortableStop key={s.id} stop={s} position={i + 1} pending={busy} run={run} />
                 ))}
               </ol>
             </SortableContext>
           </DndContext>
 
-          <Endpoint which="end" label={route.endLabel} onEdit={() => setEditing("end")} />
+          <Endpoint label={route.endLabel} />
           {saving ? <p className="text-center text-xs text-ink-500">Measuring the new order…</p> : null}
         </div>
       )}
 
       {held.length > 0 ? (
         <section>
-          <h2 className="mb-2 text-sm font-semibold text-ink-700">Not in today&apos;s route ({held.length})</h2>
+          <h2 className="mb-2 text-sm font-semibold text-ink-700">Not in this round ({held.length})</h2>
           <ul className="list-none space-y-2">
             {held.map((s) => (
               <li key={s.id} className="surface flex items-center gap-3 p-3.5">
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium text-ink-900">{s.label}</span>
+                  <span className="block font-medium text-ink-900">
+                    {s.kind === "delivery" ? (s.patientName ?? s.label) : s.label}
+                  </span>
                   {s.addressLine ? <span className="block truncate text-xs text-ink-500">{s.addressLine}</span> : null}
-                  <Badge tone={s.excludedReason === "handover" ? "warning" : "neutral"} className="mt-1.5">
-                    {s.excludedReason === "handover" ? "Handing to another driver" : s.excludedReason === "deferred" ? "Left for tomorrow" : "Not placed"}
-                  </Badge>
                 </span>
-                <span className="flex shrink-0 flex-col gap-1.5">
-                  {s.excludedReason === "handover" && s.orderId ? (
-                    <Button asChild size="sm">
-                      <Link href={`/orders/${s.orderId}/reassign`}>
-                        <UserRoundPlus /> Hand off
-                      </Link>
-                    </Button>
-                  ) : null}
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => restoreStop(s.id), "Back in the route")}>
-                    <Undo2 /> Put back
-                  </Button>
-                </span>
+                {s.kind === "delivery" && s.bagNumber != null ? (
+                  <Badge tone="neutral" className="shrink-0">bag #{s.bagNumber}</Badge>
+                ) : s.kind === "pickup" && s.parcelCount > 0 ? (
+                  <Badge tone="neutral" className="shrink-0">{s.parcelCount} waiting</Badge>
+                ) : null}
               </li>
             ))}
           </ul>
-          {held.some((s) => s.excludedReason === "handover") ? (
-            <Alert tone="warning" className="mt-2">
-              A handover is not finished until the order is moved to the other driver. Tap{" "}
-              <span className="font-semibold">Hand off</span> once you have given them the bag — until then it is still
-              yours.
-            </Alert>
-          ) : null}
+          {/* Nothing to press. These are still the driver's work and still on
+              the orders tab; this is the round saying what it does not cover,
+              and a list that reads as a to-do invites it to be worked from. */}
+          <p className="mt-2 text-xs text-ink-500">
+            Still yours, just not in this round. Plan the round again to put any of them back.
+          </p>
         </section>
       ) : null}
 
-      <EndPrompt
-        open={!route.endConfirmed}
+      <RoutePlanner
+        open={planning}
+        onClose={() => setPlanning(false)}
+        items={planItems}
+        points={planPoints}
+        endLabel={route.endLabel}
+        endLat={route.endLat}
+        endLng={route.endLng}
+        endConfirmed={route.endConfirmed}
         homeLabel={homeLabel}
         homeLat={homeLat}
         homeLng={homeLng}
-        run={run}
-      />
-      <AddWaypointDialog open={adding} onClose={() => setAdding(false)} run={run} />
-      <RemoveDialog stop={removing} onClose={() => setRemoving(null)} run={run} />
-      <EndpointDialog
-        which={editing}
-        current={editing === "start" ? route.startLabel : route.endLabel}
-        onClose={() => setEditing(null)}
-        run={run}
+        replanning={!neverOptimized}
       />
     </div>
   );
@@ -352,36 +329,29 @@ function Delta({ route }: { route: RouteSummaryProps }) {
   );
 }
 
-/** The two ends of the day, pinned where they belong in the list. */
-function Endpoint({ which, label, onEdit }: { which: "start" | "end"; label: string | null; onEdit: () => void }) {
-  const Icon = which === "start" ? CornerUpRight : Flag;
+/** Where the round finishes, pinned to the bottom of the list. */
+function Endpoint({ label }: { label: string | null }) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-dashed border-ink-300 bg-ink-50 px-3.5 py-2.5">
       <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink-200 text-ink-600">
-        <Icon className="size-4" />
+        <Flag className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-          {which === "start" ? "Start" : "Finish"}
-        </span>
+        <span className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">Finish</span>
         <span className="block truncate text-sm text-ink-800">
           {label ?? <span className="text-ink-400">nowhere fixed</span>}
         </span>
       </span>
-      <button type="button" className="shrink-0 cursor-pointer text-xs font-semibold text-brand-700 underline" onClick={onEdit}>
-        Change
-      </button>
     </div>
   );
 }
 
 function SortableStop({
-  stop, position, pending, onRemove, run,
+  stop, position, pending, run,
 }: {
   stop: RouteStopProps;
   position: number;
   pending: boolean;
-  onRemove: () => void;
   run: Run;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: stop.id });
@@ -444,7 +414,6 @@ function SortableStop({
               Much further by road than it looks on the map — check the directions before you set off.
             </p>
           ) : null}
-          {stop.completedAt ? <Badge tone="success" className="mt-2">Done</Badge> : null}
         </div>
       </div>
       <div className="flex gap-2 border-t border-ink-100 p-2.5">
@@ -455,15 +424,12 @@ function SortableStop({
             </a>
           </Button>
         ) : null}
+        {/* No cross. Everything that is or is not in the round is decided
+            in the planner, before it is ordered. */}
         {stop.kind === "delivery" && stop.orderId ? (
-          <>
-            <Button asChild size="sm" className="flex-1">
-              <Link href={`/orders/${stop.orderId}`}>Open</Link>
-            </Button>
-            <Button size="sm" variant="ghost" disabled={pending} onClick={onRemove} aria-label="Take off today's route">
-              <X />
-            </Button>
-          </>
+          <Button asChild size="sm" className="flex-1">
+            <Link href={`/orders/${stop.orderId}`}>Open</Link>
+          </Button>
         ) : null}
         {stop.kind === "pickup" ? (
           <Button asChild size="sm" className="flex-1">
@@ -472,255 +438,12 @@ function SortableStop({
             </Link>
           </Button>
         ) : null}
-        {stop.kind === "waypoint" && !stop.completedAt ? (
+        {stop.kind === "waypoint" ? (
           <Button size="sm" className="flex-1" disabled={pending} onClick={() => run(() => markWaypointDone(stop.id), "Marked done")}>
             <Check /> Done
           </Button>
         ) : null}
       </div>
     </li>
-  );
-}
-
-/**
- * Asked once a day, before the round is ordered.
- *
- * Where the day ends changes the whole order, not just the last leg, and
- * the usual way it comes out wrong is nobody ever being asked.
- */
-function EndPrompt({
-  open, homeLabel, homeLat, homeLng, run,
-}: {
-  open: boolean;
-  homeLabel: string | null;
-  homeLat: number | null;
-  homeLng: number | null;
-  run: Run;
-}) {
-  const [picking, setPicking] = useState(false);
-  const [text, setText] = useState("");
-  const [address, setAddress] = useState<AddressValue | null>(null);
-  const hasHome = homeLabel != null && homeLat != null && homeLng != null;
-
-  return (
-    <Dialog open={open} onOpenChange={() => undefined}>
-      <DialogContent
-        hideClose
-        title="Where do you finish today?"
-        description="It decides the order of the whole round, not just the last leg."
-      >
-        {picking || !hasHome ? (
-          <div className="space-y-3">
-            <AddressAutocomplete
-              value={text}
-              onChange={(t) => { setText(t); setAddress(null); }}
-              onSelect={(v) => { setAddress(v); setText(v.line); }}
-              placeholder="Search where you finish"
-              autoFocus
-            />
-            <Button
-              className="w-full"
-              disabled={!address?.lat || !address?.lng}
-              onClick={() => {
-                if (address) run(() => confirmEndPoint({ label: address.line, lat: address.lat ?? null, lng: address.lng ?? null }), "Saved");
-              }}
-            >
-              <Check /> Finish here today
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full"
-              onClick={() => run(() => confirmEndPoint({ label: null, lat: null, lng: null }), "No fixed finish")}
-            >
-              I finish wherever the last delivery leaves me
-            </Button>
-            {hasHome ? (
-              <Button variant="ghost" className="w-full" onClick={() => setPicking(false)}>Back</Button>
-            ) : null}
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <Button
-              className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-              onClick={() => run(() => confirmEndPoint({ label: homeLabel, lat: homeLat, lng: homeLng }), "Finishing at home")}
-            >
-              <span className="flex items-center gap-2 font-semibold"><House className="size-4" /> Home</span>
-              <span className="text-xs font-normal opacity-80">{homeLabel}</span>
-            </Button>
-            <Button
-              variant="outline"
-              className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-              onClick={() => setPicking(true)}
-            >
-              <span className="flex items-center gap-2 font-semibold"><ArrowRight className="size-4" /> Somewhere else</span>
-              <span className="text-xs font-normal text-ink-500">A depot, a second job, a school run.</span>
-            </Button>
-            <Button
-              variant="ghost"
-              className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-              onClick={() => run(() => confirmEndPoint({ label: null, lat: null, lng: null }), "No fixed finish")}
-            >
-              <span className="font-semibold">Nowhere in particular</span>
-              <span className="text-xs font-normal text-ink-500">The round is ordered without a way back.</span>
-            </Button>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function AddWaypointDialog({ open, onClose, run }: { open: boolean; onClose: () => void; run: Run }) {
-  const [label, setLabel] = useState("");
-  const [text, setText] = useState("");
-  const [address, setAddress] = useState<AddressValue | null>(null);
-
-  const submit = () => {
-    run(
-      () =>
-        addWaypoint({
-          label: label.trim(),
-          addressLine: address?.line ?? undefined,
-          lat: address?.lat ?? null,
-          lng: address?.lng ?? null,
-        }),
-      "Stop added — re-optimize to place it",
-    );
-    setLabel("");
-    setText("");
-    setAddress(null);
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Add a stop" description="A handover point, a depot, a break. It joins the round at the next optimization.">
-        <div className="space-y-3">
-          <Field label="What is it" htmlFor="wp-label">
-            <Input id="wp-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Handover to Sam" autoFocus />
-          </Field>
-          <Field label="Where" hint="Leave blank for a stop with no address — it will not be placed in the order.">
-            <AddressAutocomplete
-              value={text}
-              onChange={(t) => { setText(t); setAddress(null); }}
-              onSelect={(v) => { setAddress(v); setText(v.line); }}
-              placeholder="Search an address"
-            />
-          </Field>
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={onClose}>Cancel</Button>
-            <Button className="flex-1" disabled={label.trim().length < 2} onClick={submit}>Add stop</Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
- * Two reasons, because they are not the same promise.
- *
- * "Tomorrow" means the driver still has the parcel. "Handover" means
- * somebody else must be given it, which is not finished until the order
- * moves — so the wording says so rather than letting the stop vanish.
- */
-function RemoveDialog({ stop, onClose, run }: { stop: RouteStopProps | null; onClose: () => void; run: Run }) {
-  return (
-    <Dialog open={!!stop} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Take off today's route" description={stop ? `${stop.label}${stop.bagNumber != null ? ` · bag #${stop.bagNumber}` : ""}` : undefined}>
-        <div className="space-y-2">
-          <Button
-            variant="outline"
-            className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-            onClick={() => {
-              if (stop) run(() => excludeStop(stop.id, "deferred"), "Left for tomorrow");
-              onClose();
-            }}
-          >
-            <span className="font-semibold">Deliver it tomorrow</span>
-            <span className="text-xs font-normal text-ink-500">Stays with you. Comes back when you re-optimize tomorrow.</span>
-          </Button>
-          <Button
-            variant="outline"
-            className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-            onClick={() => {
-              if (stop) run(() => excludeStop(stop.id, "handover"), "Off your round — hand off the bag to finish");
-              onClose();
-            }}
-          >
-            <span className="font-semibold">Handing it to another driver</span>
-            <span className="text-xs font-normal text-ink-500">
-              Comes off your round now. Tap Hand off once you have given them the bag, and it leaves your list.
-            </span>
-          </Button>
-          <Button variant="ghost" className="w-full" onClick={onClose}>Keep it on the route</Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EndpointDialog({
-  which, current, onClose, run,
-}: {
-  which: "start" | "end" | null;
-  current: string | null;
-  onClose: () => void;
-  run: Run;
-}) {
-  const [text, setText] = useState("");
-  const [address, setAddress] = useState<AddressValue | null>(null);
-  const word = which === "start" ? "start" : "finish";
-
-  const reset = () => {
-    setText("");
-    setAddress(null);
-  };
-
-  return (
-    <Dialog open={!!which} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent
-        title={which === "start" ? "Where do you start?" : "Where do you finish?"}
-        description={current ? `Now: ${current}` : "Your home address is used when nothing is set here."}
-      >
-        <div className="space-y-3">
-          <AddressAutocomplete
-            value={text}
-            onChange={(t) => { setText(t); setAddress(null); }}
-            onSelect={(v) => { setAddress(v); setText(v.line); }}
-            placeholder={`Search the ${word} address`}
-          />
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              className="flex-1"
-              onClick={() => {
-                if (which) run(() => setEndpoint({ which, label: null, lat: null, lng: null }), "Back to your home address");
-                reset();
-                onClose();
-              }}
-            >
-              Use home
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={!address?.lat || !address?.lng}
-              onClick={() => {
-                if (which && address) {
-                  run(
-                    () => setEndpoint({ which, label: address.line, lat: address.lat ?? null, lng: address.lng ?? null }),
-                    `Saved your ${word}`,
-                  );
-                }
-                reset();
-                onClose();
-              }}
-            >
-              Save
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
   );
 }

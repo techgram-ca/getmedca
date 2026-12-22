@@ -7,6 +7,51 @@ import { isMisleadingLeg, optimizeRoute, serviceSecondsFor, type RouteStop, type
 import { getPlatformSettings } from "../settings";
 import { IN_FLIGHT_STATUSES } from "../orders/state-machine";
 
+/**
+ * A pickup taken out of the round takes its uncollected parcels with it.
+ *
+ * The driver is told so before confirming, and it is applied here as well,
+ * because the rule is about what is physically possible rather than about
+ * what anyone clicked: you cannot deliver a bag you have not collected. A
+ * delivery left in while its pickup is out also names a stop the solver
+ * never sees, and the solver refuses to place those — the parcel would be
+ * dropped from the round silently instead of held out of it visibly.
+ *
+ * Only parcels still on the counter. One already in the car is the driver's
+ * to drop wherever it suits them, and a counter they are no longer visiting
+ * has nothing to do with it.
+ */
+export function withAttachedParcels(
+  excluded: Iterable<string>,
+  manifest: readonly { id: string; status: string; pharmacy_id: string }[],
+): Set<string> {
+  const out = new Set(excluded);
+  for (const o of manifest) {
+    if (o.status === "assigned" && out.has(`pickup:${o.pharmacy_id}`)) out.add(`delivery:${o.id}`);
+  }
+  return out;
+}
+
+/**
+ * Whether the round is over: every stop it was planned around is behind them.
+ *
+ * Waypoints do not count. A meeting point nobody ticked off is not a reason
+ * to keep a round alive after the last parcel has been handed over, and a
+ * round whose deliveries are all done is done whatever else is on it.
+ *
+ * A round that was planned around nothing is not finished, it is empty —
+ * otherwise a driver who excluded everything would be told their round was
+ * complete the moment they planned it.
+ */
+export function roundFinished(
+  optimized: boolean,
+  stops: readonly { seq: number | null; kind: string; live: boolean }[],
+): boolean {
+  if (!optimized) return false;
+  const routed = stops.filter((s) => s.seq != null && s.kind !== "waypoint");
+  return routed.length > 0 && !routed.some((s) => s.live);
+}
+
 /** A stop as the driver's screen needs it, with everything already joined. */
 export type RouteStopView = {
   id: string;
@@ -16,8 +61,8 @@ export type RouteStopView = {
   addressLine: string | null;
   lat: number | null;
   lng: number | null;
-  excludedReason: "deferred" | "handover" | null;
-  completedAt: string | null;
+  /** Out of this round, still the driver's. */
+  excluded: boolean;
   /** Deliveries only. */
   orderId: string | null;
   pharmacyId: string | null;
@@ -42,9 +87,22 @@ export type RouteView = {
    *
    * What re-optimizing is FOR. With none of it, the solver would hand back
    * the same order it already produced, so the button says so rather than
-   * costing a Directions call to prove it.
+   * costing a Directions call to prove it. Only arrivals count: work that
+   * leaves — delivered, failed, handed to someone else — simply drops off
+   * the list, and a round shortening is no reason to re-plan it.
    */
-  pending: { added: number; removed: number };
+  pending: { added: number };
+  /** Stops finished since the round was planned, for the progress line. */
+  done: number;
+  /**
+   * Every delivery and pickup in the round is behind them.
+   *
+   * The round is over at that moment and the screen goes back to how it
+   * looked before it was planned, which is also what Clear route does by
+   * hand. Reported rather than written, so a read never quietly destroys a
+   * round that a second request is still looking at.
+   */
+  finished: boolean;
 };
 
 /**
@@ -108,7 +166,7 @@ function manifestToStops(manifest: Awaited<ReturnType<typeof loadManifest>>) {
     rows.push({
       seq: null, kind: "pickup", pharmacy_id: pharmacyId, order_id: null,
       label: p.name, address_line: p.address, lat: p.lat, lng: p.lng,
-      completed_at: null, excluded_reason: null, misleading_leg: false,
+      completed_at: null, excluded: false, misleading_leg: false,
     });
   }
   for (const o of manifest) {
@@ -122,7 +180,7 @@ function manifestToStops(manifest: Awaited<ReturnType<typeof loadManifest>>) {
       seq: null, kind: "delivery", pharmacy_id: o.pharmacy_id, order_id: o.id,
       label: o.patient_name, address_line: o.delivery_address_line,
       lat: o.delivery_lat, lng: o.delivery_lng,
-      completed_at: null, excluded_reason: null, misleading_leg: false,
+      completed_at: null, excluded: false, misleading_leg: false,
     });
   }
   return { solverStops, rows, pharmacies };
@@ -131,10 +189,17 @@ function manifestToStops(manifest: Awaited<ReturnType<typeof loadManifest>>) {
 const stopKey = (r: { kind: string; pharmacy_id: string | null; order_id: string | null; label: string | null }) =>
   r.kind === "pickup" ? `pickup:${r.pharmacy_id}` : r.kind === "delivery" ? `delivery:${r.order_id}` : `waypoint:${r.label}`;
 
-/** Finds today's round, or starts one from the driver's saved home address. */
-export async function ensureRoute(db: ServiceClient, driverId: string, day = routeDay()): Promise<DriverRouteRow> {
+/**
+ * The driver's round, started from their saved home address if there is none.
+ *
+ * One per driver, not one per day. A round is not a calendar day: it ends
+ * when everything in it has been delivered or when the driver clears it, and
+ * a driver still out at half past midnight is on the same round they planned
+ * at four in the afternoon.
+ */
+export async function ensureRoute(db: ServiceClient, driverId: string): Promise<DriverRouteRow> {
   const { data: existing } = await db
-    .from("driver_routes").select("*").eq("driver_id", driverId).eq("day", day).maybeSingle();
+    .from("driver_routes").select("*").eq("driver_id", driverId).maybeSingle();
   if (existing) return existing;
 
   const { data: driver } = await db
@@ -143,7 +208,7 @@ export async function ensureRoute(db: ServiceClient, driverId: string, day = rou
     .from("driver_routes")
     .insert({
       driver_id: driverId,
-      day,
+      day: routeDay(),
       start_label: driver?.home_address_line ?? null,
       start_lat: driver?.home_lat ?? null,
       start_lng: driver?.home_lng ?? null,
@@ -158,8 +223,37 @@ export async function ensureRoute(db: ServiceClient, driverId: string, day = rou
 }
 
 export type OptimizeInput = {
-  /** Overrides the saved start for this run only; the stored one is unchanged. */
-  startAt?: LngLat & { label?: string };
+  /**
+   * Where the driver is standing, required.
+   *
+   * Not optional and with no fallback to the saved home address, because a
+   * round ordered from the wrong start is ordered wrongly all the way
+   * through. A driver planning at two in the afternoon from a pharmacy car
+   * park used to be given a round that assumed they were at home.
+   */
+  startAt: LngLat & { label?: string | null };
+  /**
+   * The complete set of stops to keep out of the round, as stop keys.
+   *
+   * Whole set, not a delta: the planner collects every decision and sends
+   * them together, so what arrives replaces what was stored. Left out
+   * entirely — a re-measure rather than a re-plan — the round keeps the
+   * exclusions it already had.
+   */
+  excludeKeys?: string[];
+  /**
+   * Where the round finishes, as the planner just asked.
+   *
+   * Three states, and they are three different answers. An object is a
+   * place. `null` is "nowhere in particular", and the round is ordered with
+   * no leg home. Left out is "nobody was asked", and whatever the round
+   * already said stands — which is what a re-measure wants.
+   *
+   * It arrives here rather than being written while the planner is open, so
+   * a driver who changes their mind about the finish and then backs out of
+   * planning has not silently changed it.
+   */
+  endAt?: { label: string | null; lat: number | null; lng: number | null } | null;
   /**
    * What each kind of stop costs on top of the drive. Left out, the saved
    * platform setting is read — which is where it should come from, so that
@@ -241,26 +335,31 @@ export async function routeServiceTimes(db: ServiceClient): Promise<ServiceTimes
 export async function optimizeDriverRoute(
   db: ServiceClient,
   driverId: string,
-  input: OptimizeInput = {},
-  day = routeDay(),
+  input: OptimizeInput,
 ): Promise<RouteView> {
-  const route = await ensureRoute(db, driverId, day);
+  if (!input.startAt) throw new AppError("Can't plan a round without your location");
+  const route = await ensureRoute(db, driverId);
   const manifest = await loadManifest(db, driverId);
   const service = input.service ?? (await routeServiceTimes(db));
 
   // Decisions a person made, carried across the rebuild.
   const { data: previous } = await db
     .from("driver_route_stops").select("*").eq("route_id", route.id);
-  const excluded = new Map(
-    (previous ?? []).filter((s) => s.excluded_reason).map((s) => [stopKey(s), s.excluded_reason!]),
+  // What the planner sent replaces what was stored; see OptimizeInput.
+  const excluded = withAttachedParcels(
+    input.excludeKeys ?? (previous ?? []).filter((s) => s.excluded).map((s) => stopKey(s)),
+    manifest,
   );
-  const waypoints = (previous ?? []).filter((s) => s.kind === "waypoint");
+
+  // A waypoint the driver has marked done has been driven; it is history,
+  // not a stop, and re-planning around it would send them back there.
+  const waypoints = (previous ?? []).filter((s) => s.kind === "waypoint" && !s.completed_at);
 
   const built = manifestToStops(manifest);
   const rows = [...built.rows, ...waypoints.map((w) => ({
     seq: null, kind: w.kind, pharmacy_id: null, order_id: null,
     label: w.label, address_line: w.address_line, lat: w.lat, lng: w.lng,
-    completed_at: w.completed_at, excluded_reason: null as "deferred" | "handover" | null, misleading_leg: false,
+    completed_at: w.completed_at, excluded: false, misleading_leg: false,
   }))];
   const solverStops: RouteStop[] = [
     ...built.solverStops,
@@ -273,13 +372,16 @@ export async function optimizeDriverRoute(
   const live = solverStops.filter((s) => !excluded.has(s.id));
   const byKey = new Map(rows.map((r) => [stopKey(r), r]));
 
-  const start: LngLat | null = input.startAt
-    ? { lat: input.startAt.lat, lng: input.startAt.lng }
-    : route.start_lat != null && route.start_lng != null
-      ? { lat: route.start_lat, lng: route.start_lng }
-      : null;
+  const start: LngLat = { lat: input.startAt.lat, lng: input.startAt.lng };
+  const chosenEnd = input.endAt;
   const end: LngLat | null =
-    route.end_lat != null && route.end_lng != null ? { lat: route.end_lat, lng: route.end_lng } : null;
+    chosenEnd === undefined
+      ? route.end_lat != null && route.end_lng != null
+        ? { lat: route.end_lat, lng: route.end_lng }
+        : null
+      : chosenEnd && chosenEnd.lat != null && chosenEnd.lng != null
+        ? { lat: chosenEnd.lat, lng: chosenEnd.lng }
+        : null;
 
   // Without somewhere to start from, the first leg is unmeasurable and the
   // whole order hangs off it. The first stop stands in, which costs the
@@ -289,9 +391,9 @@ export async function optimizeDriverRoute(
     return r?.lat != null && r?.lng != null;
   });
   const points: LngLat[] = [
-    start ?? { lat: byKey.get(placed[0]?.id ?? "")?.lat ?? 0, lng: byKey.get(placed[0]?.id ?? "")?.lng ?? 0 },
+    start,
     ...placed.map((s) => ({ lat: byKey.get(s.id)!.lat!, lng: byKey.get(s.id)!.lng! })),
-    end ?? start ?? { lat: 0, lng: 0 },
+    end ?? start,
   ];
 
   const cost = placed.length ? await routeCostMatrix(points, input.useRoads ?? false) : { distanceM: [], durationS: [], source: "road" as const };
@@ -304,7 +406,7 @@ export async function optimizeDriverRoute(
   // road than it looked gives the ordering away.
   const ordered = result.order.map((id) => byKey.get(id)!);
   const legPoints: LngLat[] = [
-    ...(start ? [start] : []),
+    start,
     ...ordered.map((r) => ({ lat: r.lat!, lng: r.lng! })),
     ...(end ? [end] : []),
   ];
@@ -317,8 +419,7 @@ export async function optimizeDriverRoute(
       if (isMisleadingLeg(measured.legs[i]!.distanceM, straight)) {
         // Blamed on the stop being driven to, which is the one the driver
         // is looking at when the detour happens.
-        const arriving = start ? i : i - 1;
-        const id = result.order[arriving];
+        const id = result.order[i];
         if (id) misleading.add(id);
       }
     }
@@ -334,19 +435,19 @@ export async function optimizeDriverRoute(
   // Road figures where we have them; the solver's own only as a last resort,
   // and then it is straight lines and `ordered_by` already says so.
   const working = measured
-    ? workingSegment(ordered, measured.legs, !!start, service)
+    ? workingSegment(ordered, measured.legs, true, service)
     : { distanceM: result.workingDistanceM, durationS: result.workingDurationS };
 
   await db.from("driver_route_stops").delete().eq("route_id", route.id);
   const seqById = new Map(result.order.map((id, i) => [id, i + 1]));
   const toInsert = rows.map((r) => {
     const key = stopKey(r);
-    const reason = excluded.get(key) ?? null;
+    const out = excluded.has(key);
     return {
       ...r,
       route_id: route.id,
-      seq: reason ? null : (seqById.get(key) ?? null),
-      excluded_reason: reason,
+      seq: out ? null : (seqById.get(key) ?? null),
+      excluded: out,
       misleading_leg: misleading.has(key),
     };
   });
@@ -359,6 +460,19 @@ export async function optimizeDriverRoute(
     .from("driver_routes")
     .update({
       ...totals,
+      // Where they actually set off from, so the map and the figures agree
+      // with the round rather than with an address nobody was standing at.
+      start_label: input.startAt.label ?? "Where you were",
+      start_lat: input.startAt.lat,
+      start_lng: input.startAt.lng,
+      ...(chosenEnd === undefined
+        ? {}
+        : {
+            end_label: chosenEnd?.label ?? null,
+            end_lat: chosenEnd?.lat ?? null,
+            end_lng: chosenEnd?.lng ?? null,
+            end_confirmed_at: new Date().toISOString(),
+          }),
       working_distance_m: working.distanceM,
       working_duration_s: working.durationS,
       // The baseline the driver's own changes get compared against. Reset
@@ -395,9 +509,8 @@ export async function reorderRoute(
   driverId: string,
   stopIdsInOrder: string[],
   options: { service?: ServiceTimes } = {},
-  day = routeDay(),
 ): Promise<RouteView> {
-  const route = await ensureRoute(db, driverId, day);
+  const route = await ensureRoute(db, driverId);
 
   // One call, one transaction, every check inside it. Done row by row from
   // here the positions collide the instant two stops share one — which is
@@ -456,38 +569,9 @@ export async function reorderRoute(
   return buildView(saved ?? route, manifest, new Set(), [], db);
 }
 
-/**
- * Records where the driver finishes, and that they were asked.
- *
- * The asking is the point. A round optimized against the wrong end point is
- * ordered wrongly all the way through, and the usual way that happens is
- * nobody ever being given the chance to say.
- */
-export async function confirmRouteEnd(
-  db: ServiceClient,
-  driverId: string,
-  end: { label: string | null; lat: number | null; lng: number | null },
-  day = routeDay(),
-): Promise<DriverRouteRow> {
-  const route = await ensureRoute(db, driverId, day);
-  const { data, error } = await db
-    .from("driver_routes")
-    .update({
-      end_label: end.label,
-      end_lat: end.lat,
-      end_lng: end.lng,
-      end_confirmed_at: new Date().toISOString(),
-    })
-    .eq("id", route.id)
-    .select("*")
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-/** Reads today's round back without reordering anything. */
-export async function loadDriverRoute(db: ServiceClient, driverId: string, day = routeDay()): Promise<RouteView> {
-  const route = await ensureRoute(db, driverId, day);
+/** Reads the round back without reordering anything. */
+export async function loadDriverRoute(db: ServiceClient, driverId: string): Promise<RouteView> {
+  const route = await ensureRoute(db, driverId);
   const manifest = await loadManifest(db, driverId);
   return buildView(route, manifest, new Set(), [], db);
 }
@@ -507,7 +591,30 @@ async function buildView(
     if (o.status === "assigned") waiting.set(o.pharmacy_id, (waiting.get(o.pharmacy_id) ?? 0) + 1);
   }
 
-  const view: RouteStopView[] = (stops ?? []).map((s) => {
+  // A stop is finished when the work behind it is: a delivery whose order
+  // has left the driver's hands, a pickup whose counter is empty, a
+  // waypoint ticked off. Finished stops leave the list rather than sitting
+  // in it wearing a badge — a driver halfway through a round wants what is
+  // left, not to scroll past the morning to find it — and are counted into
+  // the progress line instead.
+  const all = stops ?? [];
+  const liveStop = (s: DriverRouteStopRow): boolean => {
+    if (s.kind === "waypoint") return s.completed_at == null;
+    if (s.kind === "delivery") return s.order_id != null && orderById.has(s.order_id);
+    return (waiting.get(s.pharmacy_id ?? "") ?? 0) > 0;
+  };
+  const live = all.filter(liveStop);
+
+  // Ending the round is a conclusion drawn here, never a write: a read that
+  // quietly destroyed a round would do it to whichever request happened to
+  // arrive first. The caller shows the unplanned screen; the next plan
+  // rebuilds the stops from scratch anyway.
+  const finished = roundFinished(
+    route.optimized_at != null,
+    all.map((s) => ({ seq: s.seq, kind: s.kind, live: liveStop(s) })),
+  );
+
+  const view: RouteStopView[] = live.map((s) => {
     const order = s.order_id ? orderById.get(s.order_id) : null;
     return {
       id: s.id,
@@ -517,8 +624,7 @@ async function buildView(
       addressLine: s.address_line,
       lat: s.lat,
       lng: s.lng,
-      excludedReason: s.excluded_reason,
-      completedAt: s.completed_at,
+      excluded: s.excluded,
       orderId: s.order_id,
       pharmacyId: s.pharmacy_id,
       bagNumber: order?.bag_number ?? null,
@@ -540,16 +646,109 @@ async function buildView(
   // as the day followed by the exceptions.
   view.sort((a, b) => (a.seq ?? 1e9) - (b.seq ?? 1e9) || a.label.localeCompare(b.label));
 
-  // What the stored round and the live manifest disagree about. A delivery
-  // assigned since the last optimization has no stop; a stop whose order has
-  // been moved to another driver has no manifest row. Either is a reason to
-  // order the day again, and nothing else is.
-  const stopOrderIds = new Set((stops ?? []).filter((s) => s.order_id).map((s) => s.order_id!));
-  const manifestIds = new Set(manifest.map((o) => o.id));
+  // Work the round has never seen: assigned since it was planned. Work that
+  // has left is not counted — the stop simply goes, and a round getting
+  // shorter is no reason to plan it again.
+  const stopOrderIds = new Set(all.filter((s) => s.order_id).map((s) => s.order_id!));
   const added = manifest.filter((o) => !stopOrderIds.has(o.id)).length;
-  const removed = [...stopOrderIds].filter((id) => !manifestIds.has(id)).length;
 
-  return { route, stops: view, unplaceable, pending: { added, removed } };
+  return {
+    route,
+    // A finished round is shown as no round at all, so the screen a driver
+    // comes back to is the one they started from.
+    stops: finished ? [] : view,
+    unplaceable,
+    // Everything is new again once the round is over, including whatever
+    // was held out of it.
+    pending: { added: finished ? manifest.length : added },
+    done: finished ? 0 : all.length - live.length,
+    finished,
+  };
+}
+
+/**
+ * What the driver is asked about before a round is planned.
+ *
+ * Everything live, whether or not the round has seen it, because the
+ * planner is where every decision about the round is made now. There is no
+ * cross on a stop any more: a driver who wants something out of the round
+ * says so here, and a driver who changes their mind says so here too.
+ *
+ * A finished round is treated as no round at all, so the next plan starts
+ * from all of the live work and none of last round's decisions.
+ */
+export type PlanItem = {
+  /** The stop key the planner sends back in `excludeKeys`. */
+  key: string;
+  kind: "pickup" | "delivery";
+  label: string;
+  addressLine: string | null;
+  /** Pickups: parcels still on that counter. */
+  parcelCount: number;
+  /** Deliveries: what is written on the bag, once it has been collected. */
+  bagNumber: number | null;
+  /** Deliveries: the counter it comes from, so a driver can pair the two. */
+  pharmacyName: string | null;
+  /** Both kinds, so the planner can take a counter's parcels out with it. */
+  pharmacyId: string;
+  /** Deliveries: whether it is still at the counter, in the car, or on its way. */
+  status: string | null;
+  /** Held out of the round as it stands. */
+  excluded: boolean;
+  /** Assigned since the round was planned; nobody has had a say on it yet. */
+  isNew: boolean;
+};
+
+export async function planCandidates(db: ServiceClient, driverId: string): Promise<PlanItem[]> {
+  const route = await ensureRoute(db, driverId);
+  const manifest = await loadManifest(db, driverId);
+  const { data: stops } = await db
+    .from("driver_route_stops").select("*").eq("route_id", route.id);
+
+  const all = stops ?? [];
+  const orderIds = new Set(manifest.map((o) => o.id));
+  const waiting = new Map<string, number>();
+  for (const o of manifest) {
+    if (o.status === "assigned") waiting.set(o.pharmacy_id, (waiting.get(o.pharmacy_id) ?? 0) + 1);
+  }
+  // A round whose routed work is all behind the driver is over, and its
+  // decisions with it. Same test as the view's, for the same reason.
+  const stillLive = (s: DriverRouteStopRow) =>
+    s.kind === "delivery" ? s.order_id != null && orderIds.has(s.order_id) : (waiting.get(s.pharmacy_id ?? "") ?? 0) > 0;
+  const finished = roundFinished(
+    route.optimized_at != null,
+    all.map((s) => ({ seq: s.seq, kind: s.kind, live: stillLive(s) })),
+  );
+  const known = finished ? new Map<string, DriverRouteStopRow>() : new Map(all.map((s) => [stopKey(s), s]));
+
+  const items: PlanItem[] = [];
+  const counters = new Map<string, { name: string; address: string | null; count: number }>();
+  for (const o of manifest) {
+    if (o.status !== "assigned") continue;
+    const got = counters.get(o.pharmacy_id);
+    if (got) got.count += 1;
+    else counters.set(o.pharmacy_id, { name: o.pharmacy_name ?? "Pharmacy", address: o.pharmacy_address, count: 1 });
+  }
+  for (const [pharmacyId, c] of counters) {
+    const key = `pickup:${pharmacyId}`;
+    const seen = known.get(key);
+    items.push({
+      key, kind: "pickup", label: c.name, addressLine: c.address, parcelCount: c.count,
+      bagNumber: null, pharmacyName: null, pharmacyId, status: null,
+      excluded: seen?.excluded ?? false, isNew: !seen,
+    });
+  }
+  for (const o of manifest) {
+    const key = `delivery:${o.id}`;
+    const seen = known.get(key);
+    items.push({
+      key, kind: "delivery", label: o.patient_name ?? "Delivery", addressLine: o.delivery_address_line,
+      parcelCount: 0, bagNumber: o.bag_number, pharmacyName: o.pharmacy_name,
+      pharmacyId: o.pharmacy_id, status: o.status,
+      excluded: seen?.excluded ?? false, isNew: !seen,
+    });
+  }
+  return items;
 }
 
 /**
@@ -577,33 +776,35 @@ export async function addRouteWaypoint(
 }
 
 /**
- * Takes a stop out of today's round without taking it off the driver.
+ * Throws the round away and leaves the driver where they started.
  *
- * `deferred` is "not today" — tomorrow is a new round, so it comes back on
- * its own. `handover` is "going to somebody else", and is only the first
- * half: the order still belongs to this driver until it is reassigned, and
- * the screen has to keep saying so. A delivery that is neither routed nor
- * reassigned is the one state nobody should be able to lose.
+ * The round is a plan, not a record — what was collected and delivered lives
+ * on the orders and in their history — so there is nothing here to keep and
+ * nothing to tidy up. Everything held out of the round goes with it, which
+ * is the point: the next plan starts from all of the driver's live work and
+ * none of the decisions they made about the last one.
  */
-export async function excludeRouteStop(
-  db: ServiceClient,
-  stopId: string,
-  reason: "deferred" | "handover",
-): Promise<void> {
-  const { error } = await db
-    .from("driver_route_stops")
-    .update({ seq: null, excluded_reason: reason })
-    .eq("id", stopId);
+export async function clearRoute(db: ServiceClient, driverId: string): Promise<void> {
+  const route = await ensureRoute(db, driverId);
+  const { error } = await db.from("driver_route_stops").delete().eq("route_id", route.id);
   if (error) throw error;
-}
-
-/** Puts it back in the running. It takes a position at the next optimization. */
-export async function restoreRouteStop(db: ServiceClient, stopId: string): Promise<void> {
-  const { error } = await db
-    .from("driver_route_stops")
-    .update({ excluded_reason: null })
-    .eq("id", stopId);
-  if (error) throw error;
+  await db
+    .from("driver_routes")
+    .update({
+      optimized_at: null,
+      reordered_at: null,
+      // Asked again on the next plan. The address itself is kept, so the
+      // question arrives already answered for the driver who finishes at
+      // home every day.
+      end_confirmed_at: null,
+      total_distance_m: null,
+      total_duration_s: null,
+      working_distance_m: null,
+      working_duration_s: null,
+      planned_distance_m: null,
+      planned_duration_s: null,
+    })
+    .eq("id", route.id);
 }
 
 export async function setRouteEndpoints(
