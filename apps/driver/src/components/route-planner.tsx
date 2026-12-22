@@ -2,14 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { ArrowRight, Check, Crosshair, House, MapPin, Package, Trash2, Undo2, X } from "lucide-react";
 import {
-  ArrowRight, Check, Crosshair, Flag, House, MapPin, Package, Plus, Trash2, Undo2, X,
-} from "lucide-react";
-import {
-  AddressAutocomplete, Alert, Badge, Button, Dialog, DialogContent, Field, Input, toast,
-  type AddressValue,
+  AddressAutocomplete, Alert, Badge, Button, Dialog, DialogContent, toast, type AddressValue,
 } from "@getmed/ui";
-import { addWaypoint, clearRouteAction, optimize } from "@/lib/actions/route";
+import { clearRouteAction, optimize, setHomeAddress } from "@/lib/actions/route";
 
 export type PlanItemProps = {
   stopKey: string;
@@ -25,44 +22,38 @@ export type PlanItemProps = {
   isNew: boolean;
 };
 
-export type PlanPointProps = { id: string; label: string; addressLine: string | null };
-
-type Step = "locating" | "end" | "pick" | "excluded" | "points";
+type Step = "locating" | "end" | "pick" | "excluded";
+type EndChoice = { label: string | null; lat: number | null; lng: number | null } | null;
+type Result = { ok: boolean; error?: string };
 
 /**
- * Everything a driver decides about a round, asked once, in order.
+ * The questions that decide the route, asked before it is ordered.
  *
- * The round used to be planned by a button and then argued with afterwards:
- * a cross on each stop, a reason to pick, a link that assumed what the
- * reason meant. Every decision now happens here, before the solver runs,
- * which is why no stop on the route has a cross any more.
+ * The route used to be ordered by a button and then argued with afterwards:
+ * a cross on every stop, a dialog asking why, and a link that assumed what
+ * the answer meant. Everything is settled here first, which is why no stop
+ * in the list has a cross.
  *
  * The order of the questions is the order the answers matter in. Where the
  * driver is standing decides every leg after it. Where they finish decides
- * the whole ordering and not just the last leg. What is in the round has to
- * be settled before anything can be ordered. Only then is there a round to
- * add a meeting point to.
+ * the ordering of everything before it. What is in the route has to be
+ * settled before anything can be ordered at all.
  */
 export function RoutePlanner(props: {
   open: boolean;
   onClose: () => void;
   items: PlanItemProps[];
-  points: PlanPointProps[];
   endLabel: string | null;
   endLat: number | null;
   endLng: number | null;
-  endConfirmed: boolean;
   homeLabel: string | null;
   homeLat: number | null;
   homeLng: number | null;
-  /** A round already exists, so only what arrived since is asked about. */
+  /** A route already exists, so only what arrived since is asked about. */
   replanning: boolean;
 }) {
   // Mounted only while it is open, so every answer starts from the server's
-  // current list rather than from whatever the last run left behind. A
-  // planner that reset itself in an effect would render once with the old
-  // answers first, which is how a driver sees a delivery they excluded
-  // yesterday flash back into the round.
+  // current list rather than from whatever the last run left behind.
   return (
     <Dialog open={props.open} onOpenChange={(o) => !o && props.onClose()}>
       {props.open ? <PlannerBody {...props} /> : null}
@@ -70,18 +61,14 @@ export function RoutePlanner(props: {
   );
 }
 
-type EndChoice = { label: string | null; lat: number | null; lng: number | null } | null;
-
 function PlannerBody({
-  onClose, items, points, endLabel, endLat, endLng, endConfirmed, homeLabel, homeLat, homeLng, replanning,
+  onClose, items, endLabel, endLat, endLng, homeLabel, homeLat, homeLng, replanning,
 }: {
   onClose: () => void;
   items: PlanItemProps[];
-  points: PlanPointProps[];
   endLabel: string | null;
   endLat: number | null;
   endLng: number | null;
-  endConfirmed: boolean;
   homeLabel: string | null;
   homeLat: number | null;
   homeLng: number | null;
@@ -95,7 +82,7 @@ function PlannerBody({
   const [attempt, setAttempt] = useState(0);
   const [out, setOut] = useState<Set<string>>(() => new Set(items.filter((i) => i.excluded).map((i) => i.stopKey)));
   const [cascade, setCascade] = useState<PlanItemProps | null>(null);
-  // Held here, not written, until the round is actually planned. A driver
+  // Held here, not written, until the route is actually ordered. A driver
   // who changes the finish and then backs out has changed nothing.
   const [end, setEnd] = useState<EndChoice>(null);
 
@@ -126,8 +113,13 @@ function PlannerBody({
 
   const asked = replanning ? items.filter((i) => i.isNew && !i.excluded) : items.filter((i) => !i.excluded);
   const heldBack = items.filter((i) => out.has(i.stopKey));
+  // Only worth asking about when something was left out of a route that
+  // already exists. On a first plan, or after clearing, there is nothing to
+  // have changed your mind about.
+  const reviewHeld = replanning && heldBack.length > 0;
+  const keeping = items.length - out.size;
 
-  /** Parcels still on a counter the driver has just taken out of the round. */
+  /** Parcels still on a counter the driver has just taken out. */
   const attached = (pickup: PlanItemProps) =>
     items.filter((i) => i.kind === "delivery" && i.status === "assigned" && i.pharmacyId === pickup.pharmacyId);
 
@@ -162,23 +154,22 @@ function PlannerBody({
     start(async () => {
       const r = await optimize({ startAt: fix, excludeKeys: [...out], endAt: end });
       if (!r.ok) {
-        toast.error(r.error ?? "Could not plan the round");
+        toast.error(r.error ?? "Could not order your stops");
         return;
       }
-      toast.success("Round planned from where you are");
+      toast.success("Sorted from where you are");
       onClose();
       router.refresh();
     });
   };
 
-  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string, then?: () => void) =>
+  const run = (fn: () => Promise<Result>, then?: () => void) =>
     start(async () => {
       const r = await fn();
       if (!r.ok) {
         toast.error(r.error ?? "That did not work");
         return;
       }
-      toast.success(done);
       then?.();
       router.refresh();
     });
@@ -194,13 +185,14 @@ function PlannerBody({
           <Locating denied={denied} onRetry={retry} onCancel={onClose} />
         ) : step === "end" ? (
           <EndStep
-            current={endLabel}
-            currentLat={endLat}
-            currentLng={endLng}
-            confirmed={endConfirmed}
             homeLabel={homeLabel}
             homeLat={homeLat}
             homeLng={homeLng}
+            currentLabel={endLabel}
+            currentLat={endLat}
+            currentLng={endLng}
+            busy={busy}
+            run={run}
             onPick={(choice) => {
               setEnd(choice);
               setStep("pick");
@@ -211,26 +203,22 @@ function PlannerBody({
             items={asked}
             out={out}
             replanning={replanning}
+            busy={busy}
+            keeping={keeping}
+            nextLabel={reviewHeld ? null : `Sort ${keeping}`}
             onExclude={exclude}
             onInclude={include}
             onBack={() => setStep("end")}
-            onNext={() => setStep(heldBack.length > 0 ? "excluded" : "points")}
-          />
-        ) : step === "excluded" ? (
-          <ExcludedStep
-            items={heldBack}
-            onInclude={include}
-            onBack={() => setStep("pick")}
-            onNext={() => setStep("points")}
+            onNext={() => (reviewHeld ? setStep("excluded") : plan())}
           />
         ) : (
-          <PointsStep
-            points={points}
+          <ExcludedStep
+            items={heldBack}
             busy={busy}
-            run={run}
-            onBack={() => setStep(heldBack.length > 0 ? "excluded" : "pick")}
+            keeping={keeping}
+            onInclude={include}
+            onBack={() => setStep("pick")}
             onPlan={plan}
-            count={items.length - out.size}
           />
         )}
       </DialogContent>
@@ -270,26 +258,20 @@ function PlannerBody({
 const TITLES: Record<Step, string> = {
   locating: "Finding you",
   end: "Where do you finish?",
-  pick: "What is in this round?",
-  excluded: "Left out of the round",
-  points: "Anywhere else to stop?",
+  pick: "Handing orders to other drivers?",
+  excluded: "Left out",
 };
 
 const DESCRIPTIONS: Record<Step, string> = {
-  locating: "The round is planned from where you are standing, not from your home address.",
-  end: "It decides the order of the whole round, not just the last leg.",
-  pick: "Cross off anything you are not doing on this round. It stays yours either way.",
-  excluded: "Put anything back that you have changed your mind about.",
-  points: "A driver you are meeting, a depot, a break. They are ordered along with everything else.",
+  locating: "Your stops are sorted from where you are standing, not from your home address.",
+  end: "Your last stop decides the order of everything before it.",
+  pick:
+    "Cross off anything you are not delivering today, or that you are handing to another driver. " +
+    "Crossed-off stops will not be in your route.",
+  excluded: "Put back anything you have changed your mind about.",
 };
 
-function Locating({
-  denied, onRetry, onCancel,
-}: {
-  denied: boolean;
-  onRetry: () => void;
-  onCancel: () => void;
-}) {
+function Locating({ denied, onRetry, onCancel }: { denied: boolean; onRetry: () => void; onCancel: () => void }) {
   if (!denied) {
     return (
       <p className="flex items-center gap-2 py-4 text-sm text-ink-600">
@@ -299,9 +281,9 @@ function Locating({
   }
   return (
     <div className="space-y-3">
-      <Alert tone="warning" title="Can't plan without your location">
-        A round ordered from the wrong starting point is ordered wrongly the whole way through, so this one will not be
-        planned until your phone shares where you are. Allow location for this site and try again.
+      <Alert tone="warning" title="Can't sort without your location">
+        Stops sorted from the wrong starting point are sorted wrongly the whole way through, so nothing will be sorted
+        until your phone shares where you are. Allow location for this site and try again.
       </Alert>
       <div className="flex gap-2">
         <Button variant="outline" className="flex-1" onClick={onCancel}>
@@ -315,28 +297,46 @@ function Locating({
   );
 }
 
+/**
+ * Home, somewhere else, or nowhere at all.
+ *
+ * A driver with no home address on file is asked for one here and it is
+ * saved on them, not just on today's stops — it is the same answer every
+ * day and typing it every morning is how it ends up wrong.
+ */
 function EndStep({
-  current, currentLat, currentLng, confirmed, homeLabel, homeLat, homeLng, onPick,
+  homeLabel, homeLat, homeLng, currentLabel, currentLat, currentLng, busy, run, onPick,
 }: {
-  current: string | null;
-  currentLat: number | null;
-  currentLng: number | null;
-  confirmed: boolean;
   homeLabel: string | null;
   homeLat: number | null;
   homeLng: number | null;
+  currentLabel: string | null;
+  currentLat: number | null;
+  currentLng: number | null;
+  busy: boolean;
+  run: (fn: () => Promise<Result>, then?: () => void) => void;
   onPick: (choice: EndChoice) => void;
 }) {
-  const [picking, setPicking] = useState(false);
+  const [mode, setMode] = useState<null | "home" | "other">(null);
   const [text, setText] = useState("");
   const [address, setAddress] = useState<AddressValue | null>(null);
   const hasHome = homeLabel != null && homeLat != null && homeLng != null;
-  const set = (label: string | null, lat: number | null, lng: number | null) =>
-    onPick(label == null && lat == null && lng == null ? null : { label, lat, lng });
 
-  if (picking || (!hasHome && !confirmed)) {
+  if (mode) {
+    const confirm = () => {
+      if (!address?.lat || !address?.lng) return;
+      const choice = { label: address.line, lat: address.lat, lng: address.lng };
+      if (mode === "other") {
+        onPick(choice);
+        return;
+      }
+      run(() => setHomeAddress({ label: address.line, lat: address.lat!, lng: address.lng! }), () => onPick(choice));
+    };
     return (
       <div className="space-y-3">
+        {mode === "home" ? (
+          <p className="text-xs text-ink-500">Saved as your home address. You will not be asked for it again.</p>
+        ) : null}
         <AddressAutocomplete
           value={text}
           onChange={(t) => {
@@ -347,17 +347,13 @@ function EndStep({
             setAddress(v);
             setText(v.line);
           }}
-          placeholder="Search where you finish"
+          placeholder={mode === "home" ? "Search your home address" : "Search where you finish"}
           autoFocus
         />
-        <Button
-          className="w-full"
-          disabled={!address?.lat || !address?.lng}
-          onClick={() => address && set(address.line, address.lat ?? null, address.lng ?? null)}
-        >
+        <Button className="w-full" loading={busy} disabled={!address?.lat || !address?.lng} onClick={confirm}>
           <Check /> Finish here
         </Button>
-        <Button variant="ghost" className="w-full" onClick={() => setPicking(false)}>
+        <Button variant="ghost" className="w-full" onClick={() => setMode(null)}>
           Back
         </Button>
       </div>
@@ -366,79 +362,77 @@ function EndStep({
 
   return (
     <div className="space-y-2">
-      {/* The answer from last time, offered first. Most drivers finish in the
-          same place every day and should be one tap from saying so. */}
-      {confirmed && current ? (
-        <Button
-          className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-          onClick={() => set(current, currentLat, currentLng)}
-        >
-          <span className="flex items-center gap-2 font-semibold">
-            <Flag className="size-4" /> Same as last round
-          </span>
-          <span className="text-xs font-normal opacity-80">{current}</span>
-        </Button>
-      ) : null}
-      {hasHome && current !== homeLabel ? (
-        <Button
-          variant={confirmed && current ? "outline" : "primary"}
-          className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-          onClick={() => set(homeLabel, homeLat, homeLng)}
-        >
-          <span className="flex items-center gap-2 font-semibold">
-            <House className="size-4" /> Home
-          </span>
-          <span className="text-xs font-normal opacity-80">{homeLabel}</span>
-        </Button>
-      ) : null}
+      <Button
+        className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
+        onClick={() => (hasHome ? onPick({ label: homeLabel, lat: homeLat, lng: homeLng }) : setMode("home"))}
+      >
+        <span className="flex items-center gap-2 font-semibold">
+          <House className="size-4" /> {hasHome ? "Home" : "Set your home address"}
+        </span>
+        <span className="text-xs font-normal opacity-80">
+          {hasHome ? homeLabel : "Asked once, then it is always here."}
+        </span>
+      </Button>
       <Button
         variant="outline"
         className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-        onClick={() => setPicking(true)}
+        onClick={() => setMode("other")}
       >
         <span className="flex items-center gap-2 font-semibold">
-          <ArrowRight className="size-4" /> Somewhere else
+          <MapPin className="size-4" /> Somewhere else
         </span>
-        <span className="text-xs font-normal text-ink-500">A depot, a second job, a school run.</span>
+        <span className="text-xs font-normal text-ink-500">
+          {currentLabel && currentLabel !== homeLabel ? `Last time: ${currentLabel}` : "A depot, a second job, a school run."}
+        </span>
       </Button>
+      {currentLabel && currentLabel !== homeLabel && currentLat != null && currentLng != null ? (
+        <Button
+          variant="ghost"
+          className="h-auto w-full justify-start whitespace-normal rounded-2xl px-4 py-2 text-left text-xs"
+          onClick={() => onPick({ label: currentLabel, lat: currentLat, lng: currentLng })}
+        >
+          Use {currentLabel} again
+        </Button>
+      ) : null}
       <Button
         variant="ghost"
         className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
-        onClick={() => set(null, null, null)}
+        onClick={() => onPick(null)}
       >
-        <span className="font-semibold">Nowhere in particular</span>
-        <span className="text-xs font-normal text-ink-500">The round is ordered without a way back.</span>
+        <span className="font-semibold">None</span>
+        <span className="text-xs font-normal text-ink-500">Stop after the last delivery, with no way back.</span>
       </Button>
     </div>
   );
 }
 
 function PickStep({
-  items, out, replanning, onExclude, onInclude, onBack, onNext,
+  items, out, replanning, busy, keeping, nextLabel, onExclude, onInclude, onBack, onNext,
 }: {
   items: PlanItemProps[];
   out: Set<string>;
   replanning: boolean;
+  busy: boolean;
+  keeping: number;
+  /** The last step's label, or null when another question follows. */
+  nextLabel: string | null;
   onExclude: (i: PlanItemProps) => void;
   onInclude: (key: string) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
-  const keeping = items.filter((i) => !out.has(i.stopKey)).length;
   return (
     <div className="space-y-3">
       {items.length === 0 ? (
         <p className="py-2 text-sm text-ink-600">
           {replanning
-            ? "Nothing new since the round was planned. Everything already in it stays in it."
-            : "Nothing to plan — you have no pickups or deliveries right now."}
+            ? "Nothing new since you last sorted. Everything already in your route stays in it."
+            : "You have no pickups or deliveries right now."}
         </p>
       ) : (
         <>
           {replanning ? (
-            <p className="text-xs text-ink-500">
-              New since you planned the round. What is already in it is not shown — clear the round to start over.
-            </p>
+            <p className="text-xs text-ink-500">New since you last sorted. Clear your route to change the rest.</p>
           ) : null}
           <ul className="list-none space-y-1.5">
             {items.map((i) => (
@@ -451,8 +445,14 @@ function PickStep({
         <Button variant="outline" className="flex-1" onClick={onBack}>
           Back
         </Button>
-        <Button className="flex-1" onClick={onNext}>
-          {keeping > 0 ? `Keep ${keeping}` : "Nothing in it"} <ArrowRight />
+        <Button
+          className="flex-1"
+          loading={busy}
+          loadingText="Sorting…"
+          disabled={keeping === 0}
+          onClick={onNext}
+        >
+          {nextLabel ?? "Carry on"} <ArrowRight />
         </Button>
       </div>
     </div>
@@ -469,8 +469,8 @@ function ItemRow({
 }) {
   return (
     <li
-      className={`flex items-center gap-2.5 rounded-xl border p-2.5 ${
-        out ? "border-ink-200 bg-ink-50 opacity-60" : "border-ink-200 bg-white"
+      className={`flex items-center gap-2.5 rounded-xl border border-ink-200 p-2.5 ${
+        out ? "bg-ink-50 opacity-60" : "bg-white"
       }`}
     >
       <span
@@ -500,7 +500,7 @@ function ItemRow({
           <Undo2 />
         </Button>
       ) : (
-        <Button size="sm" variant="ghost" onClick={() => onExclude(item)} aria-label={`Leave ${item.label} out`}>
+        <Button size="sm" variant="ghost" onClick={() => onExclude(item)} aria-label={`Cross off ${item.label}`}>
           <X />
         </Button>
       )}
@@ -509,18 +509,18 @@ function ItemRow({
 }
 
 function ExcludedStep({
-  items, onInclude, onBack, onNext,
+  items, busy, keeping, onInclude, onBack, onPlan,
 }: {
   items: PlanItemProps[];
+  busy: boolean;
+  keeping: number;
   onInclude: (key: string) => void;
   onBack: () => void;
-  onNext: () => void;
+  onPlan: () => void;
 }) {
   return (
     <div className="space-y-3">
-      <p className="text-xs text-ink-500">
-        These stay yours and stay on your list. They are simply not in this round.
-      </p>
+      <p className="text-xs text-ink-500">These stay yours and stay on your orders list. They are just not stops.</p>
       <ul className="list-none space-y-1.5">
         {items.map((i) => (
           <ItemRow key={i.stopKey} item={i} out onExclude={() => undefined} onInclude={onInclude} />
@@ -530,103 +530,8 @@ function ExcludedStep({
         <Button variant="outline" className="flex-1" onClick={onBack}>
           Back
         </Button>
-        <Button className="flex-1" onClick={onNext}>
-          Carry on <ArrowRight />
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function PointsStep({
-  points, busy, run, onBack, onPlan, count,
-}: {
-  points: PlanPointProps[];
-  busy: boolean;
-  run: (fn: () => Promise<{ ok: boolean; error?: string }>, done: string, then?: () => void) => void;
-  onBack: () => void;
-  onPlan: () => void;
-  count: number;
-}) {
-  const [label, setLabel] = useState("");
-  const [text, setText] = useState("");
-  const [address, setAddress] = useState<AddressValue | null>(null);
-
-  const add = () =>
-    run(
-      () =>
-        addWaypoint({
-          label: label.trim(),
-          addressLine: address?.line ?? undefined,
-          lat: address?.lat ?? null,
-          lng: address?.lng ?? null,
-        }),
-      "Stop added",
-      () => {
-        setLabel("");
-        setText("");
-        setAddress(null);
-      },
-    );
-
-  return (
-    <div className="space-y-3">
-      {points.length > 0 ? (
-        <ul className="list-none space-y-1.5">
-          {points.map((p) => (
-            <li key={p.id} className="flex items-center gap-2.5 rounded-xl border border-ink-200 p-2.5">
-              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-ink-200 text-ink-700">
-                <Flag className="size-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-ink-900">{p.label}</span>
-                <span className="block truncate text-[11px] text-ink-500">{p.addressLine ?? "No address"}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="space-y-2 rounded-xl border border-dashed border-ink-300 p-3">
-        <Field label="What is it" htmlFor="pt-label">
-          <Input
-            id="pt-label"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Handover to other driver"
-          />
-        </Field>
-        <Field label="Where" hint="Without an address it cannot be placed in the order.">
-          <AddressAutocomplete
-            value={text}
-            onChange={(t) => {
-              setText(t);
-              setAddress(null);
-            }}
-            onSelect={(v) => {
-              setAddress(v);
-              setText(v.line);
-            }}
-            placeholder="Search an address"
-          />
-        </Field>
-        <Button
-          variant="outline"
-          className="w-full"
-          loading={busy}
-          disabled={label.trim().length < 2}
-          onClick={add}
-        >
-          <Plus /> Add this stop
-        </Button>
-      </div>
-
-      <div className="flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={onBack}>
-          Back
-        </Button>
-        <Button className="flex-1" loading={busy} loadingText="Planning…" onClick={onPlan}>
-          <Check /> Plan {count}
+        <Button className="flex-1" loading={busy} loadingText="Sorting…" disabled={keeping === 0} onClick={onPlan}>
+          Sort {keeping} <ArrowRight />
         </Button>
       </div>
     </div>
@@ -634,35 +539,31 @@ function PointsStep({
 }
 
 /**
- * Ends the round and everything decided about it.
+ * Throws the order away and everything decided about it.
  *
- * Deliberately a confirmation and not an undo: what it throws away is a
- * plan, and the deliveries it was a plan for are untouched and still on the
- * driver's list. The warning is about the decisions, which are the part
- * that took them any time.
+ * Deliberately a confirmation and not an undo: what it throws away is an
+ * ordering, and the deliveries it was an ordering of are untouched and
+ * still on the driver's list. The warning is about the decisions, which are
+ * the part that took them any time.
  */
 export function ClearRouteButton({
   held, run, busy,
 }: {
   held: number;
-  run: (fn: () => Promise<{ ok: boolean; error?: string }>, done?: string) => void;
+  run: (fn: () => Promise<Result>, done?: string) => void;
   busy: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [clearing, setClearing] = useState(false);
 
   return (
     <>
-      <Button variant="outline" disabled={busy} onClick={() => setOpen(true)} aria-label="Clear the round and start again">
+      <Button variant="outline" disabled={busy} onClick={() => setOpen(true)} aria-label="Clear your route and start again">
         <Trash2 />
       </Button>
       <Dialog open={open} onOpenChange={(o) => !o && setOpen(false)}>
-        <DialogContent
-          title="Clear the round?"
-          description="The deliveries stay yours. Only the plan goes."
-        >
+        <DialogContent title="Clear your route?" description="The deliveries stay yours. Only the order goes.">
           <Alert tone="warning">
-            The order you are driving goes, and so does everything you left out of it
+            The order you are driving goes, and so does everything you crossed off
             {held > 0 ? ` — all ${held} of them` : ""}. You start again from everything you have.
           </Alert>
           <div className="mt-4 flex gap-2">
@@ -672,11 +573,8 @@ export function ClearRouteButton({
             <Button
               variant="danger"
               className="flex-1"
-              loading={clearing}
               onClick={() => {
-                setClearing(true);
-                run(() => clearRouteAction(), "Round cleared");
-                setClearing(false);
+                run(() => clearRouteAction(), "Route cleared");
                 setOpen(false);
               }}
             >

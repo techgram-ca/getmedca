@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { roundFinished, withAttachedParcels } from "./service";
+import { routeFinished, withAttachedParcels } from "./service";
 
 const order = (id: string, status: string, pharmacy_id: string) => ({ id, status, pharmacy_id });
 
@@ -16,11 +16,11 @@ test("a pickup left out takes the parcels still on its counter with it", () => {
 
 test("a parcel already in the car is not dragged out with its counter", () => {
   // Collected this morning, counter revisited for something else and then
-  // dropped from the round. The bag is in the van; where it goes is the
+  // dropped from the route. The bag is in the van; where it goes is the
   // driver's business and nothing to do with the pharmacy.
   const manifest = [order("a", "picked_up", "P1"), order("b", "assigned", "P1")];
   const out = withAttachedParcels(["pickup:P1"], manifest);
-  assert.ok(!out.has("delivery:a"), "a collected parcel stays in the round");
+  assert.ok(!out.has("delivery:a"), "a collected parcel stays in the route");
   assert.ok(out.has("delivery:b"), "one still on the counter comes out");
 });
 
@@ -42,13 +42,13 @@ test("nothing excluded leaves nothing excluded", () => {
   assert.equal(withAttachedParcels([], [order("a", "assigned", "P1")]).size, 0);
 });
 
-test("a round nobody planned is never finished", () => {
-  assert.equal(roundFinished(false, [{ seq: 1, kind: "delivery", live: false }]), false);
+test("a route nobody planned is never finished", () => {
+  assert.equal(routeFinished(false, [{ seq: 1, kind: "delivery", live: false }]), false);
 });
 
-test("a round is finished once every routed stop is behind the driver", () => {
+test("a route is finished once every routed stop is behind the driver", () => {
   assert.equal(
-    roundFinished(true, [
+    routeFinished(true, [
       { seq: 1, kind: "pickup", live: false },
       { seq: 2, kind: "delivery", live: false },
     ]),
@@ -56,9 +56,9 @@ test("a round is finished once every routed stop is behind the driver", () => {
   );
 });
 
-test("one delivery still to make keeps the round alive", () => {
+test("one delivery still to make keeps the route alive", () => {
   assert.equal(
-    roundFinished(true, [
+    routeFinished(true, [
       { seq: 1, kind: "delivery", live: false },
       { seq: 2, kind: "delivery", live: true },
     ]),
@@ -66,9 +66,9 @@ test("one delivery still to make keeps the round alive", () => {
   );
 });
 
-test("a meeting point nobody ticked off does not keep the round alive", () => {
+test("a meeting point nobody ticked off does not keep the route alive", () => {
   assert.equal(
-    roundFinished(true, [
+    routeFinished(true, [
       { seq: 1, kind: "delivery", live: false },
       { seq: 2, kind: "waypoint", live: true },
     ]),
@@ -76,11 +76,11 @@ test("a meeting point nobody ticked off does not keep the round alive", () => {
   );
 });
 
-test("stops held out of the round do not keep it alive", () => {
+test("stops held out of the route do not keep it alive", () => {
   // They are still the driver's work, and they are still listed. They are
-  // just not what this round was planned around.
+  // just not what this route was planned around.
   assert.equal(
-    roundFinished(true, [
+    routeFinished(true, [
       { seq: 1, kind: "delivery", live: false },
       { seq: null, kind: "delivery", live: true },
     ]),
@@ -88,13 +88,13 @@ test("stops held out of the round do not keep it alive", () => {
   );
 });
 
-test("a round planned around nothing is empty, not finished", () => {
+test("a route planned around nothing is empty, not finished", () => {
   // A driver who excluded everything should be offered the planner again,
-  // not told their round is complete.
-  assert.equal(roundFinished(true, [{ seq: null, kind: "delivery", live: true }]), false);
-  assert.equal(roundFinished(true, []), false);
+  // not told their route is complete.
+  assert.equal(routeFinished(true, [{ seq: null, kind: "delivery", live: true }]), false);
+  assert.equal(routeFinished(true, []), false);
 });
 
-test("a round of waypoints alone is not a round", () => {
-  assert.equal(roundFinished(true, [{ seq: 1, kind: "waypoint", live: false }]), false);
+test("a route of waypoints alone is not a route", () => {
+  assert.equal(routeFinished(true, [{ seq: 1, kind: "waypoint", live: false }]), false);
 });
