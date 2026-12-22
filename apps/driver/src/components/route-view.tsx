@@ -13,21 +13,19 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  Check, Clock, Flag, GripVertical, MapPin, Navigation, Package,
+  Clock, Flag, GripVertical, MapPin, Navigation, Package,
   Route as RouteIcon, TriangleAlert,
 } from "lucide-react";
 import { formatCurrency, formatDistance, formatDuration } from "@getmed/core/format";
 import { Alert, Badge, Button, HandlingBadges, toast } from "@getmed/ui";
-import { markWaypointDone, reorderStops } from "@/lib/actions/route";
-import {
-  ClearRouteButton, RoutePlanner, type PlanItemProps, type PlanPointProps,
-} from "@/components/route-planner";
+import { reorderStops } from "@/lib/actions/route";
+import { ClearRouteButton, RoutePlanner, type PlanItemProps } from "@/components/route-planner";
 import { directionsUrl } from "@/lib/maps";
 
 export type RouteStopProps = {
   id: string;
   seq: number | null;
-  kind: "pickup" | "delivery" | "waypoint";
+  kind: "pickup" | "delivery";
   label: string;
   addressLine: string | null;
   lat: number | null;
@@ -45,7 +43,6 @@ export type RouteSummaryProps = {
   endLabel: string | null;
   endLat: number | null;
   endLng: number | null;
-  endConfirmed: boolean;
   /** First pickup to last drop, in the order being driven now. */
   distanceM: number | null;
   durationS: number | null;
@@ -64,29 +61,28 @@ type Run = (fn: () => Promise<Result>, done?: string) => void;
 type Pending = { added: number };
 
 /**
- * The round, in the order it will actually be driven.
+ * The stops, in the order they will actually be driven.
  *
  * Two figures, measuring the same thing: first pickup to last drop, as
- * planned and as it stands now. The commute at either end still steers the
- * ordering — the solver is given both — but it is not the driver's work and
- * is not reported as though it were.
+ * sorted and as it stands now. The drive to the first stop and away from
+ * the last still steers the ordering — the solver is given both — but it is
+ * not the driver's work and is not reported as though it were.
  *
- * Re-optimizing is offered only when there is something new to order,
- * because otherwise it would hand back the round the driver has already
+ * Sorting again is offered only when there is something new to sort,
+ * because otherwise it would hand back the order the driver has already
  * adjusted. The rest of the time they move stops themselves and nothing
  * re-sorts behind them: only the numbers are measured again.
  */
 export function RouteView({
-  route, stops, unplaceable, pending, done, planItems, planPoints, homeLabel, homeLat, homeLng,
+  route, stops, unplaceable, pending, done, planItems, homeLabel, homeLat, homeLng,
 }: {
   route: RouteSummaryProps;
   stops: RouteStopProps[];
   unplaceable: { id: string; reason: "unreachable" | "missing-pickup" }[];
   pending: Pending;
-  /** Stops behind the driver on this round, for the progress line. */
+  /** Stops already behind the driver, for the progress line. */
   done: number;
   planItems: PlanItemProps[];
-  planPoints: PlanPointProps[];
   homeLabel: string | null;
   homeLat: number | null;
   homeLng: number | null;
@@ -106,9 +102,9 @@ export function RouteView({
   const list = ids.map((id) => byId.get(id)).filter((s): s is RouteStopProps => !!s);
 
   const neverOptimized = !route.optimizedAt;
-  // Nothing assigned is nothing to order. The planner would otherwise ask a
-  // driver for a location fix and a finishing address in order to plan an
-  // empty round.
+  // Nothing assigned is nothing to sort. The planner would otherwise ask a
+  // driver for a location fix and a finishing address in order to sort an
+  // empty list.
   const hasWork = planItems.length > 0;
   // Planned and nothing new since: there is nothing for the solver to do
   // that the driver has not already seen, so the button says so instead of
@@ -167,7 +163,7 @@ export function RouteView({
         </div>
         <p className="mt-0.5 text-xs text-ink-500">First pickup to last drop. Getting there and home again is not counted.</p>
         {/* What is behind them. Finished stops leave the list, so without
-            this a driver three hours in sees a short round and no sign of
+            this a driver three hours in sees a short list and no sign of
             the morning that made it short. */}
         {done > 0 ? (
           <p className="mt-2 text-sm font-semibold text-green-700">
@@ -210,12 +206,12 @@ export function RouteView({
         </div>
         <p className="mt-2 text-[11px] text-ink-400">
           {!hasWork
-            ? "Nothing to order — you have no pickups or deliveries right now."
+            ? "You have no pickups or deliveries right now."
             : neverOptimized
-              ? "Nothing ordered yet. You will be asked where you are, where you finish, and what is in this round."
+              ? "You will be asked where you are and where you finish."
               : canOptimize
-                ? `${pending.added} new since this was ordered.`
-                : "Drag a stop to change the order yourself — it will not be re-sorted. Clear the round to plan it again."}
+                ? `${pending.added} new since this was sorted.`
+                : "Drag a stop to move it — nothing re-sorts behind you. Clear the route to sort it again."}
         </p>
       </section>
 
@@ -229,12 +225,18 @@ export function RouteView({
 
       {list.length === 0 ? (
         <Alert tone="info">
-          Nothing ordered yet. Once deliveries are assigned to you, tap <span className="font-semibold">Optimize route</span>.
+          {hasWork ? (
+            <>
+              Tap <span className="font-semibold">Optimize route</span> to put your stops in driving order.
+            </>
+          ) : (
+            "Your stops appear here as deliveries are assigned to you."
+          )}
         </Alert>
       ) : (
         <div className="space-y-2">
-          {/* No start row. The round begins wherever the driver was standing
-              when they planned it, and a line repeating that is a line
+          {/* No start row. The order begins wherever the driver was standing
+              when they sorted it, and a line repeating that is a line
               between them and the stop they are driving to next. */}
           <DndContext
             sensors={sensors}
@@ -245,7 +247,7 @@ export function RouteView({
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               <ol className="list-none space-y-2">
                 {list.map((s, i) => (
-                  <SortableStop key={s.id} stop={s} position={i + 1} pending={busy} run={run} />
+                  <SortableStop key={s.id} stop={s} position={i + 1} />
                 ))}
               </ol>
             </SortableContext>
@@ -258,7 +260,7 @@ export function RouteView({
 
       {held.length > 0 ? (
         <section>
-          <h2 className="mb-2 text-sm font-semibold text-ink-700">Not in this round ({held.length})</h2>
+          <h2 className="mb-2 text-sm font-semibold text-ink-700">Crossed off ({held.length})</h2>
           <ul className="list-none space-y-2">
             {held.map((s) => (
               <li key={s.id} className="surface flex items-center gap-3 p-3.5">
@@ -277,10 +279,10 @@ export function RouteView({
             ))}
           </ul>
           {/* Nothing to press. These are still the driver's work and still on
-              the orders tab; this is the round saying what it does not cover,
+              the orders tab; this is the route saying what it does not cover,
               and a list that reads as a to-do invites it to be worked from. */}
           <p className="mt-2 text-xs text-ink-500">
-            Still yours, just not in this round. Plan the round again to put any of them back.
+            Still yours, just not stops on this route. Optimize again to put any of them back.
           </p>
         </section>
       ) : null}
@@ -289,11 +291,9 @@ export function RouteView({
         open={planning}
         onClose={() => setPlanning(false)}
         items={planItems}
-        points={planPoints}
         endLabel={route.endLabel}
         endLat={route.endLat}
         endLng={route.endLng}
-        endConfirmed={route.endConfirmed}
         homeLabel={homeLabel}
         homeLat={homeLat}
         homeLng={homeLng}
@@ -335,7 +335,7 @@ function Delta({ route }: { route: RouteSummaryProps }) {
   );
 }
 
-/** Where the round finishes, pinned to the bottom of the list. */
+/** Where the driver finishes, pinned to the bottom of the list. */
 function Endpoint({ label }: { label: string | null }) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-dashed border-ink-300 bg-ink-50 px-3.5 py-2.5">
@@ -352,21 +352,9 @@ function Endpoint({ label }: { label: string | null }) {
   );
 }
 
-function SortableStop({
-  stop, position, pending, run,
-}: {
-  stop: RouteStopProps;
-  position: number;
-  pending: boolean;
-  run: Run;
-}) {
+function SortableStop({ stop, position }: { stop: RouteStopProps; position: number }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: stop.id });
-  const tone =
-    stop.kind === "pickup"
-      ? "bg-accent-500 text-ink-950"
-      : stop.kind === "waypoint"
-        ? "bg-ink-200 text-ink-700"
-        : "bg-brand-600 text-white";
+  const tone = stop.kind === "pickup" ? "bg-accent-500 text-ink-950" : "bg-brand-600 text-white";
 
   return (
     <li
@@ -430,8 +418,8 @@ function SortableStop({
             </a>
           </Button>
         ) : null}
-        {/* No cross. Everything that is or is not in the round is decided
-            in the planner, before it is ordered. */}
+        {/* No cross. Everything that is or is not a stop is decided in the
+            planner, before anything is sorted. */}
         {stop.kind === "delivery" && stop.orderId ? (
           <Button asChild size="sm" className="flex-1">
             <Link href={`/orders/${stop.orderId}`}>Open</Link>
@@ -442,11 +430,6 @@ function SortableStop({
             <Link href="/">
               <Package /> Collect
             </Link>
-          </Button>
-        ) : null}
-        {stop.kind === "waypoint" ? (
-          <Button size="sm" className="flex-1" disabled={pending} onClick={() => run(() => markWaypointDone(stop.id), "Marked done")}>
-            <Check /> Done
           </Button>
         ) : null}
       </div>

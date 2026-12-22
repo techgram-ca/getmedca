@@ -239,6 +239,8 @@ export type DriverRouteRow = {
   end_confirmed_at: string | null;
   /** Whether the ordering used road distances or fell back to straight lines. */
   ordered_by: "road" | "straight-line";
+  /** The driven line as [lng, lat] pairs. Null when it could not be measured. */
+  path: [number, number][] | null;
   optimized_at: string | null;
   created_at: string;
   updated_at: string;

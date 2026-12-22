@@ -104,33 +104,18 @@ export default async function MapPage() {
     });
   }
 
-  // Stops a person added by hand — a handover point, a depot — belong on the
-  // map too, or the driver's own additions are invisible on the tab they
-  // navigate from.
-  for (const s of view.stops) {
-    if (s.kind !== "waypoint" || s.lat == null || s.lng == null) continue;
-    points.push({
-      id: s.id,
-      kind: "waypoint",
-      lat: s.lat,
-      lng: s.lng,
-      title: s.label,
-      address: s.addressLine ?? "",
-      seq: s.seq,
-      excluded: false,
-      bagNumber: null,
-      parcelCount: 0,
-      inCar: false,
-      // A waypoint the driver has ticked off leaves the round altogether,
-      // so one that is still here is still to be driven to.
-      done: false,
-      orderId: null,
-      status: null,
-      handling: null,
-    });
-  }
-
   const missing = (rows ?? []).filter((r) => r.delivery_lat == null || r.delivery_lng == null).length;
 
-  return <DriverMap points={points} token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN} missing={missing} />;
+  return (
+    <DriverMap
+      points={points}
+      // The real driven line, measured when the stops were sorted. Null
+      // until they have been, and null when Directions could not be
+      // reached — the map then simply has no line rather than a straight
+      // one pretending to be roads.
+      path={view.route.path}
+      token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
+      missing={missing}
+    />
+  );
 }

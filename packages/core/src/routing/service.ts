@@ -43,7 +43,7 @@ export function withAttachedParcels(
  * otherwise a driver who excluded everything would be told their round was
  * complete the moment they planned it.
  */
-export function roundFinished(
+export function routeFinished(
   optimized: boolean,
   stops: readonly { seq: number | null; kind: string; live: boolean }[],
 ): boolean {
@@ -56,7 +56,7 @@ export function roundFinished(
 export type RouteStopView = {
   id: string;
   seq: number | null;
-  kind: "pickup" | "delivery" | "waypoint";
+  kind: "pickup" | "delivery";
   label: string;
   addressLine: string | null;
   lat: number | null;
@@ -329,8 +329,8 @@ export async function routeServiceTimes(db: ServiceClient): Promise<ServiceTimes
  *
  * Replaces the stops rather than patching them, because the ordering is the
  * output and patching an ordering in place is how two of them end up half
- * applied. What survives a re-run is what a person decided: a stop kept out
- * of the round stays out, and a waypoint somebody added stays on it.
+ * applied. What survives a re-run is what a person decided: a stop they
+ * crossed off stays crossed off.
  */
 export async function optimizeDriverRoute(
   db: ServiceClient,
@@ -351,20 +351,10 @@ export async function optimizeDriverRoute(
     manifest,
   );
 
-  // A waypoint the driver has marked done has been driven; it is history,
-  // not a stop, and re-planning around it would send them back there.
-  const waypoints = (previous ?? []).filter((s) => s.kind === "waypoint" && !s.completed_at);
 
   const built = manifestToStops(manifest);
-  const rows = [...built.rows, ...waypoints.map((w) => ({
-    seq: null, kind: w.kind, pharmacy_id: null, order_id: null,
-    label: w.label, address_line: w.address_line, lat: w.lat, lng: w.lng,
-    completed_at: w.completed_at, excluded: false, misleading_leg: false,
-  }))];
-  const solverStops: RouteStop[] = [
-    ...built.solverStops,
-    ...waypoints.map((w) => ({ id: `waypoint:${w.label}`, kind: "waypoint" as const })),
-  ];
+  const rows = built.rows;
+  const solverStops: RouteStop[] = built.solverStops;
 
   // A stop somebody took out of the round is not offered to the solver at
   // all. Ordering it and then hiding it would waste the optimization on
@@ -462,6 +452,7 @@ export async function optimizeDriverRoute(
       ...totals,
       // Where they actually set off from, so the map and the figures agree
       // with the round rather than with an address nobody was standing at.
+      path: measured?.path ?? null,
       start_label: input.startAt.label ?? "Where you were",
       start_lat: input.startAt.lat,
       start_lng: input.startAt.lng,
@@ -552,6 +543,7 @@ export async function reorderRoute(
     .update({
       working_distance_m: working.distanceM,
       working_duration_s: working.durationS,
+      path: measured?.path ?? null,
       ...(measured
         ? {
             total_distance_m: measured.distanceM,
@@ -592,24 +584,25 @@ async function buildView(
   }
 
   // A stop is finished when the work behind it is: a delivery whose order
-  // has left the driver's hands, a pickup whose counter is empty, a
-  // waypoint ticked off. Finished stops leave the list rather than sitting
-  // in it wearing a badge — a driver halfway through a round wants what is
-  // left, not to scroll past the morning to find it — and are counted into
-  // the progress line instead.
+  // has left the driver's hands, a pickup whose counter is empty. Finished
+  // stops leave the list rather than sitting in it wearing a badge — a
+  // driver halfway through the day wants what is left, not to scroll past
+  // the morning to find it — and are counted into the progress line.
   const all = stops ?? [];
-  const liveStop = (s: DriverRouteStopRow): boolean => {
-    if (s.kind === "waypoint") return s.completed_at == null;
-    if (s.kind === "delivery") return s.order_id != null && orderById.has(s.order_id);
-    return (waiting.get(s.pharmacy_id ?? "") ?? 0) > 0;
-  };
-  const live = all.filter(liveStop);
+  const liveStop = (s: DriverRouteStopRow): boolean =>
+    s.kind === "delivery"
+      ? s.order_id != null && orderById.has(s.order_id)
+      : (waiting.get(s.pharmacy_id ?? "") ?? 0) > 0;
+  // A stop a driver added by hand is no longer a thing that exists. Rows
+  // left over from when it was are not stops and are never shown; the next
+  // sort drops them from the table.
+  const live = all.filter((s) => s.kind !== "waypoint").filter(liveStop);
 
-  // Ending the round is a conclusion drawn here, never a write: a read that
-  // quietly destroyed a round would do it to whichever request happened to
-  // arrive first. The caller shows the unplanned screen; the next plan
+  // Being finished is a conclusion drawn here, never a write: a read that
+  // quietly destroyed a route would do it to whichever request happened to
+  // arrive first. The caller shows the unsorted screen; the next sort
   // rebuilds the stops from scratch anyway.
-  const finished = roundFinished(
+  const finished = routeFinished(
     route.optimized_at != null,
     all.map((s) => ({ seq: s.seq, kind: s.kind, live: liveStop(s) })),
   );
@@ -619,7 +612,7 @@ async function buildView(
     return {
       id: s.id,
       seq: s.seq,
-      kind: s.kind,
+      kind: s.kind === "pickup" ? ("pickup" as const) : ("delivery" as const),
       label: s.label ?? (s.kind === "pickup" ? "Pharmacy" : "Stop"),
       addressLine: s.address_line,
       lat: s.lat,
@@ -715,7 +708,7 @@ export async function planCandidates(db: ServiceClient, driverId: string): Promi
   // decisions with it. Same test as the view's, for the same reason.
   const stillLive = (s: DriverRouteStopRow) =>
     s.kind === "delivery" ? s.order_id != null && orderIds.has(s.order_id) : (waiting.get(s.pharmacy_id ?? "") ?? 0) > 0;
-  const finished = roundFinished(
+  const finished = routeFinished(
     route.optimized_at != null,
     all.map((s) => ({ seq: s.seq, kind: s.kind, live: stillLive(s) })),
   );
@@ -749,30 +742,6 @@ export async function planCandidates(db: ServiceClient, driverId: string): Promi
     });
   }
   return items;
-}
-
-/**
- * Adds a stop that is not an order: a handover point, a break, a depot.
- *
- * It joins the round at the next optimization rather than being squeezed in
- * now, because where it belongs is the solver's question, not a guess about
- * the end of the list.
- */
-export async function addRouteWaypoint(
-  db: ServiceClient,
-  routeId: string,
-  stop: { label: string; addressLine?: string | null; lat?: number | null; lng?: number | null },
-): Promise<void> {
-  const { error } = await db.from("driver_route_stops").insert({
-    route_id: routeId,
-    seq: null,
-    kind: "waypoint",
-    label: stop.label.trim(),
-    address_line: stop.addressLine ?? null,
-    lat: stop.lat ?? null,
-    lng: stop.lng ?? null,
-  });
-  if (error) throw error;
 }
 
 /**
@@ -823,15 +792,5 @@ export async function setRouteEndpoints(
   };
   if (!Object.keys(patch).length) return;
   const { error } = await db.from("driver_routes").update(patch).eq("id", routeId);
-  if (error) throw error;
-}
-
-/** Marks a waypoint done. Pickups and deliveries read completion off the order. */
-export async function completeWaypoint(db: ServiceClient, stopId: string): Promise<void> {
-  const { error } = await db
-    .from("driver_route_stops")
-    .update({ completed_at: new Date().toISOString() })
-    .eq("id", stopId)
-    .eq("kind", "waypoint");
   if (error) throw error;
 }

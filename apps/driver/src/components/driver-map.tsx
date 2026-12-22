@@ -7,14 +7,14 @@ import "mapbox-gl/dist/mapbox-gl.css";
 
 export type DriverMapPoint = {
   id: string;
-  kind: "pickup" | "delivery" | "waypoint" | "endpoint";
+  kind: "pickup" | "delivery" | "endpoint";
   lat: number;
   lng: number;
   title: string;
   address: string;
-  /** Position in the optimized round, when there is one. */
+  /** Position in the sorted order, when there is one. */
   seq: number | null;
-  /** Held out of the round: on the map for orientation, not in the numbering. */
+  /** Crossed off: on the map for orientation, not in the numbering. */
   excluded: boolean;
   /** The number written on the bag. Deliveries only. */
   bagNumber: number | null;
@@ -34,7 +34,6 @@ const esc = (s: string) =>
 const FILL: Record<DriverMapPoint["kind"], string> = {
   pickup: "bg-accent-500 text-ink-950",
   delivery: "bg-brand-600 text-white",
-  waypoint: "bg-ink-700 text-white",
   endpoint: "bg-white text-ink-800",
 };
 
@@ -46,14 +45,22 @@ const FILL: Record<DriverMapPoint["kind"], string> = {
  * fails both that and a red-green driver. A pickup is a square counter; a
  * drop is a round door.
  *
- * Markers carry the route position once the round has been ordered, so the
+ * Markers carry the route position once the stops have been sorted, so the
  * map and the route list are the same list. The popup carries the bag
  * number, which is what the driver is actually hunting for in the back.
  *
  * Popups are built as escaped HTML because Mapbox takes HTML rather than
  * nodes, and a delivery address is whatever a patient typed into a form.
  */
-export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]; token?: string; missing: number }) {
+export function DriverMap({
+  points, path, token, missing,
+}: {
+  points: DriverMapPoint[];
+  /** The driven line as [lng, lat] pairs, from the Directions measurement. */
+  path: [number, number][] | null;
+  token?: string;
+  missing: number;
+}) {
   const holder = useRef<HTMLDivElement>(null);
   const router = useRouter();
   // Held in a ref so the map is not rebuilt when the router identity
@@ -75,6 +82,10 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
 
       const bounds = new mapboxgl.LngLatBounds();
       for (const p of points) bounds.extend([p.lng, p.lat]);
+      // The drive can swing well outside the pins — a highway loop around a
+      // ravine, a one-way system — and a map fitted to the pins alone cuts
+      // the line off at the edge.
+      for (const c of path ?? []) bounds.extend(c);
 
       const m = new mapboxgl.Map({
         container: holder.current,
@@ -86,27 +97,30 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
       m.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
       m.addControl(new mapboxgl.GeolocateControl({ trackUserLocation: true, showUserHeading: true }), "top-right");
 
-      // The line is the order, not the roads. Drawn only once a round
-      // exists, and never presented as a driving line — the per-stop
-      // Navigate buttons hand that to the phone's own maps.
-      const ordered = points
-        .filter((p) => p.seq != null && !p.done)
-        .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-      if (ordered.length >= 2) {
+      // The roads, as Directions returned them when the stops were sorted.
+      // It used to be a straight line from pin to pin, which in a city
+      // understates the driving badly and, worse, reads as a route — a
+      // driver following it across a ravine with no bridge is the obvious
+      // failure. No geometry, no line.
+      if (path && path.length >= 2) {
         m.on("load", () => {
-          m.addSource("round", {
+          m.addSource("route", {
             type: "geojson",
-            data: {
-              type: "Feature",
-              properties: {},
-              geometry: { type: "LineString", coordinates: ordered.map((p) => [p.lng, p.lat]) },
-            },
+            data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: path } },
           });
           m.addLayer({
-            id: "round",
+            id: "route-casing",
             type: "line",
-            source: "round",
-            paint: { "line-color": "#0f7a73", "line-width": 2.5, "line-opacity": 0.5, "line-dasharray": [2, 1.5] },
+            source: "route",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.9 },
+          });
+          m.addLayer({
+            id: "route",
+            type: "line",
+            source: "route",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#0f7a73", "line-width": 4, "line-opacity": 0.9 },
           });
         });
       }
@@ -152,7 +166,7 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
             (h) => `<p style="margin:4px 0 0;font-weight:600;color:${h.color}">${esc(h.label)}</p>`,
           ),
           p.done ? `<p style="margin:4px 0 0;color:#15803d">Done</p>` : "",
-          p.excluded ? `<p style="margin:4px 0 0;color:#a16207">Not in this round</p>` : "",
+          p.excluded ? `<p style="margin:4px 0 0;color:#a16207">Crossed off your route</p>` : "",
         ].filter(Boolean);
 
         const body = document.createElement("div");
@@ -194,7 +208,7 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
       cancelled = true;
       map?.remove();
     };
-  }, [points, token]);
+  }, [points, path, token]);
 
   if (!token) {
     return (
@@ -216,8 +230,11 @@ export function DriverMap({ points, token, missing }: { points: DriverMapPoint[]
 
   return (
     <div className="relative -mx-4">
-      <div ref={holder} className="h-[calc(100dvh-11rem)] w-full" />
-      <div className="pointer-events-none absolute left-3 top-3 rounded-xl bg-white/95 px-3 py-2 text-[11px] font-medium shadow-card">
+      <div
+        ref={holder}
+        className="h-[calc(100dvh-11rem-env(safe-area-inset-top))] w-full [&_.mapboxgl-ctrl-top-right]:mt-10"
+      />
+      <div className="pointer-events-none absolute left-3 top-12 rounded-xl bg-white/95 px-3 py-2 text-[11px] font-medium shadow-card">
         <p className="flex items-center gap-1.5"><span className="inline-block size-3 rounded-sm bg-accent-500" /> Pickup</p>
         <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-brand-600" /> Drop</p>
         <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-ink-400" /> Done</p>
