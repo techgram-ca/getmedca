@@ -86,8 +86,11 @@ function PlannerBody({
   // who changes the finish and then backs out has changed nothing.
   const [end, setEnd] = useState<EndChoice>(null);
 
-  // Asking the phone is the effect; every setState below it happens in a
-  // callback, once the phone has answered.
+  // Asked afresh every time this opens, and never remembered between times.
+  // A driver sorts their stops from a pharmacy car park at two, and again
+  // from the far side of the city at four; a fix kept from the first would
+  // sort the second round from a place they left two hours ago, and every
+  // leg after the first would be wrong without anything looking wrong.
   useEffect(() => {
     if (!navigator.geolocation) return;
     let live = true;
@@ -98,7 +101,9 @@ function PlannerBody({
         setStep("end");
       },
       () => live && setDenied(true),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 },
+      // maximumAge 0: no cached fix, however recent. The phone is in a
+      // moving van, and half a minute of one is several streets.
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
     );
     return () => {
       live = false;
