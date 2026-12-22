@@ -106,10 +106,14 @@ export function RouteView({
   const list = ids.map((id) => byId.get(id)).filter((s): s is RouteStopProps => !!s);
 
   const neverOptimized = !route.optimizedAt;
+  // Nothing assigned is nothing to order. The planner would otherwise ask a
+  // driver for a location fix and a finishing address in order to plan an
+  // empty round.
+  const hasWork = planItems.length > 0;
   // Planned and nothing new since: there is nothing for the solver to do
   // that the driver has not already seen, so the button says so instead of
   // spending a Directions call to prove it.
-  const canOptimize = neverOptimized || pending.added > 0;
+  const canOptimize = hasWork && (neverOptimized || pending.added > 0);
 
   const run: Run = (fn, done) =>
     start(async () => {
@@ -205,11 +209,13 @@ export function RouteView({
           {neverOptimized ? null : <ClearRouteButton held={held.length} run={run} busy={busy} />}
         </div>
         <p className="mt-2 text-[11px] text-ink-400">
-          {neverOptimized
-            ? "Nothing ordered yet. You will be asked where you are, where you finish, and what is in this round."
-            : canOptimize
-              ? `${pending.added} new since this was ordered.`
-              : "Drag a stop to change the order yourself — it will not be re-sorted. Clear the round to plan it again."}
+          {!hasWork
+            ? "Nothing to order — you have no pickups or deliveries right now."
+            : neverOptimized
+              ? "Nothing ordered yet. You will be asked where you are, where you finish, and what is in this round."
+              : canOptimize
+                ? `${pending.added} new since this was ordered.`
+                : "Drag a stop to change the order yourself — it will not be re-sorted. Clear the round to plan it again."}
         </p>
       </section>
 

@@ -593,7 +593,7 @@ function PointsStep({
             id="pt-label"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="Meet Riya — Tim Hortons"
+            placeholder="Handover to other driver"
           />
         </Field>
         <Field label="Where" hint="Without an address it cannot be placed in the order.">
