@@ -5,7 +5,8 @@ import { useState, useTransition } from "react";
 import { Check, Lock, MapPin, Pencil, Ruler } from "lucide-react";
 import { DELIVERY_ZONES, REMOTE_ZONE, type FixedZone, type PharmacyPricing } from "@getmed/core/pricing";
 import { formatCurrency, formatDistance } from "@getmed/core/format";
-import type { DeliveryPriceSource, DeliveryZone } from "@getmed/db/types";
+import { pricingLock } from "@getmed/core/orders/state-machine";
+import type { DeliveryPriceSource, DeliveryZone, OrderStatus } from "@getmed/db/types";
 import { Alert, Badge, Button, Field, FormError, Input, cn, toast } from "@getmed/ui";
 import { setDeliveryZoneAction } from "@/lib/actions/orders";
 
@@ -20,8 +21,24 @@ type Props = {
   distanceM: number | null;
   city: string | null;
   postalCode: string | null;
-  /** True once the driver has collected the order, after which the price is final. */
-  locked: boolean;
+  /** Decides both whether the price can still change and what to say about it. */
+  status: OrderStatus;
+};
+
+/**
+ * Why the price is fixed, in the words that fit what happened.
+ *
+ * An order that never left the pharmacy is not billed at all, so the figure
+ * below it is what it would have cost, not what anyone owes. Saying so is
+ * the whole point: a price under a cancelled order reads as a charge.
+ */
+const LOCK_REASON: Record<Exclude<ReturnType<typeof pricingLock>, null>, (s: OrderStatus) => string> = {
+  collected: () => "The driver has collected this order, so its zone and price are final.",
+  undelivered: (s) =>
+    `${
+      s === "cancelled" ? "This order was cancelled" : s === "rejected" ? "This order was rejected" : "No pharmacy accepted this order in time"
+    }, so it is not billed. The zone and price below are what it would have been.`,
+  unaccepted: () => "The zone and price can be changed once a pharmacy accepts this order.",
 };
 
 /**
@@ -35,7 +52,7 @@ type Props = {
  * whose address never produced a route, or one created before Zone 5 priced
  * itself. Changing a settled zone is possible but deliberate.
  */
-export function DeliveryZonePicker({ orderId, current, pricing, distanceM, city, postalCode, locked }: Props) {
+export function DeliveryZonePicker({ orderId, current, pricing, distanceM, city, postalCode, status }: Props) {
   const router = useRouter();
   const isRemote = current.zone === REMOTE_ZONE;
   const unresolved = current.zone == null;
@@ -81,15 +98,19 @@ export function DeliveryZonePicker({ orderId, current, pricing, distanceM, city,
     </div>
   );
 
-  if (locked) {
+  const lock = pricingLock(status);
+  if (lock) {
     return (
       <div className="space-y-3">
         <Alert tone="info">
           <span className="inline-flex items-center gap-2">
-            <Lock className="size-4" />
-            The driver has collected this order, so its zone and price are final.
+            <Lock className="size-4 shrink-0" />
+            {LOCK_REASON[lock](status)}
           </span>
         </Alert>
+        {/* Still shown on an order that will never be billed: the figure is
+            what the pharmacy was quoted, and an admin fielding a question
+            about a cancelled order needs to see it. */}
         <Settled zone={current.zone} fee={current.fee} />
         {context}
       </div>

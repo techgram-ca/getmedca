@@ -13,7 +13,7 @@ import { dispatchPush } from "../notifications/dispatch-push";
 import { savePatient } from "../patients";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
-import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, cancellationEscalates, type Actor, type OrderAction } from "./state-machine";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, PRICEABLE_STATUSES, TRANSITIONS, canTransition, cancellationEscalates, type Actor, type OrderAction } from "./state-machine";
 
 type Ctx = { db?: ServiceClient };
 
@@ -687,9 +687,6 @@ export async function cancelOrder(orderId: string, pharmacyId: string, reason: s
   }, { event: "order.cancelled", audience: "admins", orderId });
   return updated;
 }
-
-/** Statuses at which the admin may still set or change the delivery type. */
-const PRICEABLE_STATUSES: OrderStatus[] = ["accepted", "ready_for_delivery", "assigned"];
 
 export type DeliveryZoneInput = { zone: DeliveryZone; remotePrice?: number | null };
 
