@@ -209,9 +209,11 @@ export async function ensureRoute(db: ServiceClient, driverId: string): Promise<
     .insert({
       driver_id: driverId,
       day: routeDay(),
-      start_label: driver?.home_address_line ?? null,
-      start_lat: driver?.home_lat ?? null,
-      start_lng: driver?.home_lng ?? null,
+      // No start. It used to be seeded from the home address, which is a
+      // guess at where the driver will be and was never true of a driver
+      // already out. The start is written only by a sort, from the fix the
+      // phone gave at that moment, so a row with no start has not been
+      // sorted rather than quietly claiming to begin at home.
       end_label: driver?.home_address_line ?? null,
       end_lat: driver?.home_lat ?? null,
       end_lng: driver?.home_lng ?? null,
