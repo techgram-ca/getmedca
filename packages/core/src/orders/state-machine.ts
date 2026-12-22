@@ -1,4 +1,4 @@
-import type { OrderStatus } from "@getmed/db/types";
+import type { OrderSource, OrderStatus } from "@getmed/db/types";
 
 /**
  * `manager` is dispatch staff. Recorded separately from `admin` rather than
@@ -89,6 +89,48 @@ export const TERMINAL_STATUSES: readonly OrderStatus[] = ["delivered", "failed",
 
 /** Statuses that converge on the admin escalation pattern. */
 export const ESCALATION_STATUSES: readonly OrderStatus[] = ["rejected", "cancelled", "timed_out", "failed"];
+
+/**
+ * Whether a pharmacy cancelling this order leaves a patient for GetMed.
+ *
+ * Escalation means someone has to ring a patient who is expecting a delivery
+ * and has nobody else to ask. That is true of an order placed on the public
+ * site, and of one GetMed raised itself after a phone call — in both the
+ * patient's only relationship is with us.
+ *
+ * It is not true of an order the pharmacy typed in. That patient is the
+ * pharmacy's own, often standing at their counter, and the pharmacy that
+ * cancelled is the one who will tell them. Raising it to an admin queues a
+ * call that nobody needs to make, and a queue full of those is a queue the
+ * real ones get lost in.
+ */
+export function cancellationEscalates(source: OrderSource): boolean {
+  return source !== "manual";
+}
+
+/** Statuses at which an admin may still set or change the delivery zone. */
+export const PRICEABLE_STATUSES: readonly OrderStatus[] = ["accepted", "ready_for_delivery", "assigned"];
+
+/**
+ * Why the zone and price can no longer be changed, or null while they can.
+ *
+ * Three different reasons were being reported as one, and the one chosen
+ * said a driver had collected the order. On a cancelled order that is
+ * simply untrue — nobody ever picked it up — and an admin reading it has to
+ * decide whether to believe the screen or the status badge beside it.
+ */
+export type PricingLock = "collected" | "undelivered" | "unaccepted" | null;
+
+export function pricingLock(status: OrderStatus): PricingLock {
+  if (PRICEABLE_STATUSES.includes(status)) return null;
+  // Nothing left the pharmacy, so there is no delivery to price.
+  if (status === "cancelled" || status === "rejected" || status === "timed_out") return "undelivered";
+  // Priced on arrival, but not an admin's to adjust until somebody accepts it.
+  if (status === "pending") return "unaccepted";
+  // Picked up, on its way, delivered, or failed after collection: the drive
+  // happened, so the figure it happened at is the figure.
+  return "collected";
+}
 
 export function canTransition(action: OrderAction, from: OrderStatus, actor: Actor): boolean {
   const t = TRANSITIONS[action];

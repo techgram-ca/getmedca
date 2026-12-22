@@ -14,7 +14,7 @@ export default async function RoutePage() {
 
   // How much of the estimate is standing still. Shown because "the time
   // looks wrong" is almost always this and nothing on the screen said so:
-  // the figure is driving plus a few minutes a stop, and across a round
+  // the figure is driving plus a few minutes a stop, and across a day
   // the few minutes are the larger surprise.
   const atStops = view.stops
     .filter((st) => st.seq != null)
@@ -41,15 +41,10 @@ export default async function RoutePage() {
         excluded: c.excluded,
         isNew: c.isNew,
       }))}
-      // Meeting points the driver has already added and not yet driven to.
-      planPoints={view.stops
-        .filter((s) => s.kind === "waypoint")
-        .map((s) => ({ id: s.id, label: s.label, addressLine: s.addressLine }))}
       route={{
         endLabel: view.route.end_label,
         endLat: view.route.end_lat,
         endLng: view.route.end_lng,
-        endConfirmed: view.route.end_confirmed_at != null,
         distanceM: view.route.working_distance_m,
         durationS: view.route.working_duration_s,
         plannedDistanceM: view.route.planned_distance_m,

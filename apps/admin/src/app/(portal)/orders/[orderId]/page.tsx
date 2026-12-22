@@ -39,8 +39,6 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
   // order is priced by hand and may carry no zone at all.
   const needsPrice = o!.delivery_fee_charged == null;
   // The price is settled before pickup; afterwards it is final.
-  const pricingLocked = !["accepted", "ready_for_delivery", "assigned"].includes(o!.status);
-
   return (
     <div>
       <PageHeader title={<span className="flex items-center gap-3"><span className="font-mono">{shortId(o!.id)}</span><StatusBadge status={o!.status} />{o!.source === "manual" ? <Badge tone="accent">Manual</Badge> : null}</span>} description={`${orderTypeLabel(o!.order_type)} · ${o!.pharmacy?.name ?? "—"} · created ${formatDate(o!.created_at)}`} />
@@ -111,7 +109,7 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
                 distanceM={o!.delivery_distance_m != null ? Number(o!.delivery_distance_m) : null}
                 city={o!.delivery_city}
                 postalCode={o!.delivery_postal_code}
-                locked={pricingLocked}
+                status={o!.status}
               />
             </CardContent>
           </Card>

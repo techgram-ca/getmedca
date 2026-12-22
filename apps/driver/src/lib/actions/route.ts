@@ -6,8 +6,7 @@ import { requireDriver } from "@getmed/core/auth";
 import { AppError } from "@getmed/core/errors";
 import { pickUpPharmacyOrders, startDeliveries } from "@getmed/core/orders";
 import {
-  addRouteWaypoint, clearRoute, completeWaypoint, loadDriverRoute,
-  optimizeDriverRoute, reorderRoute, setRouteEndpoints,
+  clearRoute, loadDriverRoute, optimizeDriverRoute, reorderRoute, setRouteEndpoints,
 } from "@getmed/core/routing";
 
 type R<T = unknown> = ({ ok: true } & T) | { ok: false; error: string };
@@ -110,38 +109,6 @@ export async function clearRouteAction(): Promise<R> {
   }
 }
 
-const waypointSchema = z.object({
-  label: z.string().trim().min(2, "Give the stop a name").max(120),
-  addressLine: z.string().trim().max(240).optional(),
-  lat: z.number().nullable().optional(),
-  lng: z.number().nullable().optional(),
-});
-
-export async function addWaypoint(input: unknown): Promise<R> {
-  try {
-    const d = waypointSchema.parse(input);
-    const { driver, db } = await requireDriver();
-    const { route } = await loadDriverRoute(db, driver.id);
-    await addRouteWaypoint(db, route.id, d);
-    revalidatePath("/route");
-    return { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
-export async function markWaypointDone(stopId: string): Promise<R> {
-  try {
-    const { driver, db } = await requireDriver();
-    await assertOwnStop(db, driver.id, stopId);
-    await completeWaypoint(db, stopId);
-    revalidatePath("/route");
-    return { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
 const endSchema = z.object({
   label: z.string().trim().max(240).nullable(),
   lat: z.number().nullable(),
@@ -213,20 +180,6 @@ export async function setHomeAddress(input: unknown): Promise<R> {
   } catch (e) {
     return fail(e);
   }
-}
-
-/**
- * The route id is in the page, so the stop id arrives from a browser. One
- * driver's stop id must never move another driver's round.
- */
-async function assertOwnStop(db: Awaited<ReturnType<typeof requireDriver>>["db"], driverId: string, stopId: string) {
-  const { data } = await db
-    .from("driver_route_stops")
-    .select("id, route_id, driver_routes!inner(driver_id)")
-    .eq("id", stopId)
-    .maybeSingle();
-  const owner = (data as { driver_routes?: { driver_id?: string } } | null)?.driver_routes?.driver_id;
-  if (!data || owner !== driverId) throw new AppError("That stop is not on your round", 403);
 }
 
 const reorderSchema = z.object({

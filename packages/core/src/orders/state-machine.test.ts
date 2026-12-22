@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, pharmacyCanModify } from "./state-machine.ts";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, pharmacyCanModify, pricingLock } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -144,4 +144,53 @@ test("a pickup happens from 'assigned', never from the ready queue", () => {
 
 test("assigning a driver lands on exactly the status a pickup starts from", () => {
   assert.ok(TRANSITIONS.pick_up.from.includes(TRANSITIONS.assign_driver.to));
+});
+
+// A pharmacy cancelling: whose patient is left waiting.
+
+test("an order placed on the public site escalates — the patient has only us", () => {
+  assert.equal(cancellationEscalates("online"), true);
+});
+
+test("an order GetMed raised itself escalates — we made that promise", () => {
+  assert.equal(cancellationEscalates("staff"), true);
+});
+
+test("an order the pharmacy typed in does not — they will tell their own patient", () => {
+  assert.equal(cancellationEscalates("manual"), false);
+});
+
+test("cancelled stays an escalation status, so a failure elsewhere still raises one", () => {
+  // The rule lives at the cancel call site, not in the status list: a
+  // delivery that fails is GetMed's whatever the order's source.
+  assert.ok(ESCALATION_STATUSES.includes("cancelled"));
+  assert.ok(ESCALATION_STATUSES.includes("failed"));
+});
+
+// What stops the delivery price changing, and what to say about it.
+
+test("a price can still be set while the order is waiting on a driver", () => {
+  assert.equal(pricingLock("accepted"), null);
+  assert.equal(pricingLock("ready_for_delivery"), null);
+  assert.equal(pricingLock("assigned"), null);
+});
+
+test("once a driver has it, the price is what the drive happened at", () => {
+  assert.equal(pricingLock("picked_up"), "collected");
+  assert.equal(pricingLock("out_for_delivery"), "collected");
+  assert.equal(pricingLock("delivered"), "collected");
+  // Collected, driven, and brought back: the drive still happened.
+  assert.equal(pricingLock("failed"), "collected");
+});
+
+test("an order no driver ever touched is not 'collected'", () => {
+  // The bug this replaces: every locked status claimed a driver had
+  // collected the order, including ones that never left the pharmacy.
+  assert.equal(pricingLock("cancelled"), "undelivered");
+  assert.equal(pricingLock("rejected"), "undelivered");
+  assert.equal(pricingLock("timed_out"), "undelivered");
+});
+
+test("before a pharmacy accepts it, the price is not an admin's to change", () => {
+  assert.equal(pricingLock("pending"), "unaccepted");
 });

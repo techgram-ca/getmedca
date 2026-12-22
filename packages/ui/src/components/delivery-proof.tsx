@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Banknote, Check, FileText, StickyNote, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./card";
+import { ProofImage } from "./proof-image";
 
 export type DeliveryProofView = {
   photoUrl: string | null;
@@ -42,11 +43,10 @@ export function DeliveryProofCard({
           <figure className="m-0">
             <figcaption className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Photo at the door</figcaption>
             {proof.photoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- signed URL from a private bucket, expires in minutes
-              <img
+              <ProofImage
                 src={proof.photoUrl}
                 alt="Delivery photo taken by the driver"
-                className="aspect-[4/3] w-full rounded-xl border border-ink-200 object-cover"
+                className="object-cover"
               />
             ) : (
               <p className="rounded-xl border border-dashed border-ink-300 px-3 py-6 text-center text-sm text-ink-500">
@@ -57,11 +57,11 @@ export function DeliveryProofCard({
           <figure className="m-0">
             <figcaption className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Recipient signature</figcaption>
             {proof.signatureUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- signed URL from a private bucket, expires in minutes
-              <img
+              <ProofImage
                 src={proof.signatureUrl}
                 alt="Signature captured on delivery"
-                className="aspect-[4/3] w-full rounded-xl border border-ink-200 bg-white object-contain p-2"
+                frameClassName="bg-white"
+                className="object-contain p-2"
               />
             ) : (
               <p className="rounded-xl border border-dashed border-ink-300 px-3 py-6 text-center text-sm text-ink-500">

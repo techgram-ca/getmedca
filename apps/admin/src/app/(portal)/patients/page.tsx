@@ -12,10 +12,11 @@ export default async function AdminPatientsPage({
 }) {
   const sp = await searchParams;
   const { db } = await requireAdmin();
-  const [{ rows, truncated }, { data: pharmacies }] = await Promise.all([
-    listAllPatients(db, { pharmacyId: sp.pharmacy || undefined, search: sp.q }),
-    db.from("pharmacies").select("id, name").order("name"),
-  ]);
+  // Fetched whole and unfiltered. The filter in the URL seeds the controls
+  // below; it is not a query, because everything the page can show is
+  // already here and filtering it again on the server would be a round trip
+  // to arrive at a subset of what the browser is holding.
+  const { rows, truncated } = await listAllPatients(db);
 
   return (
     <div>
@@ -27,15 +28,11 @@ export default async function AdminPatientsPage({
       </Alert>
       {truncated ? (
         <Alert tone="warning" className="mb-6">
-          Showing the {ADMIN_PATIENT_LIMIT} most recent. Narrow by pharmacy or search to see the rest.
+          Showing the {ADMIN_PATIENT_LIMIT.toLocaleString("en-CA")} most recent. Anyone added before those is not on
+          this page and searching will not find them — tell an engineer if you need to reach that far back.
         </Alert>
       ) : null}
-      <AdminPatients
-        rows={rows}
-        pharmacies={pharmacies ?? []}
-        pharmacyId={sp.pharmacy ?? ""}
-        search={sp.q ?? ""}
-      />
+      <AdminPatients rows={rows} pharmacyId={sp.pharmacy ?? ""} search={sp.q ?? ""} />
     </div>
   );
 }

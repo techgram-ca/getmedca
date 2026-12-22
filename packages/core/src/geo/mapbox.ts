@@ -193,7 +193,13 @@ export async function routeCostMatrix(points: LngLat[], roads = false): Promise<
   }
 }
 
-export type RouteLegs = { distanceM: number; durationS: number; legs: { distanceM: number; durationS: number }[] };
+export type RouteLegs = {
+  distanceM: number;
+  durationS: number;
+  legs: { distanceM: number; durationS: number }[];
+  /** The driven line as [lng, lat] pairs, for drawing. Simplified. */
+  path: [number, number][];
+};
 
 /**
  * Real driving distance and time along a sequence that has already been
@@ -203,32 +209,44 @@ export type RouteLegs = { distanceM: number; durationS: number; legs: { distance
  * leg is lost between them.
  */
 export async function routeLegs(points: LngLat[]): Promise<RouteLegs | null> {
-  if (points.length < 2) return { distanceM: 0, durationS: 0, legs: [] };
+  if (points.length < 2) return { distanceM: 0, durationS: 0, legs: [], path: [] };
   const CHUNK = 24;
   const legs: { distanceM: number; durationS: number }[] = [];
+  const path: [number, number][] = [];
 
   for (let start = 0; start < points.length - 1; start += CHUNK - 1) {
     const slice = points.slice(start, start + CHUNK);
     if (slice.length < 2) break;
     const coords = slice.map((c) => `${c.lng},${c.lat}`).join(";");
     const params = new URLSearchParams({
-      overview: "false",
+      // The shape of the drive, not only its length. Simplified rather than
+      // full: this is drawn on a phone at city zoom, where every bend of
+      // every side street is bytes nobody can see.
+      overview: "simplified",
+      geometries: "geojson",
       annotations: "distance,duration",
       access_token: token(),
     });
     const res = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${coords}?${params}`);
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      routes?: { legs?: { distance?: number; duration?: number }[] }[];
+      routes?: {
+        legs?: { distance?: number; duration?: number }[];
+        geometry?: { coordinates?: [number, number][] };
+      }[];
     };
     const got = json.routes?.[0]?.legs;
     if (!got) return null;
     for (const l of got) legs.push({ distanceM: Math.round(l.distance ?? 0), durationS: Math.round(l.duration ?? 0) });
+    // Chunks overlap by one point, so the join would otherwise repeat it.
+    const shape = json.routes?.[0]?.geometry?.coordinates ?? [];
+    for (const c of path.length ? shape.slice(1) : shape) path.push(c);
   }
 
   return {
     distanceM: legs.reduce((s, l) => s + l.distanceM, 0),
     durationS: legs.reduce((s, l) => s + l.durationS, 0),
     legs,
+    path,
   };
 }

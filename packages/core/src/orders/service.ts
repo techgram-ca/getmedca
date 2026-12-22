@@ -13,7 +13,7 @@ import { dispatchPush } from "../notifications/dispatch-push";
 import { savePatient } from "../patients";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
-import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, type Actor, type OrderAction } from "./state-machine";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, PRICEABLE_STATUSES, TRANSITIONS, canTransition, cancellationEscalates, type Actor, type OrderAction } from "./state-machine";
 
 type Ctx = { db?: ServiceClient };
 
@@ -666,7 +666,9 @@ export async function cancelOrder(orderId: string, pharmacyId: string, reason: s
     cancellation_reason: reason.trim(),
     cancelled_at: new Date().toISOString(),
   }, reason);
-  updated = await escalate(db, updated);
+  // A pharmacy cancelling an order it typed in itself is not an escalation:
+  // that patient is theirs, and they are the ones who will tell them.
+  if (cancellationEscalates(updated.source)) updated = await escalate(db, updated);
   const pharmacy = await loadPharmacy(db, pharmacyId);
   await notify(db, "order.cancelled", adminTarget(), {
     orderId: shortId(orderId),
@@ -677,14 +679,14 @@ export async function cancelOrder(orderId: string, pharmacyId: string, reason: s
   });
   await pushToAdmins(db, {
     title: `Order ${shortId(orderId)} cancelled`,
-    body: `${pharmacy?.name ?? "A pharmacy"} cancelled after accepting.`,
+    body:
+      updated.source === "manual"
+        ? `${pharmacy?.name ?? "A pharmacy"} cancelled an order they raised.`
+        : `${pharmacy?.name ?? "A pharmacy"} cancelled after accepting.`,
     url: `/orders/${orderId}`,
   }, { event: "order.cancelled", audience: "admins", orderId });
   return updated;
 }
-
-/** Statuses at which the admin may still set or change the delivery type. */
-const PRICEABLE_STATUSES: OrderStatus[] = ["accepted", "ready_for_delivery", "assigned"];
 
 export type DeliveryZoneInput = { zone: DeliveryZone; remotePrice?: number | null };
 

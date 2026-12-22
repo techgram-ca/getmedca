@@ -388,32 +388,3 @@ export async function sendTestTo(db: ServiceClient, userId: string | null | unde
 }
 
 
-export type PushAttempt = {
-  created_at: string;
-  event: string;
-  audience: string;
-  recipients: number;
-  devices: number;
-  delivered: number;
-  failure: string | null;
-  detail: string | null;
-};
-
-/**
- * The last notifications the platform tried to send, newest first.
- *
- * The question this answers is "it works when I test it, so why does the
- * driver never get one" — which the health panel cannot answer, because
- * everything it checks is fine in that case. This shows whether the send
- * was attempted at all, how many accounts and devices it found, and the
- * reason when it found none.
- */
-export async function recentPushes(db: ServiceClient, limit = 40): Promise<PushAttempt[]> {
-  const { data, error } = await db
-    .from("push_log")
-    .select("created_at, event, audience, recipients, devices, delivered, failure, detail")
-    .order("created_at", { ascending: false })
-    .limit(Math.min(limit, 200));
-  if (error) return [];
-  return data ?? [];
-}
