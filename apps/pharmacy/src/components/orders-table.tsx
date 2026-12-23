@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { Check, ClipboardList, Pencil, X } from "lucide-react";
-import { availableActions, type OrderAction } from "@getmed/core/orders/state-machine";
+import { availableActions, canPrintReceipt, type OrderAction } from "@getmed/core/orders/state-machine";
 import { REMOTE_ZONE } from "@getmed/core/pricing";
 import { businessDay, formatCurrency, formatDate, isOnLocalDay, shortId, statusLabel } from "@getmed/core/format";
 import type { OrderStatus } from "@getmed/db/types";
@@ -26,6 +26,7 @@ import {
 } from "@getmed/ui";
 import { useDateWindow } from "@/lib/use-date-window";
 import { acceptOrderAction, cancelOrderAction, markReadyAction, rejectOrderAction, returnToDeliveryAction } from "@/lib/actions/orders";
+import { PrintReceiptButton } from "./print-receipt-button";
 import { ReadyDialog, type Handling } from "./ready-dialog";
 
 const STATUSES: OrderStatus[] = [
@@ -271,7 +272,15 @@ function OrderRow({ order, refrigerationFee }: { order: PharmacyOrderRow; refrig
         />
       </TD>
       <TD className="whitespace-nowrap text-ink-500">{formatDate(order.received_at)}</TD>
-      <TD className="text-right"><Button asChild size="sm" variant="outline"><Link href={`/orders/${order.id}`}>View</Link></Button></TD>
+      <TD className="text-right">
+        <div className="flex items-center justify-end gap-2">
+          {/* Only once the bag is packed: before that nobody has been asked
+              whether it is cold, controlled or carrying cash, and a slip
+              silent about those is worse than no slip at all. */}
+          {canPrintReceipt(order.status) ? <PrintReceiptButton orderId={order.id} /> : null}
+          <Button asChild size="sm" variant="outline"><Link href={`/orders/${order.id}`}>View</Link></Button>
+        </div>
+      </TD>
     </TR>
   );
 }
