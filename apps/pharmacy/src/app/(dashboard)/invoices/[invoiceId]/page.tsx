@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 import { requirePharmacy } from "@getmed/core/auth";
 import { formatCurrency, formatDate, shortId } from "@getmed/core/format";
-import { buildInvoice } from "@getmed/core/invoices";
+import { HST_PERCENT, buildInvoice } from "@getmed/core/invoices";
 import { zoneLabel } from "@getmed/core/pricing";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader, Stat, TBody, TD, TH, THead, TR, Table } from "@getmed/ui";
 
@@ -24,8 +24,31 @@ export default async function InvoiceDetail({ params }: { params: Promise<{ invo
       <div className="grid gap-4 sm:grid-cols-3">
         <Stat label="Delivered orders" value={inv.deliveredCount} />
         <Stat label="Delivery types used" value={inv.breakdown.length} hint="Set by GetMed per order" />
-        <Stat label="Total owed" value={formatCurrency(inv.total)} tone="brand" />
+        <Stat label="Total owed" value={formatCurrency(inv.total)} tone="brand" hint={`Includes ${formatCurrency(inv.tax)} HST`} />
       </div>
+
+      {/* Broken out rather than left inside one figure: a pharmacy claims
+          the tax back, and cannot do that from a total it has to work
+          backwards from. */}
+      <Card className="mt-4">
+        <CardContent className="space-y-1.5 text-sm">
+          <p className="flex items-center justify-between">
+            <span className="text-ink-600">Deliveries</span>
+            <span className="font-medium tabular-nums">{formatCurrency(inv.subtotal)}</span>
+          </p>
+          <p className="flex items-center justify-between">
+            <span className="text-ink-600">HST ({HST_PERCENT}%)</span>
+            <span className="font-medium tabular-nums">{formatCurrency(inv.tax)}</span>
+          </p>
+          <p className="flex items-center justify-between border-t border-ink-100 pt-1.5 text-base font-semibold">
+            <span>Total owed</span>
+            <span className="tabular-nums text-brand-700">{formatCurrency(inv.total)}</span>
+          </p>
+          {inv.hstNumber ? (
+            <p className="pt-1 text-xs text-ink-400">GetMed GST/HST registration {inv.hstNumber}</p>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card className="mt-6">
         <CardHeader><CardTitle>By delivery type</CardTitle></CardHeader>

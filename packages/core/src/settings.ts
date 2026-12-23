@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: PlatformSettingsRow = {
   // The four minutes the route planner has always used, now visible.
   route_pickup_minutes: 4,
   route_delivery_minutes: 4,
+  hst_number: null,
   launched_at: null,
   launch_message: null,
   updated_at: new Date(0).toISOString(),
@@ -53,7 +54,8 @@ export function isLaunched(settings: Pick<PlatformSettingsRow, "launched_at">): 
 
 export async function updatePlatformSettings(
   db: ServiceClient,
-  patch: Partial<Pick<PlatformSettingsRow,   | "search_radius_km"
+  patch: Partial<Pick<PlatformSettingsRow,   | "hst_number"
+    | "search_radius_km"
     | "search_result_limit"
     | "sla_minutes"
     | "failed_delivery_fee_percent"

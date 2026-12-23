@@ -25,7 +25,7 @@ export default async function DashboardPage() {
         <Stat label="New orders" value={s.pending.length} tone={s.pending.length ? "brand" : "neutral"} hint={`Respond within ${settings.sla_minutes} min`} icon={<Inbox />} className={s.pending.length ? "animate-pulse-ring" : ""} />
         <Stat label="Today / this week" value={`${s.todayCount} / ${s.weekCount}`} icon={<Package />} />
         <Stat label="Consultations waiting" value={s.pendingConsults} tone={s.pendingConsults ? "warning" : "neutral"} icon={<MessageSquare />} />
-        <Stat label="Delivery fees this month" value={formatCurrency(s.monthOwed)} hint={`${s.monthDelivered} delivered`} icon={<DollarSign />} />
+        <Stat label="Delivery fees this month" value={formatCurrency(s.monthOwed)} hint={`${s.monthDelivered} delivered · HST added on the invoice`} icon={<DollarSign />} />
         <Stat label="Avg. time to accept" value={s.avgAcceptMin == null ? "—" : `${Math.round(s.avgAcceptMin)} min`} hint="Last 7 days" icon={<Clock />} />
       </div>
 

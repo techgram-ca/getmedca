@@ -33,6 +33,7 @@ test("defaults are read as numbers even when the driver returns strings", () => 
     default_refrigeration_fee: 0,
     route_pickup_minutes: 4,
     route_delivery_minutes: 4,
+    hst_number: null,
     launched_at: null,
     launch_message: null,
     updated_at: "",

@@ -74,6 +74,7 @@ export function DriverMap({
     if (!token || !holder.current || points.length === 0) return;
     let map: { remove: () => void } | null = null;
     let cancelled = false;
+    let watch: number | undefined;
 
     void (async () => {
       const mapboxgl = (await import("mapbox-gl")).default;
@@ -95,7 +96,58 @@ export function DriverMap({
       });
       map = m;
       m.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
-      m.addControl(new mapboxgl.GeolocateControl({ trackUserLocation: true, showUserHeading: true }), "top-right");
+      // The button centres the map; it does not own the dot. Mapbox only
+      // draws its own after a tap and loses it whenever this map is rebuilt,
+      // which is every time the driver comes back to this tab — so the dot
+      // is ours and the button is just a button.
+      m.addControl(
+        new mapboxgl.GeolocateControl({
+          trackUserLocation: true,
+          showUserLocation: false,
+          showUserHeading: false,
+        }),
+        "top-right",
+      );
+
+      // Where the driver is, from the moment the map opens and for as long
+      // as it is open. High accuracy here where the beacon uses low: this is
+      // a map being read at a junction, and the screen is already on.
+      const dot = document.createElement("div");
+      dot.className = "size-4 rounded-full border-2 border-white bg-[#1d4ed8] shadow-[0_0_0_6px_rgba(29,78,216,0.18)]";
+      dot.setAttribute("aria-label", "You are here");
+      const me = new mapboxgl.Marker({ element: dot });
+      let placed = false;
+
+      const follow = () => {
+        watch = navigator.geolocation?.watchPosition(
+          (pos) => {
+            if (cancelled) return;
+            me.setLngLat([pos.coords.longitude, pos.coords.latitude]);
+            // Added only once there is somewhere to put it, so no dot ever
+            // sits at nowhere in the Atlantic while the phone gets a fix.
+            if (!placed) {
+              me.addTo(m);
+              placed = true;
+            }
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 15_000, timeout: 20_000 },
+        );
+      };
+
+      // Never asks. Where location has not been allowed yet the button is
+      // still there, and granting it through that starts the dot without a
+      // reload.
+      navigator.permissions
+        ?.query({ name: "geolocation" as PermissionName })
+        .then((status) => {
+          if (cancelled) return;
+          if (status.state === "granted") follow();
+          status.onchange = () => {
+            if (!cancelled && status.state === "granted" && watch === undefined) follow();
+          };
+        })
+        .catch(() => {});
 
       // The roads, as Directions returned them when the stops were sorted.
       // It used to be a straight line from pin to pin, which in a city
@@ -206,6 +258,7 @@ export function DriverMap({
 
     return () => {
       cancelled = true;
+      if (watch !== undefined) navigator.geolocation?.clearWatch(watch);
       map?.remove();
     };
   }, [points, path, token]);

@@ -2,6 +2,8 @@ import type { ServiceClient } from "@getmed/db/service";
 import type { DeliveryZone, OrderChargeKind, OrderSource } from "@getmed/db/types";
 import { businessDay, zonedInstant } from "../format";
 import { DELIVERY_ZONES, zoneLabel } from "../pricing";
+import { getPlatformSettings } from "../settings";
+import { withTax } from "./tax";
 
 export type InvoiceLine = {
   orderId: string;
@@ -39,7 +41,14 @@ export type InvoiceSummary = {
   deliveredCount: number;
   /** Attempts that failed and were billed. Zero when none, or when the rate is 0%. */
   failedCount: number;
+  /** The delivery charges themselves, before tax. */
+  subtotal: number;
+  /** HST on the subtotal. */
+  tax: number;
+  /** What the pharmacy owes: subtotal plus tax. */
   total: number;
+  /** Shown on the invoice so a pharmacy can claim the tax back. Null until an admin sets it. */
+  hstNumber: string | null;
   breakdown: InvoiceBreakdownRow[];
   lines: InvoiceLine[];
 };
@@ -116,7 +125,10 @@ export function buildBreakdown(lines: InvoiceLine[]): InvoiceBreakdownRow[] {
 export async function buildInvoice(db: ServiceClient, pharmacyId: string, id: string): Promise<InvoiceSummary | null> {
   const bounds = monthBounds(id);
   if (!bounds) return null;
-  const { data: pharmacy } = await db.from("pharmacies").select("id, name").eq("id", pharmacyId).maybeSingle();
+  const [{ data: pharmacy }, settings] = await Promise.all([
+    db.from("pharmacies").select("id, name").eq("id", pharmacyId).maybeSingle(),
+    getPlatformSettings(db),
+  ]);
   if (!pharmacy) return null;
 
   // Billed from order_charges, not from the orders themselves: an order retried
@@ -156,7 +168,8 @@ export async function buildInvoice(db: ServiceClient, pharmacyId: string, id: st
     periodEnd: new Date(bounds.end.getTime() - 1).toISOString(),
     deliveredCount: lines.filter((l) => l.kind === "delivery").length,
     failedCount: lines.filter((l) => l.kind === "failed_delivery").length,
-    total: round2(lines.reduce((s, l) => s + l.fee, 0)),
+    ...withTax(lines.reduce((s, l) => s + l.fee, 0)),
+    hstNumber: settings.hst_number,
     breakdown: buildBreakdown(lines),
     lines,
   };

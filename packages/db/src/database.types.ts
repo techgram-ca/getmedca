@@ -212,6 +212,11 @@ export type DriverRow = {
   home_lng: number | null;
   created_at: string;
   updated_at: string;
+  /** Approximate last known position, reported while the driver app is open. */
+  last_lat: number | null;
+  last_lng: number | null;
+  last_location_at: string | null;
+  last_location_accuracy_m: number | null;
 };
 
 /** One ordered round per driver per day. */
@@ -740,6 +745,8 @@ export type PlatformSettingsRow = {
   /** Shown on the public homepage before launch. */
   launch_message: string | null;
   updated_at: string;
+  /** GetMed's GST/HST registration number, printed on pharmacy invoices. */
+  hst_number: string | null;
 };
 
 /** A pharmacy's override of a platform default. Custom is priced per order. */

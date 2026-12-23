@@ -25,6 +25,17 @@ export default async function SettingsPage() {
       <Card><CardContent>
         <NotificationSettings vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY} />
       </CardContent></Card>
+      {/* Said once, plainly, where a driver can find it. A permission they
+          granted weeks ago for route planning should not quietly turn into
+          something they did not know about. */}
+      <Card><CardContent>
+        <p className="mb-1 text-sm font-medium">Location</p>
+        <p className="text-xs text-ink-500">
+          While this app is open, dispatch can see roughly where you are, so they can give the next pickup to
+          whoever is closest. It stops when you close the app, and nothing is recorded while you are not using it.
+          Turn location off for this app in your phone&#39;s settings if you would rather it did not.
+        </p>
+      </CardContent></Card>
       <Card><CardContent>
         <p className="mb-3 text-sm font-medium">Change password</p>
         <PasswordForm />

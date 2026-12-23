@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { isStale } from "@getmed/core/drivers";
+import { timeAgo } from "@getmed/core/format";
 import { Alert, handlingItems, type Handling } from "@getmed/ui";
 import "mapbox-gl/dist/mapbox-gl.css";
 
@@ -22,6 +24,24 @@ export type MapPoint = {
   handling: Handling | null;
 };
 
+/**
+ * Where a driver's phone last said they were.
+ *
+ * Carries its own age because that is half the information: a fix from
+ * forty minutes ago is a guess, and a dispatcher deciding who takes the
+ * next pickup should see which pins they can lean on.
+ */
+export type DriverPin = {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  at: string;
+  accuracyM: number | null;
+  /** Parcels in the van right now. */
+  load: number;
+};
+
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -36,7 +56,17 @@ const esc = (s: string) =>
  * a pharmacy or a patient named with an apostrophe is ordinary, and a
  * delivery address is user input that reached us through a form.
  */
-export function DispatchMap({ points, token, missing }: { points: MapPoint[]; token?: string; missing: number }) {
+export function DispatchMap({
+  points,
+  drivers,
+  token,
+  missing,
+}: {
+  points: MapPoint[];
+  drivers: DriverPin[];
+  token?: string;
+  missing: number;
+}) {
   const holder = useRef<HTMLDivElement>(null);
   const router = useRouter();
   // Held in a ref so the map is not rebuilt when the router identity
@@ -47,7 +77,7 @@ export function DispatchMap({ points, token, missing }: { points: MapPoint[]; to
   }, [router]);
 
   useEffect(() => {
-    if (!token || !holder.current || points.length === 0) return;
+    if (!token || !holder.current || (points.length === 0 && drivers.length === 0)) return;
     let map: { remove: () => void } | null = null;
     let cancelled = false;
 
@@ -58,6 +88,7 @@ export function DispatchMap({ points, token, missing }: { points: MapPoint[]; to
 
       const bounds = new mapboxgl.LngLatBounds();
       for (const p of points) bounds.extend([p.lng, p.lat]);
+      for (const d of drivers) bounds.extend([d.lng, d.lat]);
 
       const m = new mapboxgl.Map({
         container: holder.current,
@@ -118,13 +149,44 @@ export function DispatchMap({ points, token, missing }: { points: MapPoint[]; to
           .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body))
           .addTo(m);
       }
+
+      // Drivers last, so a van sits above the stop it is parked at rather
+      // than under it.
+      for (const d of drivers) {
+        const stale = isStale(d.at);
+        const el = document.createElement("div");
+        el.className = [
+          "grid size-8 place-items-center rounded-full border-2 border-white text-[10px] font-bold uppercase text-white shadow-card",
+          stale ? "bg-ink-400" : "bg-ink-900",
+        ].join(" ");
+        el.textContent = d.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
+        el.setAttribute("aria-label", `${d.name}, last seen ${timeAgo(d.at)}`);
+
+        const body = document.createElement("div");
+        body.style.cssText = "font-size:13px;line-height:1.35;max-width:220px";
+        body.innerHTML = [
+          `<p style="font-weight:600;margin:0 0 2px">${esc(d.name)}</p>`,
+          // The age is said plainly, and said differently when it is old
+          // enough that planning around it would be a mistake.
+          `<p style="margin:0;color:${stale ? "#a1a1aa" : "#52525b"}">Last seen ${esc(timeAgo(d.at))}${
+            stale ? " — may have moved" : ""
+          }</p>`,
+          d.accuracyM != null ? `<p style="margin:4px 0 0;color:#a1a1aa">Within about ${Math.round(d.accuracyM)} m</p>` : "",
+          `<p style="margin:6px 0 0;color:#52525b">${d.load} ${d.load === 1 ? "parcel" : "parcels"} in the van</p>`,
+        ].filter(Boolean).join("");
+
+        new mapboxgl.Marker({ element: el })
+          .setLngLat([d.lng, d.lat])
+          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body))
+          .addTo(m);
+      }
     })();
 
     return () => {
       cancelled = true;
       map?.remove();
     };
-  }, [points, token]);
+  }, [points, drivers, token]);
 
   if (!token) {
     return (
@@ -139,7 +201,7 @@ export function DispatchMap({ points, token, missing }: { points: MapPoint[]; to
 
   return (
     <div className="relative">
-      {points.length === 0 ? (
+      {points.length === 0 && drivers.length === 0 ? (
         <div className="p-4">
           <Alert tone="info">Nothing outstanding to map. Deliveries appear here until they are delivered.</Alert>
         </div>
@@ -150,6 +212,8 @@ export function DispatchMap({ points, token, missing }: { points: MapPoint[]; to
             <p className="flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-accent-500" /> Pickup</p>
             <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-brand-600" /> Assigned</p>
             <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-danger-500" /> No driver</p>
+            <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-ink-900" /> Driver</p>
+            <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-ink-400" /> Driver, stale</p>
           </div>
         </>
       )}
