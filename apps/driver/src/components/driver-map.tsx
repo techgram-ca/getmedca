@@ -75,6 +75,7 @@ export function DriverMap({
     let map: { remove: () => void } | null = null;
     let cancelled = false;
     let watch: number | undefined;
+    let cleanupVisibility: (() => void) | undefined;
 
     void (async () => {
       const mapboxgl = (await import("mapbox-gl")).default;
@@ -100,14 +101,12 @@ export function DriverMap({
       // draws its own after a tap and loses it whenever this map is rebuilt,
       // which is every time the driver comes back to this tab — so the dot
       // is ours and the button is just a button.
-      m.addControl(
-        new mapboxgl.GeolocateControl({
-          trackUserLocation: true,
-          showUserLocation: false,
-          showUserHeading: false,
-        }),
-        "top-right",
-      );
+      const locate = new mapboxgl.GeolocateControl({
+        trackUserLocation: true,
+        showUserLocation: false,
+        showUserHeading: false,
+      });
+      m.addControl(locate, "top-right");
 
       // Where the driver is, from the moment the map opens and for as long
       // as it is open. High accuracy here where the beacon uses low: this is
@@ -148,19 +147,33 @@ export function DriverMap({
         });
       };
 
-      // Never asks. Where location has not been allowed yet the button is
-      // still there, and granting it through that starts the dot without a
-      // reload.
-      navigator.permissions
-        ?.query({ name: "geolocation" as PermissionName })
-        .then((status) => {
-          if (cancelled) return;
-          if (status.state === "granted") follow();
-          status.onchange = () => {
+      // Pressing the button is the other way in, and the one that works
+      // when location has not been allowed yet: Mapbox asks, and hands the
+      // position straight here. This used to wait on the Permissions API's
+      // change event, which does not fire dependably — so the driver
+      // pressed the button, saw nothing, and the dot turned up only after
+      // leaving the tab and coming back, which remounted all of this.
+      locate.on("geolocate", (pos: GeolocationPosition) => {
+        if (cancelled) return;
+        draw(pos);
+        if (watch === undefined) follow();
+      });
+
+      // Never asks by itself. Re-checked whenever the driver comes back to
+      // the page, so permission granted anywhere else is picked up without
+      // a reload.
+      const maybeFollow = () => {
+        if (cancelled || watch !== undefined) return;
+        void navigator.permissions
+          ?.query({ name: "geolocation" as PermissionName })
+          .then((status) => {
             if (!cancelled && status.state === "granted" && watch === undefined) follow();
-          };
-        })
-        .catch(() => {});
+          })
+          .catch(() => {});
+      };
+      maybeFollow();
+      document.addEventListener("visibilitychange", maybeFollow);
+      cleanupVisibility = () => document.removeEventListener("visibilitychange", maybeFollow);
 
       // The roads, as Directions returned them when the stops were sorted.
       // It used to be a straight line from pin to pin, which in a city
@@ -271,6 +284,7 @@ export function DriverMap({
 
     return () => {
       cancelled = true;
+      cleanupVisibility?.();
       if (watch !== undefined) navigator.geolocation?.clearWatch(watch);
       map?.remove();
     };

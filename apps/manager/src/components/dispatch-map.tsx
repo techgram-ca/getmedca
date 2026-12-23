@@ -80,7 +80,9 @@ export function DispatchMap({
   drivers: DriverPin[];
   token?: string;
   missing: number;
-  /** Why there are no driver pins, when there are none to draw. */
+  /** Only set when driver positions cannot be read at all. Nobody having
+   * reported yet is not worth a banner: the driver list already says it,
+   * and the map is short of space. */
   driverNote?: string | null;
 }) {
   const holder = useRef<HTMLDivElement>(null);
@@ -191,10 +193,12 @@ export function DispatchMap({
         const stale = isStale(d.at);
         const el = document.createElement("div");
         el.className = [
-          "grid size-8 place-items-center rounded-full border-2 border-white text-[10px] font-bold uppercase text-white shadow-card",
+          "rounded-full border-2 border-white px-2 py-1 text-[11px] font-semibold leading-none text-white shadow-card",
           stale ? "bg-ink-400" : "bg-ink-900",
         ].join(" ");
-        el.textContent = d.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
+        // The name they are called, not initials to decode. A dispatcher
+        // looking at this is deciding who to ring.
+        el.textContent = d.name.trim().split(" ")[0] || d.name;
         el.setAttribute("aria-label", `${d.name}, last seen ${timeAgo(d.at)}`);
 
         const body = document.createElement("div");
@@ -293,7 +297,7 @@ export function DispatchMap({
       )}
       {driverNote ? (
         <div className="px-3 pt-3">
-          <Alert tone="info">{driverNote}</Alert>
+          <Alert tone="warning">{driverNote}</Alert>
         </div>
       ) : null}
       {missing > 0 ? (
