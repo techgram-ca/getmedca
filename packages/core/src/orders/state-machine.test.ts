@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, canPrintReceipt, pharmacyCanModify, pricingNote } from "./state-machine.ts";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, canPrintReceipt, outstandingWork, pharmacyCanModify, pricingNote } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -221,4 +221,46 @@ test("nothing that never became a parcel", () => {
   assert.equal(canPrintReceipt("rejected"), false);
   assert.equal(canPrintReceipt("cancelled"), false);
   assert.equal(canPrintReceipt("timed_out"), false);
+});
+
+// What a driver's pin counts. A parcel on a counter owes both trips; one in
+// the van owes only the door; a delivered one owes nothing.
+
+test("a parcel still at the pharmacy is both a pickup and a delivery", () => {
+  assert.deepEqual(outstandingWork("assigned"), { pickup: true, delivery: true });
+});
+
+test("once collected it stops being a pickup and stays a delivery", () => {
+  assert.deepEqual(outstandingWork("picked_up"), { pickup: false, delivery: true });
+  assert.deepEqual(outstandingWork("out_for_delivery"), { pickup: false, delivery: true });
+});
+
+test("a finished order owes nothing either way", () => {
+  for (const s of ["delivered", "failed", "cancelled", "rejected", "timed_out"] as const) {
+    assert.deepEqual(outstandingWork(s), { pickup: false, delivery: false }, s);
+  }
+});
+
+test("one that has not reached a driver owes nothing yet", () => {
+  assert.deepEqual(outstandingWork("pending"), { pickup: false, delivery: false });
+  assert.deepEqual(outstandingWork("accepted"), { pickup: false, delivery: false });
+  assert.deepEqual(outstandingWork("ready_for_delivery"), { pickup: false, delivery: false });
+});
+
+test("a round counts its parcels and its counters separately", () => {
+  // Two parcels waiting at one pharmacy, one in the van, one out, one done.
+  // The driver has one counter left to call at and four parcels to hand
+  // over. The bug this replaces read ten parcels on a counter as ten in
+  // the van.
+  const run = [
+    { status: "assigned", pharmacy: "A" },
+    { status: "assigned", pharmacy: "A" },
+    { status: "picked_up", pharmacy: "B" },
+    { status: "out_for_delivery", pharmacy: "C" },
+    { status: "delivered", pharmacy: "D" },
+  ] as const;
+  const owed = run.map((r) => ({ ...r, owes: outstandingWork(r.status) }));
+  const stops = new Set(owed.filter((r) => r.owes.pickup).map((r) => r.pharmacy));
+  assert.equal(stops.size, 1, "one counter, however many parcels are on it");
+  assert.equal(owed.filter((r) => r.owes.delivery).length, 4);
 });

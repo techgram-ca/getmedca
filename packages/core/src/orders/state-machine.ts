@@ -85,6 +85,23 @@ export const IN_FLIGHT_STATUSES: readonly OrderStatus[] = ["assigned", "picked_u
 /** In a driver's car, whether or not they have set off. */
 export const IN_CAR_STATUSES: readonly OrderStatus[] = ["picked_up", "out_for_delivery"];
 
+/**
+ * What an order still owes the driver carrying it.
+ *
+ * A parcel on a counter owes both trips: someone has to collect it and
+ * someone has to deliver it. Once it is in the van it owes only the door.
+ * Delivered, failed or called off, it owes nothing.
+ *
+ * Deliveries are counted per parcel, because each is its own door.
+ * Pickups are counted per counter by whoever is asking, because five
+ * parcels at one pharmacy is one stop to drive to, not five.
+ */
+export function outstandingWork(status: OrderStatus): { pickup: boolean; delivery: boolean } {
+  if (status === "assigned") return { pickup: true, delivery: true };
+  if (IN_CAR_STATUSES.includes(status)) return { pickup: false, delivery: true };
+  return { pickup: false, delivery: false };
+}
+
 export const TERMINAL_STATUSES: readonly OrderStatus[] = ["delivered", "failed", "rejected", "cancelled", "timed_out"];
 
 /** Statuses that converge on the admin escalation pattern. */
