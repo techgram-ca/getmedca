@@ -6,12 +6,14 @@
 -- reached nobody but the printer.
 --
 -- Each view is restated whole with the new column last, which is the only
--- shape `create or replace view` accepts. Everything above the new line is
--- 0047 unchanged.
+-- shape `create or replace view` accepts: an existing column cannot move or
+-- be renamed. Every line above the new one is the view's most recent
+-- definition, unchanged.
 --
 -- Unlike `allergies`, which these views have always left out on purpose,
 -- this one is written for the driver and belongs in front of them.
 
+-- Restated whole with the new column last; everything above is 0055.
 create or replace view public.orders_driver
 with (security_invoker = true)
 as
@@ -28,10 +30,12 @@ select
   o.requires_refrigeration, o.has_narcotics, o.cash_to_collect,
   o.collect_prescription,
   o.out_for_delivery_at,
+  o.bag_number,
   o.driver_notes
 from public.orders o
 join public.pharmacies p on p.id = o.pharmacy_id;
 
+-- Restated whole with the new column last; everything above is 0047.
 create or replace view public.orders_dispatch
 with (security_invoker = true)
 as
@@ -61,6 +65,7 @@ from public.orders o
 join public.pharmacies p on p.id = o.pharmacy_id
 left join public.drivers d on d.id = o.assigned_driver_id;
 
+-- Restated whole with the new column last; everything above is 0047.
 create or replace view public.orders_admin
 with (security_invoker = true)
 as
