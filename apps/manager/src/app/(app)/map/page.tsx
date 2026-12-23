@@ -1,6 +1,6 @@
 import { requireManager } from "@getmed/core/auth";
 import { formatCurrency } from "@getmed/core/format";
-import { DispatchMap, type MapPoint } from "@/components/dispatch-map";
+import { DispatchMap, type DriverPin, type MapPoint } from "@/components/dispatch-map";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export const dynamic = "force-dynamic";
@@ -14,10 +14,17 @@ export const dynamic = "force-dynamic";
  */
 export default async function MapPage() {
   const { db } = await requireManager();
-  const { data: rows } = await db
-    .from("orders_dispatch")
-    .select("*")
-    .in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES]);
+  const [{ data: rows }, { data: driverRows }] = await Promise.all([
+    db.from("orders_dispatch").select("*").in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES]),
+    // Active drivers who have ever reported a position. One that never has
+    // — permission refused, or the app not opened since this shipped — is
+    // simply not on the map, which says less but nothing untrue.
+    db
+      .from("drivers")
+      .select("id, name, last_lat, last_lng, last_location_at, last_location_accuracy_m")
+      .eq("active", true)
+      .not("last_location_at", "is", null),
+  ]);
 
   const points: MapPoint[] = [];
 
@@ -87,5 +94,33 @@ export default async function MapPage() {
   // a map a dispatcher is working from would be worse than saying so.
   const missing = (rows ?? []).filter((r) => r.delivery_lat == null || r.delivery_lng == null).length;
 
-  return <DispatchMap points={points} token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN} missing={missing} />;
+  // What each driver is carrying, so the pin answers "can they take another"
+  // as well as "where are they".
+  const load = new Map<string, number>();
+  for (const r of rows ?? []) {
+    if (r.assigned_driver_id && IN_FLIGHT_STATUSES.includes(r.status)) {
+      load.set(r.assigned_driver_id, (load.get(r.assigned_driver_id) ?? 0) + 1);
+    }
+  }
+
+  const drivers: DriverPin[] = (driverRows ?? [])
+    .filter((d) => d.last_lat != null && d.last_lng != null && d.last_location_at != null)
+    .map((d) => ({
+      id: d.id,
+      name: d.name,
+      lat: d.last_lat!,
+      lng: d.last_lng!,
+      at: d.last_location_at!,
+      accuracyM: d.last_location_accuracy_m,
+      load: load.get(d.id) ?? 0,
+    }));
+
+  return (
+    <DispatchMap
+      points={points}
+      drivers={drivers}
+      token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
+      missing={missing}
+    />
+  );
 }

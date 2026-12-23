@@ -9,6 +9,7 @@
     "./orders/state-machine": "./src/orders/state-machine.ts",
   "./orders/dispatch": "./src/orders/dispatch.ts",
   "./orders/collection": "./src/orders/collection.ts",
+    "./drivers": "./src/drivers/index.ts",
     "./patients": "./src/patients/index.ts",
   "./routing": "./src/routing/index.ts",
     "./notifications": "./src/notifications/index.ts",

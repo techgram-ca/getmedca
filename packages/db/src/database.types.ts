@@ -212,6 +212,11 @@ export type DriverRow = {
   home_lng: number | null;
   created_at: string;
   updated_at: string;
+  /** Approximate last known position, reported while the driver app is open. */
+  last_lat: number | null;
+  last_lng: number | null;
+  last_location_at: string | null;
+  last_location_accuracy_m: number | null;
 };
 
 /** One ordered round per driver per day. */

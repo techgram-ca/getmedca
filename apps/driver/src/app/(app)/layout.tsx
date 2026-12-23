@@ -5,6 +5,7 @@ import { requireDriver } from "@getmed/core/auth";
 import { NoAccess, PushOptIn } from "@getmed/ui";
 import { AppShell } from "@/components/app-shell";
 import { LiveDeliveries } from "@/components/live-deliveries";
+import { LocationBeacon } from "@/components/location-beacon";
 import { savePushSubscription } from "@/lib/actions/orders";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         save={savePushSubscription}
       />
       <LiveDeliveries driverId={ctx.driver.id} />
+      {/* Reports only where location is already allowed; never prompts. */}
+      <LocationBeacon />
       {children}
     </AppShell>
   );
