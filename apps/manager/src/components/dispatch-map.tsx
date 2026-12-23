@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isStale } from "@getmed/core/drivers";
 import { timeAgo } from "@getmed/core/format";
 import { Alert, handlingItems, type Handling } from "@getmed/ui";
@@ -42,6 +42,19 @@ export type DriverPin = {
   load: number;
 };
 
+/** The four things a dispatcher can show or hide. */
+type Layer = "pickup" | "assigned" | "unassigned" | "driver";
+
+const LAYERS: { key: Layer; label: string; dot: string; title: string }[] = [
+  { key: "pickup", label: "Pickups", dot: "bg-accent-500", title: "Parcels waiting on a pharmacy counter" },
+  { key: "assigned", label: "Assigned", dot: "bg-brand-600", title: "Deliveries with a driver on them" },
+  { key: "unassigned", label: "No driver", dot: "bg-danger-500", title: "Deliveries nobody is carrying yet" },
+  { key: "driver", label: "Drivers", dot: "bg-ink-900", title: "Where each driver's phone last reported. Grey means the fix is old." },
+];
+
+/** A marker already on the map, with the switch that hides it. */
+type Pin = { layer: Layer; add: () => void; hide: () => void };
+
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -61,13 +74,32 @@ export function DispatchMap({
   drivers,
   token,
   missing,
+  driverNote,
 }: {
   points: MapPoint[];
   drivers: DriverPin[];
   token?: string;
   missing: number;
+  /** Why there are no driver pins, when there are none to draw. */
+  driverNote?: string | null;
 }) {
   const holder = useRef<HTMLDivElement>(null);
+  // Markers are hidden and re-added rather than the map rebuilt: a rebuild
+  // would throw away wherever the dispatcher had panned and zoomed to,
+  // which is most of the work of reading a map.
+  const pins = useRef<Pin[]>([]);
+  const [show, setShow] = useState<Record<Layer, boolean>>({
+    pickup: true,
+    assigned: true,
+    unassigned: true,
+    driver: true,
+  });
+  // Read inside the map effect without making it depend on the filters,
+  // which would rebuild the map on every click.
+  const showNow = useRef(show);
+  useEffect(() => {
+    showNow.current = show;
+  }, [show]);
   const router = useRouter();
   // Held in a ref so the map is not rebuilt when the router identity
   // changes: tearing it down loses wherever the dispatcher had panned to.
@@ -80,6 +112,7 @@ export function DispatchMap({
     if (!token || !holder.current || (points.length === 0 && drivers.length === 0)) return;
     let map: { remove: () => void } | null = null;
     let cancelled = false;
+    pins.current = [];
 
     void (async () => {
       const mapboxgl = (await import("mapbox-gl")).default;
@@ -144,10 +177,12 @@ export function DispatchMap({
           body.appendChild(button);
         }
 
-        new mapboxgl.Marker({ element: el })
+        const layer: Layer = p.kind === "pickup" ? "pickup" : p.driverName ? "assigned" : "unassigned";
+        const marker = new mapboxgl.Marker({ element: el })
           .setLngLat([p.lng, p.lat])
-          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body))
-          .addTo(m);
+          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body));
+        pins.current.push({ layer, add: () => void marker.addTo(m), hide: () => void marker.remove() });
+        if (showNow.current[layer]) marker.addTo(m);
       }
 
       // Drivers last, so a van sits above the stop it is parked at rather
@@ -175,18 +210,35 @@ export function DispatchMap({
           `<p style="margin:6px 0 0;color:#52525b">${d.load} ${d.load === 1 ? "parcel" : "parcels"} in the van</p>`,
         ].filter(Boolean).join("");
 
-        new mapboxgl.Marker({ element: el })
+        const marker = new mapboxgl.Marker({ element: el })
           .setLngLat([d.lng, d.lat])
-          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body))
-          .addTo(m);
+          .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body));
+        pins.current.push({ layer: "driver", add: () => void marker.addTo(m), hide: () => void marker.remove() });
+        if (showNow.current.driver) marker.addTo(m);
       }
     })();
 
     return () => {
       cancelled = true;
+      pins.current = [];
       map?.remove();
     };
   }, [points, drivers, token]);
+
+  // Applies a click. Markers created after this effect pick the state up
+  // from showNow as they are built.
+  useEffect(() => {
+    for (const pin of pins.current) (show[pin.layer] ? pin.add : pin.hide)();
+  }, [show]);
+
+  // What each filter would show, so a dispatcher can see what they are
+  // hiding before they hide it.
+  const counts: Record<Layer, number> = {
+    pickup: points.filter((p) => p.kind === "pickup").length,
+    assigned: points.filter((p) => p.kind === "delivery" && p.driverName).length,
+    unassigned: points.filter((p) => p.kind === "delivery" && !p.driverName).length,
+    driver: drivers.length,
+  };
 
   if (!token) {
     return (
@@ -208,15 +260,42 @@ export function DispatchMap({
       ) : (
         <>
           <div ref={holder} className="h-[calc(100vh-13rem)] w-full" />
-          <div className="absolute left-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-[11px] shadow-card">
-            <p className="flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-accent-500" /> Pickup</p>
-            <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-brand-600" /> Assigned</p>
-            <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-danger-500" /> No driver</p>
-            <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-ink-900" /> Driver</p>
-            <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-ink-400" /> Driver, stale</p>
+          {/* The key doubles as the filter: a dispatcher planning the next
+              pickup wants the pickups and the drivers and nothing else, and
+              reading a key only to then squint past what it names is the
+              long way round. */}
+          <div className="absolute left-3 top-3 rounded-lg bg-white/95 p-1.5 text-[11px] shadow-card">
+            {LAYERS.map((l) => {
+              const n = counts[l.key];
+              const on = show[l.key];
+              return (
+                <button
+                  key={l.key}
+                  type="button"
+                  title={l.title}
+                  disabled={n === 0}
+                  aria-pressed={on}
+                  onClick={() => setShow((v) => ({ ...v, [l.key]: !v[l.key] }))}
+                  className={[
+                    "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left transition-colors",
+                    n === 0 ? "cursor-default opacity-40" : "cursor-pointer hover:bg-ink-50",
+                    on ? "text-ink-900" : "text-ink-400",
+                  ].join(" ")}
+                >
+                  <span className={`inline-block size-3 shrink-0 rounded-full ${l.dot} ${on ? "" : "opacity-30"}`} />
+                  <span className={on ? "" : "line-through"}>{l.label}</span>
+                  <span className="ml-auto pl-2 tabular-nums text-ink-400">{n}</span>
+                </button>
+              );
+            })}
           </div>
         </>
       )}
+      {driverNote ? (
+        <div className="px-3 pt-3">
+          <Alert tone="info">{driverNote}</Alert>
+        </div>
+      ) : null}
       {missing > 0 ? (
         <div className="p-3">
           <Alert tone="warning">

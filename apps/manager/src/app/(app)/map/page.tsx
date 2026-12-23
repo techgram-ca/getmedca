@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function MapPage() {
   const { db } = await requireManager();
-  const [{ data: rows }, { data: driverRows }] = await Promise.all([
+  const [{ data: rows }, { data: driverRows, error: driverErr }] = await Promise.all([
     db.from("orders_dispatch").select("*").in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES]),
     // Active drivers who have ever reported a position. One that never has
     // — permission refused, or the app not opened since this shipped — is
@@ -25,6 +25,11 @@ export default async function MapPage() {
       .eq("active", true)
       .not("last_location_at", "is", null),
   ]);
+
+  // A failed query here returns no rows, which looks exactly like no driver
+  // having reported yet. On a deployment whose database has not had the
+  // location columns added, that silence is the whole symptom — so say it.
+  if (driverErr) console.error("driver positions unavailable", driverErr.message);
 
   const points: MapPoint[] = [];
 
@@ -121,6 +126,13 @@ export default async function MapPage() {
       drivers={drivers}
       token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
       missing={missing}
+      driverNote={
+        drivers.length > 0
+          ? null
+          : driverErr
+            ? "Driver positions cannot be read on this deployment. The database is missing the location columns — run the outstanding migration."
+            : "No driver has reported a position yet. A driver appears here once they open the app with location allowed on their phone."
+      }
     />
   );
 }
