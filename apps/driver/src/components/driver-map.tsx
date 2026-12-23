@@ -22,6 +22,8 @@ export type DriverMapPoint = {
   parcelCount: number;
   inCar: boolean;
   done: boolean;
+  /** Deliveries only: the counter it came from, so a driver can pair the two. */
+  pharmacyName: string | null;
   /** Deliveries only: the order to open, and how far along it is. */
   orderId: string | null;
   status: string | null;
@@ -231,6 +233,11 @@ export function DriverMap({
         const lines = [
           `<p style="font-weight:600;margin:0 0 2px">${esc(p.title)}</p>`,
           `<p style="margin:0;color:#52525b">${esc(p.address)}</p>`,
+          // Which counter it came from. A driver holding a bag wants to
+          // know whose it is without opening the order.
+          p.kind === "delivery" && p.pharmacyName
+            ? `<p style="margin:4px 0 0;color:#52525b">From ${esc(p.pharmacyName)}</p>`
+            : "",
           p.kind === "delivery" && p.bagNumber != null
             ? `<p style="margin:6px 0 0;font-weight:600;color:#0f7a73">Bag #${p.bagNumber}</p>`
             : "",
@@ -312,7 +319,7 @@ export function DriverMap({
     <div className="relative -mx-4">
       <div
         ref={holder}
-        className="h-[calc(100dvh-11rem-env(safe-area-inset-top))] w-full [&_.mapboxgl-ctrl-top-right]:mt-10"
+        className="h-[calc(100dvh-var(--chrome-top,3.5rem)-var(--chrome-bottom,6rem)-1rem)] w-full [&_.mapboxgl-ctrl-top-right]:mt-10"
       />
       <div className="pointer-events-none absolute left-3 top-12 rounded-xl bg-white/95 px-3 py-2 text-[11px] font-medium shadow-card">
         <p className="flex items-center gap-1.5"><span className="inline-block size-3 rounded-sm bg-accent-500" /> Pickup</p>
