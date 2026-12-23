@@ -178,6 +178,8 @@ export type OrderDispatchRow = {
   collect_prescription: boolean;
   /** What an over-the-counter order asked for. */
   otc_items: string | null;
+  /** What the pharmacy wants the driver to know at the door. */
+  driver_notes: string | null;
 };
 
 export type ManagerRow = {
@@ -861,6 +863,7 @@ export type OrderAdminRow = Pick<
   | "otc_items"
   | "prescription_already_sent"
   | "out_for_delivery_at"
+  | "driver_notes"
 >;
 
 export type OrderDriverRow = Pick<
@@ -870,6 +873,7 @@ export type OrderDriverRow = Pick<
   | "assigned_driver_id" | "failure_reason" | "reassigned_at" | "reassigned_by"
   | "assigned_at" | "picked_up_at" | "delivered_at" | "failed_at" | "created_at" | "updated_at"
   | "requires_refrigeration" | "has_narcotics" | "cash_to_collect" | "collect_prescription"
+  | "driver_notes"
   | "out_for_delivery_at" | "bag_number"
 > & {
   delivery_lat: number | null;

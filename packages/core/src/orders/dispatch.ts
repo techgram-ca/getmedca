@@ -25,6 +25,8 @@ export type DispatchStop = {
   city: string | null;
   postalCode: string | null;
   notes: string | null;
+  /** The pharmacy's note to the driver. Separate from the delivery notes; both are shown. */
+  driverNotes: string | null;
   zone: string | null;
   status: OrderStatus;
   lat: number | null;

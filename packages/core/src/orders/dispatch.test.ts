@@ -16,6 +16,7 @@ const stop = (
   city: "Bolton",
   postalCode: "L7E 1A1",
   notes: null,
+  driverNotes: null,
   zone: "zone1",
   status: "ready_for_delivery",
   lat: 43.8,
