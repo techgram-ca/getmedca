@@ -17,6 +17,7 @@
     "./otp": "./src/otp/index.ts",
     "./validation": "./src/validation/index.ts",
     "./inngest": "./src/inngest/index.ts",
+    "./invoices/tax": "./src/invoices/tax.ts",
     "./invoices": "./src/invoices/index.ts",
     "./consultations": "./src/consultations/index.ts",
     "./pricing": "./src/pricing/index.ts",

@@ -25,6 +25,7 @@ export default async function SettingsPage() {
           slaMinutes={s.sla_minutes}
           routePickupMinutes={Number(s.route_pickup_minutes)}
           routeDeliveryMinutes={Number(s.route_delivery_minutes)}
+          hstNumber={s.hst_number ?? ""}
         /></CardContent>
       </Card>
       <Card>

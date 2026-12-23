@@ -2,6 +2,7 @@ import type { ServiceClient } from "@getmed/db/service";
 import type { PharmacyInvoiceRow } from "@getmed/db/types";
 import { BUSINESS_ZONE } from "../format";
 import { monthBounds, monthId } from "./summary";
+import { withTax } from "./tax";
 
 /** One pharmacy's month, as the billing screen needs it. */
 export type AdminInvoiceRow = {
@@ -12,6 +13,10 @@ export type AdminInvoiceRow = {
   period: string;
   deliveredCount: number;
   failedCount: number;
+  /** The delivery charges, before tax — which is what the months view sums. */
+  subtotal: number;
+  tax: number;
+  /** Subtotal plus tax: what is owed, and what a payment is measured against. */
   total: number;
   paidAt: string | null;
   paymentNote: string | null;
@@ -122,7 +127,8 @@ export async function listAdminInvoices(db: ServiceClient, period: string): Prom
         period: r.period,
         deliveredCount: r.delivered_count,
         failedCount: r.failed_count,
-        total: Number(r.total),
+        // The view sums order_charges, which are net of tax by definition.
+        ...withTax(Number(r.total)),
         paidAt: s?.paid_at ?? null,
         paymentNote: s?.payment_note ?? null,
         amountPaid: s?.amount_paid != null ? Number(s.amount_paid) : null,

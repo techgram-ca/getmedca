@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { formatCurrency, formatDate, shortId } from "../format";
 import { zoneLabel } from "../pricing";
 import { INVOICE_LOGO } from "./logo";
+import { HST_PERCENT } from "./tax";
 import type { InvoiceSummary } from "./summary";
 
 /** Render a monthly invoice PDF (server-side, no browser needed). */
@@ -58,9 +59,24 @@ export async function renderInvoicePdf(inv: InvoiceSummary): Promise<Uint8Array>
   text("Delivered orders", 40, 11, bold);
   text(String(inv.deliveredCount), 300, 11);
   y -= 18;
+  // Broken out rather than buried in one figure: a pharmacy claims the tax
+  // back, and cannot do that from a total it has to work backwards from.
+  text("Subtotal", 40, 11);
+  text(formatCurrency(inv.subtotal), 300, 11);
+  y -= 16;
+  text(`HST (${HST_PERCENT}%)`, 40, 11);
+  text(formatCurrency(inv.tax), 300, 11);
+  y -= 18;
   text("Total owed", 40, 13, bold);
   text(formatCurrency(inv.total), 300, 13, bold, teal);
-  y -= 32;
+  y -= 18;
+  // Left off entirely when there is none, rather than printed as a label
+  // with nothing after it.
+  if (inv.hstNumber) {
+    text(`GST/HST registration ${inv.hstNumber}`, 40, 9, font, gray);
+    y -= 14;
+  }
+  y -= 18;
 
   // Breakdown by delivery type
   text("By delivery type", 40, 11, bold);

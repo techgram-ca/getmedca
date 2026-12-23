@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 import { Rocket } from "lucide-react";
 import { Alert, Button, Field, FormError, Input, Textarea, toast } from "@getmed/ui";
+import { HST_PERCENT } from "@getmed/core/invoices/tax";
 import { changePassword, type AuthState } from "@/lib/actions/auth";
 import { saveLaunchState, savePlatformSettings } from "@/lib/actions/config";
 
@@ -12,14 +13,16 @@ export function PlatformSettingsForm({
   slaMinutes,
   routePickupMinutes,
   routeDeliveryMinutes,
+  hstNumber,
 }: {
   searchResultLimit: number;
   slaMinutes: number;
   routePickupMinutes: number;
   routeDeliveryMinutes: number;
+  hstNumber: string;
 }) {
   const router = useRouter();
-  const [v, setV] = useState({ searchResultLimit, slaMinutes, routePickupMinutes, routeDeliveryMinutes });
+  const [v, setV] = useState({ searchResultLimit, slaMinutes, routePickupMinutes, routeDeliveryMinutes, hstNumber });
   const [pending, start] = useTransition();
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await savePlatformSettings(v); if (r.ok) { toast.success("Settings saved"); router.refresh(); } else toast.error(r.error); }); }}>
@@ -45,6 +48,28 @@ export function PlatformSettingsForm({
             <Input id="drop-min" type="number" min={0} max={60} step="1" value={v.routeDeliveryMinutes} onChange={(e) => setV({ ...v, routeDeliveryMinutes: Number(e.target.value) })} />
           </Field>
         </div>
+      </div>
+      {/* Every pharmacy invoice charges HST. One that does not show the
+          number it was collected under is not a tax invoice, and the
+          pharmacy cannot claim the tax back against it. */}
+      <div className="rounded-xl border border-ink-200 p-3">
+        <p className="text-sm font-medium text-ink-900">Tax</p>
+        <p className="mb-3 mt-0.5 text-xs text-ink-500">
+          Invoices add HST at {HST_PERCENT}% on every delivery charge. Until the registration number is set the
+          invoices still charge the tax, but leave the number off — and a pharmacy cannot claim it back without it.
+        </p>
+        <Field
+          label="GST/HST registration number"
+          htmlFor="hst"
+          hint="Printed on every pharmacy invoice. Leave blank to keep it off them."
+        >
+          <Input
+            id="hst"
+            value={v.hstNumber}
+            placeholder="123456789 RT0001"
+            onChange={(e) => setV({ ...v, hstNumber: e.target.value })}
+          />
+        </Field>
       </div>
       <Button type="submit" loading={pending}>Save settings</Button>
     </form>

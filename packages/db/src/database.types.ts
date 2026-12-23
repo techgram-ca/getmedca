@@ -745,6 +745,8 @@ export type PlatformSettingsRow = {
   /** Shown on the public homepage before launch. */
   launch_message: string | null;
   updated_at: string;
+  /** GetMed's GST/HST registration number, printed on pharmacy invoices. */
+  hst_number: string | null;
 };
 
 /** A pharmacy's override of a platform default. Custom is priced per order. */
