@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requirePharmacy } from "@getmed/core/auth";
 import { canPrintReceipt } from "@getmed/core/orders/state-machine";
@@ -6,7 +7,12 @@ import { AutoPrint } from "@/components/auto-print";
 import { DeliverySlip } from "@/components/delivery-slip";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Delivery slip" };
+// The browser prints the document title in its own header when the user
+// has headers and footers switched on, so the title is the slip's running
+// head. "absolute" escapes the root layout's "%s · GetMed Pharmacy"
+// template: the paper in a patient's bag says the pharmacy's name, and the
+// corner of it should not say ours.
+export const metadata: Metadata = { title: { absolute: "Delivery slip" } };
 
 /**
  * The slip for one order.
