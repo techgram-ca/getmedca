@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { routeFinished, withAttachedParcels } from "./service";
+import type { DriverRouteRow } from "@getmed/db/types";
+import { roundAsRead, routeFinished, withAttachedParcels } from "./service";
 
 const order = (id: string, status: string, pharmacy_id: string) => ({ id, status, pharmacy_id });
 
@@ -97,4 +98,60 @@ test("a route planned around nothing is empty, not finished", () => {
 
 test("a route of waypoints alone is not a route", () => {
   assert.equal(routeFinished(true, [{ seq: 1, kind: "waypoint", live: false }]), false);
+});
+
+// What a round reads as once it is cleared or finished. A cleared round
+// used to keep the line it had been drawn with and the distance it had
+// been measured at, so the map drew yesterday's route over today's pins.
+
+const round = (over: Partial<DriverRouteRow> = {}): DriverRouteRow =>
+  ({
+    id: "r1",
+    driver_id: "d1",
+    day: "2026-12-23",
+    start_label: null, start_lat: null, start_lng: null,
+    end_label: "Home", end_lat: 43.7, end_lng: -79.4,
+    total_distance_m: 41_000, total_duration_s: 4_200,
+    working_distance_m: 38_000, working_duration_s: 3_900,
+    planned_distance_m: 36_500, planned_duration_s: 3_700,
+    reordered_at: null,
+    end_confirmed_at: "2026-12-23T12:00:00Z",
+    ordered_by: "road",
+    path: [[-79.4, 43.7], [-79.38, 43.65]],
+    optimized_at: "2026-12-23T12:05:00Z",
+    created_at: "2026-12-23T11:00:00Z",
+    updated_at: "2026-12-23T12:05:00Z",
+    ...over,
+  }) satisfies DriverRouteRow as DriverRouteRow;
+
+test("a sorted round that is still being driven is read exactly as stored", () => {
+  const r = round();
+  assert.equal(roundAsRead(r, false), r);
+});
+
+test("a cleared round has no line and no distance left to show", () => {
+  // Clearing nulls optimized_at. Everything that described the old shape
+  // has to go with it, or the map keeps drawing it.
+  const r = roundAsRead(round({ optimized_at: null }), false);
+  assert.equal(r.path, null);
+  assert.equal(r.planned_distance_m, null);
+  assert.equal(r.working_distance_m, null);
+  assert.equal(r.total_distance_m, null);
+  assert.equal(r.planned_duration_s, null);
+});
+
+test("a finished round reads the same way, so the driver comes back to a clean screen", () => {
+  const r = roundAsRead(round(), true);
+  assert.equal(r.path, null);
+  assert.equal(r.optimized_at, null);
+  assert.equal(r.reordered_at, null);
+  assert.equal(r.working_distance_m, null);
+});
+
+test("clearing never touches where the driver finishes", () => {
+  // The home address is a standing answer, not part of the round.
+  const r = roundAsRead(round({ optimized_at: null }), false);
+  assert.equal(r.end_label, "Home");
+  assert.equal(r.end_lat, 43.7);
+  assert.equal(r.end_confirmed_at, "2026-12-23T12:00:00Z");
 });

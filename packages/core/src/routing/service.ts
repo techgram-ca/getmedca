@@ -43,6 +43,36 @@ export function withAttachedParcels(
  * otherwise a driver who excluded everything would be told their round was
  * complete the moment they planned it.
  */
+/**
+ * A round as its screens should read it.
+ *
+ * One that is over, or that was never sorted, is shown as no round at all
+ * — and that has to cover its shape and its measurements, not only its
+ * stops. A cleared round kept the line it had been given and the
+ * kilometres it had been measured at, so the map went on drawing
+ * yesterday's route across today's pins and the planner went on reporting
+ * a distance for a round that no longer existed.
+ *
+ * Done on the way out rather than by a write, so a round already carrying
+ * a stale line reads correctly from the next page load, without waiting
+ * for the driver to clear it a second time.
+ */
+export function roundAsRead(route: DriverRouteRow, finished: boolean): DriverRouteRow {
+  if (!finished && route.optimized_at != null) return route;
+  return {
+    ...route,
+    path: null,
+    optimized_at: null,
+    reordered_at: null,
+    total_distance_m: null,
+    total_duration_s: null,
+    working_distance_m: null,
+    working_duration_s: null,
+    planned_distance_m: null,
+    planned_duration_s: null,
+  };
+}
+
 export function routeFinished(
   optimized: boolean,
   stops: readonly { seq: number | null; kind: string; live: boolean }[],
@@ -648,7 +678,7 @@ async function buildView(
   const added = manifest.filter((o) => !stopOrderIds.has(o.id)).length;
 
   return {
-    route,
+    route: roundAsRead(route, finished),
     // A finished round is shown as no round at all, so the screen a driver
     // comes back to is the one they started from.
     stops: finished ? [] : view,
@@ -759,11 +789,14 @@ export async function clearRoute(db: ServiceClient, driverId: string): Promise<v
   const route = await ensureRoute(db, driverId);
   const { error } = await db.from("driver_route_stops").delete().eq("route_id", route.id);
   if (error) throw error;
-  await db
+  const { error: cleared } = await db
     .from("driver_routes")
     .update({
       optimized_at: null,
       reordered_at: null,
+      // The drawn line belongs to the sort that produced it. Left behind,
+      // it is drawn over whatever the driver does next.
+      path: null,
       // Asked again on the next plan. The address itself is kept, so the
       // question arrives already answered for the driver who finishes at
       // home every day.
@@ -776,6 +809,10 @@ export async function clearRoute(db: ServiceClient, driverId: string): Promise<v
       planned_duration_s: null,
     })
     .eq("id", route.id);
+  // Checked, as the stop delete above is. A clear that half happened — the
+  // stops gone, the measurements still there — is worse than one that
+  // failed outright and said so.
+  if (cleared) throw cleared;
 }
 
 export async function setRouteEndpoints(
