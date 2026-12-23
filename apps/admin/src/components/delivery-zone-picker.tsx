@@ -2,10 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, Lock, MapPin, Pencil, Ruler } from "lucide-react";
+import { Check, Info, MapPin, Pencil, Ruler } from "lucide-react";
 import { DELIVERY_ZONES, REMOTE_ZONE, type FixedZone, type PharmacyPricing } from "@getmed/core/pricing";
 import { formatCurrency, formatDistance } from "@getmed/core/format";
-import { pricingLock } from "@getmed/core/orders/state-machine";
+import { pricingNote } from "@getmed/core/orders/state-machine";
 import type { DeliveryPriceSource, DeliveryZone, OrderStatus } from "@getmed/db/types";
 import { Alert, Badge, Button, Field, FormError, Input, cn, toast } from "@getmed/ui";
 import { setDeliveryZoneAction } from "@/lib/actions/orders";
@@ -21,24 +21,27 @@ type Props = {
   distanceM: number | null;
   city: string | null;
   postalCode: string | null;
-  /** Decides both whether the price can still change and what to say about it. */
+  /** Decides what to say about changing the price, never whether it may be changed. */
   status: OrderStatus;
 };
 
 /**
- * Why the price is fixed, in the words that fit what happened.
+ * What changing the zone means from here, in the words that fit what
+ * happened. None of these stop an admin changing it.
  *
  * An order that never left the pharmacy is not billed at all, so the figure
  * below it is what it would have cost, not what anyone owes. Saying so is
  * the whole point: a price under a cancelled order reads as a charge.
  */
-const LOCK_REASON: Record<Exclude<ReturnType<typeof pricingLock>, null>, (s: OrderStatus) => string> = {
-  collected: () => "The driver has collected this order, so its zone and price are final.",
-  undelivered: (s) =>
+const NOTE: Record<Exclude<ReturnType<typeof pricingNote>, null>, (s: OrderStatus) => string> = {
+  billed: (s) =>
+    `This order has been ${s === "failed" ? "billed as a failed attempt" : "delivered and billed"}. Changing the zone reprices it on the pharmacy's invoice.`,
+  collected: () => "The driver already has this order. Changing the zone now still reprices it.",
+  unbilled: (s) =>
     `${
       s === "cancelled" ? "This order was cancelled" : s === "rejected" ? "This order was rejected" : "No pharmacy accepted this order in time"
     }, so it is not billed. The zone and price below are what it would have been.`,
-  unaccepted: () => "The zone and price can be changed once a pharmacy accepts this order.",
+  unaccepted: () => "No pharmacy has accepted this order yet, so nothing is billed from it.",
 };
 
 /**
@@ -98,29 +101,21 @@ export function DeliveryZonePicker({ orderId, current, pricing, distanceM, city,
     </div>
   );
 
-  const lock = pricingLock(status);
-  if (lock) {
-    return (
-      <div className="space-y-3">
-        <Alert tone="info">
-          <span className="inline-flex items-center gap-2">
-            <Lock className="size-4 shrink-0" />
-            {LOCK_REASON[lock](status)}
-          </span>
-        </Alert>
-        {/* Still shown on an order that will never be billed: the figure is
-            what the pharmacy was quoted, and an admin fielding a question
-            about a cancelled order needs to see it. */}
-        <Settled zone={current.zone} fee={current.fee} />
-        {context}
-      </div>
-    );
-  }
+  const note = pricingNote(status);
+  const notice = note ? (
+    <Alert tone={note === "billed" ? "warning" : "info"}>
+      <span className="inline-flex items-center gap-2">
+        <Info className="size-4 shrink-0" />
+        {NOTE[note](status)}
+      </span>
+    </Alert>
+  ) : null;
 
   // Settled: a fixed-price zone resolved from the pharmacy's own configuration.
   if (!editing) {
     return (
       <div className="space-y-3">
+        {notice}
         <Settled zone={current.zone} fee={current.fee} source={current.source} />
         {context}
         <Button variant="ghost" size="sm" onClick={() => setOverride(true)}>
@@ -132,6 +127,7 @@ export function DeliveryZonePicker({ orderId, current, pricing, distanceM, city,
 
   return (
     <div className="space-y-4">
+      {notice}
       <FormError message={error} title="Delivery zone not saved" />
 
       {needsPrice ? (
