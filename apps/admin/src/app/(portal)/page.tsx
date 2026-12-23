@@ -28,7 +28,7 @@ export default async function OverviewPage() {
         <Stat label="Pending pharmacy approvals" value={pendingPh?.length ?? 0} tone={pendingPh?.length ? "warning" : "neutral"} icon={<Building2 />} />
         <Stat label="Open escalations" value={escalations.length} tone={escalations.length ? "danger" : "neutral"} icon={<AlertTriangle />} />
         <Stat label="Active orders" value={activeOrders ?? 0} icon={<ClipboardList />} />
-        <Stat label="Revenue this month" value={formatCurrency(revenue)} hint={`${delivered?.length ?? 0} delivered · ${drivers ?? 0} active drivers · ${consults ?? 0} new consults`} tone="brand" icon={<Car />} />
+        <Stat label="Revenue this month" value={formatCurrency(revenue)} hint={`Before HST · ${delivered?.length ?? 0} delivered · ${drivers ?? 0} active drivers · ${consults ?? 0} new consults`} tone="brand" icon={<Car />} />
       </div>
 
       <div className="mt-8 grid gap-6 xl:grid-cols-2">

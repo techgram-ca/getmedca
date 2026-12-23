@@ -96,6 +96,10 @@ const settingsSchema = z.object({
   // readable message rather than there with a constraint name.
   routePickupMinutes: z.coerce.number().int().min(0).max(60),
   routeDeliveryMinutes: z.coerce.number().int().min(0).max(60),
+  // Blank is allowed and means the invoices leave the line off. Not pattern
+  // checked: a registration number typed in a format this did not expect
+  // should reach the invoice, not be refused by a regex.
+  hstNumber: z.string().trim().max(40, "That does not look like a registration number").optional().or(z.literal("")),
 });
 
 export async function savePlatformSettings(input: unknown): Promise<R> {
@@ -107,6 +111,7 @@ export async function savePlatformSettings(input: unknown): Promise<R> {
       sla_minutes: d.slaMinutes,
       route_pickup_minutes: d.routePickupMinutes,
       route_delivery_minutes: d.routeDeliveryMinutes,
+      hst_number: d.hstNumber?.trim() || null,
     });
     revalidatePath("/settings");
     return { ok: true };

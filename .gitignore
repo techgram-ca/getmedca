@@ -14,3 +14,7 @@ supabase/.branches
 supabase/.temp
 coverage
 tsconfig.tsbuildinfo
+
+# Invoice PDFs are rendered on demand, never committed. A sample dropped
+# here to look at should not turn up in a diff.
+/invoice-*.pdf

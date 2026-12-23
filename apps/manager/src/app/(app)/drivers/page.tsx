@@ -1,6 +1,8 @@
 import { requireManager } from "@getmed/core/auth";
 import { Badge, EmptyState, Logo } from "@getmed/ui";
-import { Phone, Truck } from "lucide-react";
+import { MapPin, Phone, Truck } from "lucide-react";
+import { isStale } from "@getmed/core/drivers";
+import { timeAgo } from "@getmed/core/format";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function DriversPage() {
   const { db } = await requireManager();
   const [{ data: drivers }, { data: live }] = await Promise.all([
-    db.from("drivers").select("id, name, phone, email, active").order("active", { ascending: false }).order("name"),
+    db.from("drivers").select("id, name, phone, email, active, last_location_at").order("active", { ascending: false }).order("name"),
     db.from("orders_dispatch").select("assigned_driver_id, status").in("status", [...IN_FLIGHT_STATUSES]),
   ]);
 
@@ -46,6 +48,13 @@ export default async function DriversPage() {
                 <a href={`tel:${d.phone}`} className="mt-0.5 inline-flex items-center gap-1 text-xs text-ink-500 no-underline">
                   <Phone className="size-3" /> {d.phone}
                 </a>
+                {/* Only ever as good as the last time they had the app
+                    open, and said so rather than implied. */}
+                {d.last_location_at ? (
+                  <p className={`mt-0.5 flex items-center gap-1 text-xs ${isStale(d.last_location_at) ? "text-ink-400" : "text-ink-500"}`}>
+                    <MapPin className="size-3" /> Seen {timeAgo(d.last_location_at)}
+                  </p>
+                ) : null}
               </div>
               {d.active ? (
                 <Badge tone={n > 0 ? "brand" : "neutral"}>{n} out</Badge>
