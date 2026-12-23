@@ -22,6 +22,8 @@ export type DriverMapPoint = {
   parcelCount: number;
   inCar: boolean;
   done: boolean;
+  /** Deliveries only: the counter it came from, so a driver can pair the two. */
+  pharmacyName: string | null;
   /** Deliveries only: the order to open, and how far along it is. */
   orderId: string | null;
   status: string | null;
@@ -231,6 +233,11 @@ export function DriverMap({
         const lines = [
           `<p style="font-weight:600;margin:0 0 2px">${esc(p.title)}</p>`,
           `<p style="margin:0;color:#52525b">${esc(p.address)}</p>`,
+          // Which counter it came from. A driver holding a bag wants to
+          // know whose it is without opening the order.
+          p.kind === "delivery" && p.pharmacyName
+            ? `<p style="margin:4px 0 0;color:#52525b">From ${esc(p.pharmacyName)}</p>`
+            : "",
           p.kind === "delivery" && p.bagNumber != null
             ? `<p style="margin:6px 0 0;font-weight:600;color:#0f7a73">Bag #${p.bagNumber}</p>`
             : "",

@@ -18,6 +18,8 @@ export type MapPoint = {
   status: string | null;
   /** Pickups only: how many parcels are still on that counter. */
   parcelCount: number;
+  /** Deliveries only: who it is for. */
+  patientName: string | null;
   /** Deliveries only: the order behind the pin. */
   orderId: string | null;
   bagNumber: number | null;
@@ -37,9 +39,10 @@ export type DriverPin = {
   lat: number;
   lng: number;
   at: string;
-  accuracyM: number | null;
-  /** Parcels in the van right now. */
-  load: number;
+  /** Still to collect from a counter. */
+  toCollect: number;
+  /** Collected and still to deliver. */
+  toDeliver: number;
 };
 
 /** The four things a dispatcher can show or hide. */
@@ -145,6 +148,11 @@ export function DispatchMap({
 
         const lines = [
           `<p style="font-weight:600;margin:0 0 2px">${esc(p.pharmacyName)}</p>`,
+          // Who it is for. A dispatcher on the phone about a delivery is
+          // talking about a person, not an address.
+          p.kind === "delivery" && p.patientName
+            ? `<p style="margin:0 0 2px">${esc(p.patientName)}</p>`
+            : "",
           `<p style="margin:0;color:#52525b">${esc(p.address)}</p>`,
           p.kind === "delivery"
             ? p.driverName
@@ -210,8 +218,12 @@ export function DispatchMap({
           `<p style="margin:0;color:${stale ? "#a1a1aa" : "#52525b"}">Last seen ${esc(timeAgo(d.at))}${
             stale ? " — may have moved" : ""
           }</p>`,
-          d.accuracyM != null ? `<p style="margin:4px 0 0;color:#a1a1aa">Within about ${Math.round(d.accuracyM)} m</p>` : "",
-          `<p style="margin:6px 0 0;color:#52525b">${d.load} ${d.load === 1 ? "parcel" : "parcels"} in the van</p>`,
+          // What is left, not what was ever theirs: a collected parcel
+          // stops counting as a pickup, a delivered one stops counting at
+          // all. Short because a dispatcher reads it at a glance.
+          d.toCollect + d.toDeliver > 0
+            ? `<p style="margin:6px 0 0;font-weight:500;color:#52525b">${d.toCollect}P · ${d.toDeliver}D</p>`
+            : `<p style="margin:6px 0 0;color:#a1a1aa">Nothing outstanding</p>`,
         ].filter(Boolean).join("");
 
         const marker = new mapboxgl.Marker({ element: el })
