@@ -84,6 +84,7 @@ export default async function ManagerOrderDetail({ params }: { params: Promise<{
           />
           <Row k="Address" v={deliveryAddress} />
           {o.delivery_notes ? <Row k="Notes" v={<span className="text-accent-800">{o.delivery_notes}</span>} /> : null}
+          {o.driver_notes ? <Row k="Notes for driver" v={<span className="text-accent-800">{o.driver_notes}</span>} /> : null}
           <Row k="Pickup" v={[o.pharmacy_address, o.pharmacy_city].filter(Boolean).join(", ") || "—"} />
           <Row k="Driver" v={o.driver_name ?? "Nobody yet"} />
           {o.bag_number != null ? <Row k="Bag" v={`#${o.bag_number}`} /> : null}

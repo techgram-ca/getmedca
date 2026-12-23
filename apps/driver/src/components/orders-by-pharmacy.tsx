@@ -26,6 +26,8 @@ export type DriverOrder = {
   patientName: string;
   address: string;
   notes: string | null;
+  /** The pharmacy's note to the driver. Separate from the delivery notes; both are shown. */
+  driverNotes: string | null;
   bagNumber: number | null;
   status: string;
   /** Who it came from. Only shown where the section is not already grouped by it. */
@@ -422,6 +424,7 @@ export function OrdersByPharmacy({
 function slotsFor(orders: DriverOrder[]) {
   return {
     notes: orders.some((o) => o.notes),
+    driverNotes: orders.some((o) => o.driverNotes),
     handling: orders.some(
       (o) => o.handling.refrigeration || o.handling.narcotics || o.handling.cash || o.handling.prescription,
     ),
@@ -450,6 +453,13 @@ function Delivery({ order, slots }: { order: DriverOrder; slots: ReturnType<type
       {slots.notes ? (
         <span className="mt-1 line-clamp-2 block min-h-8 text-xs italic text-ink-500" title={order.notes ?? undefined}>
           {order.notes}
+        </span>
+      ) : null}
+      {/* The pharmacy wrote this one to the driver, so it is not greyed out
+          beside the address the way the delivery notes are. */}
+      {slots.driverNotes ? (
+        <span className="mt-1 line-clamp-2 block min-h-8 text-xs font-medium text-accent-800" title={order.driverNotes ?? undefined}>
+          {order.driverNotes}
         </span>
       ) : null}
       {slots.handling ? (

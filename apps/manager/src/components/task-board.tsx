@@ -194,6 +194,7 @@ function TaskCard({
   // needs — and for nothing it does not, so a card of plain deliveries
   // stays short.
   const anyNotes = task.stops.some((s) => s.notes);
+  const anyDriverNotes = task.stops.some((s) => s.driverNotes);
   const anyHandling = task.stops.some((s) => s.handling.refrigeration || s.handling.narcotics || s.handling.cash);
 
   // Assigned but not yet in a van: the only ones that can come back.
@@ -336,6 +337,13 @@ function TaskCard({
             {anyNotes ? (
               <p className="mt-1 line-clamp-2 min-h-8 text-xs italic text-ink-500" title={stop.notes ?? undefined}>
                 {stop.notes}
+              </p>
+            ) : null}
+            {/* Written by the pharmacy to whoever drives this, so it is not
+                greyed out the way the delivery notes are. */}
+            {anyDriverNotes ? (
+              <p className="mt-1 line-clamp-2 min-h-8 text-xs font-medium text-accent-800" title={stop.driverNotes ?? undefined}>
+                {stop.driverNotes}
               </p>
             ) : null}
             {anyHandling ? (

@@ -149,6 +149,7 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
               <Row k="Pharmacy" v={<Link href={`/pharmacies/${o!.pharmacy_id}`} className="text-brand-700 hover:underline">{o!.pharmacy?.name ?? "—"}</Link>} />
               <Row k="Delivery address" v={[o!.delivery_address_line, o!.delivery_city, o!.delivery_postal_code].filter(Boolean).join(", ") || "—"} />
               <Row k="Delivery notes" v={o!.delivery_notes ?? "—"} />
+              <Row k="Notes for driver" v={o!.driver_notes ?? "—"} />
               <Row k="Distance" v={o!.delivery_distance_m != null ? `${formatDistance(Number(o!.delivery_distance_m))}${o!.delivery_duration_s != null ? ` · ${formatDuration(o!.delivery_duration_s)}` : ""}` : "—"} />
               <Row k="Driver" v={o!.driver ? <Link href={`/drivers/${o!.assigned_driver_id}`} className="text-brand-700 hover:underline">{o!.driver.name}</Link> : "—"} />
               <Row k="Delivery type" v={o!.delivery_type ? zoneLabel(o!.delivery_type) : "Not set"} />
