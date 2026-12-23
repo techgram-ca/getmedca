@@ -5,16 +5,22 @@
 -- view does not pick up a new column on its own. So the note existed and
 -- reached nobody but the printer.
 --
--- Each view is restated whole with the new column last, which is the only
--- shape `create or replace view` accepts: an existing column cannot move or
--- be renamed. Every line above the new one is the view's most recent
--- definition, unchanged.
+-- Dropped and recreated rather than replaced. `create or replace view`
+-- matches the new column list against the old one position by position and
+-- refuses anything but an append — so it depends on knowing exactly what
+-- the live view looks like, and twice in a row it did not: the column it
+-- found in the last position was not the one the migration history said
+-- would be there. Dropping first does not care. Nothing selects from these
+-- three, they carry no grants of their own, and 0007 and 0008 already
+-- dropped and rebuilt orders_admin this way.
 --
 -- Unlike `allergies`, which these views have always left out on purpose,
 -- this one is written for the driver and belongs in front of them.
 
--- Restated whole with the new column last; everything above is 0055.
-create or replace view public.orders_driver
+-- From 0055_driver_bag_number.sql, with driver_notes added.
+drop view if exists public.orders_driver;
+
+create view public.orders_driver
 with (security_invoker = true)
 as
 select
@@ -35,8 +41,10 @@ select
 from public.orders o
 join public.pharmacies p on p.id = o.pharmacy_id;
 
--- Restated whole with the new column last; everything above is 0047.
-create or replace view public.orders_dispatch
+-- From 0047_out_for_delivery.sql, with driver_notes added.
+drop view if exists public.orders_dispatch;
+
+create view public.orders_dispatch
 with (security_invoker = true)
 as
 select
@@ -65,8 +73,13 @@ from public.orders o
 join public.pharmacies p on p.id = o.pharmacy_id
 left join public.drivers d on d.id = o.assigned_driver_id;
 
--- Restated whole with the new column last; everything above is 0047.
-create or replace view public.orders_admin
+comment on view public.orders_dispatch is
+  'One row per delivery with its pickup and driver already joined, for the manager app''s board and map. Narrower than orders: no prescription file, insurance, health card, DOB or allergies.';
+
+-- From 0047_out_for_delivery.sql, with driver_notes added.
+drop view if exists public.orders_admin;
+
+create view public.orders_admin
 with (security_invoker = true)
 as
 select
