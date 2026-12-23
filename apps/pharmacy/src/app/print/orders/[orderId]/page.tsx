@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requirePharmacy } from "@getmed/core/auth";
-import { canPrintReceipt } from "@getmed/core/orders/state-machine";
-import { loadDeliveryProof } from "@getmed/core/orders";
+import { canPrintReceipt, notesForDriver } from "@getmed/core/orders/state-machine";
 import { AutoPrint } from "@/components/auto-print";
 import { DeliverySlip } from "@/components/delivery-slip";
 
@@ -41,7 +40,7 @@ export default async function ReceiptPage({
   const [{ data: o }, { data: shop }] = await Promise.all([
     db
       .from("orders")
-      .select("id, status, created_at, ready_at, patient_name, patient_phone, delivery_address_line, delivery_city, delivery_postal_code, delivery_notes, requires_refrigeration, has_narcotics, cash_to_collect, collect_prescription, bag_number")
+      .select("id, status, source, created_at, ready_at, patient_name, patient_phone, delivery_address_line, delivery_city, delivery_postal_code, delivery_notes, allergies, requires_refrigeration, has_narcotics, cash_to_collect, collect_prescription, bag_number")
       .eq("id", orderId)
       .eq("pharmacy_id", pharmacy.id)
       .maybeSingle(),
@@ -56,9 +55,8 @@ export default async function ReceiptPage({
   // page with an error on it — it is a page that does not exist.
   if (!o || !canPrintReceipt(o.status)) notFound();
 
-  // Only written at the door, so absent on every slip printed to pack with
-  // and present on one reprinted afterwards.
-  const proof = await loadDeliveryProof(db, orderId);
+  // Only where a pharmacist wrote it for the driver; see notesForDriver.
+  const driverNotes = notesForDriver(o.source, o.allergies);
 
   return (
     <>
@@ -80,7 +78,7 @@ export default async function ReceiptPage({
         cashToCollect={o.cash_to_collect != null ? Number(o.cash_to_collect) : null}
         collectPrescription={o.collect_prescription}
         deliveryNotes={o.delivery_notes}
-        driverNote={proof?.note ?? null}
+        notesForDriver={driverNotes}
       />
     </>
   );

@@ -13,7 +13,7 @@ export type DeliverySlipProps = {
   cashToCollect: number | null;
   collectPrescription: boolean;
   deliveryNotes: string | null;
-  driverNote: string | null;
+  notesForDriver: string | null;
 };
 
 /**
@@ -27,10 +27,14 @@ export type DeliverySlipProps = {
  * and "controlled substance" is not a line to lose in the toner. Only the
  * lines that apply are printed: a list of four with three of them crossed
  * out is a list nobody reads to the end.
+ *
+ * Nothing the driver wrote appears here. Their note is written at the door,
+ * long after this paper went into the bag, and a slip reprinted afterwards
+ * is the same slip — not a delivery record.
  */
 export function DeliverySlip({
   shop, orderId, dateIso, bagNumber, patientName, patientPhone, patientAddress,
-  requiresRefrigeration, hasNarcotics, cashToCollect, collectPrescription, deliveryNotes, driverNote,
+  requiresRefrigeration, hasNarcotics, cashToCollect, collectPrescription, deliveryNotes, notesForDriver,
 }: DeliverySlipProps) {
   const handling = [
     requiresRefrigeration ? "COLD STORAGE — keep refrigerated" : null,
@@ -76,10 +80,10 @@ export function DeliverySlip({
         </section>
       ) : null}
 
-      {driverNote ? (
+      {notesForDriver ? (
         <section>
-          <h2>Driver&#39;s note</h2>
-          <p className="wrap">{driverNote}</p>
+          <h2>Notes for driver</h2>
+          <p className="wrap">{notesForDriver}</p>
         </section>
       ) : null}
     </main>
