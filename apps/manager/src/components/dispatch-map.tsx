@@ -39,10 +39,10 @@ export type DriverPin = {
   lat: number;
   lng: number;
   at: string;
-  /** Still to collect from a counter. */
-  toCollect: number;
-  /** Collected and still to deliver. */
-  toDeliver: number;
+  /** Counters they still have to call at. One per pharmacy, not per parcel. */
+  activePickups: number;
+  /** Parcels assigned and not yet delivered, collected or not. */
+  activeDeliveries: number;
 };
 
 /** The four things a dispatcher can show or hide. */
@@ -218,11 +218,10 @@ export function DispatchMap({
           `<p style="margin:0;color:${stale ? "#a1a1aa" : "#52525b"}">Last seen ${esc(timeAgo(d.at))}${
             stale ? " — may have moved" : ""
           }</p>`,
-          // What is left, not what was ever theirs: a collected parcel
-          // stops counting as a pickup, a delivered one stops counting at
-          // all. Short because a dispatcher reads it at a glance.
-          d.toCollect + d.toDeliver > 0
-            ? `<p style="margin:6px 0 0;font-weight:500;color:#52525b">${d.toCollect}P · ${d.toDeliver}D</p>`
+          // What is left, not what was ever theirs: stops to collect
+          // from, and parcels still to hand over.
+          d.activeDeliveries > 0
+            ? `<p style="margin:6px 0 0;font-weight:500;color:#52525b">${d.activePickups}P · ${d.activeDeliveries}D</p>`
             : `<p style="margin:6px 0 0;color:#a1a1aa">Nothing outstanding</p>`,
         ].filter(Boolean).join("");
 
