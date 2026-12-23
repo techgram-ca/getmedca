@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, canPrintReceipt, pharmacyCanModify, pricingLock } from "./state-machine.ts";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, canPrintReceipt, pharmacyCanModify, pricingNote } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -167,32 +167,35 @@ test("cancelled stays an escalation status, so a failure elsewhere still raises 
   assert.ok(ESCALATION_STATUSES.includes("failed"));
 });
 
-// What stops the delivery price changing, and what to say about it.
+// What to say before the delivery price is changed. Never whether it may be.
 
-test("a price can still be set while the order is waiting on a driver", () => {
-  assert.equal(pricingLock("accepted"), null);
-  assert.equal(pricingLock("ready_for_delivery"), null);
-  assert.equal(pricingLock("assigned"), null);
+test("nothing to say while the order is still waiting on a driver", () => {
+  assert.equal(pricingNote("accepted"), null);
+  assert.equal(pricingNote("ready_for_delivery"), null);
+  assert.equal(pricingNote("assigned"), null);
 });
 
-test("once a driver has it, the price is what the drive happened at", () => {
-  assert.equal(pricingLock("picked_up"), "collected");
-  assert.equal(pricingLock("out_for_delivery"), "collected");
-  assert.equal(pricingLock("delivered"), "collected");
-  // Collected, driven, and brought back: the drive still happened.
-  assert.equal(pricingLock("failed"), "collected");
+test("once it is billed, a new price rewrites an invoice", () => {
+  assert.equal(pricingNote("delivered"), "billed");
+  // Collected, driven, and brought back: that attempt was billed too.
+  assert.equal(pricingNote("failed"), "billed");
+});
+
+test("in the van, but nothing billed from it yet", () => {
+  assert.equal(pricingNote("picked_up"), "collected");
+  assert.equal(pricingNote("out_for_delivery"), "collected");
 });
 
 test("an order no driver ever touched is not 'collected'", () => {
-  // The bug this replaces: every locked status claimed a driver had
+  // The bug this inherits a fix for: every status once claimed a driver had
   // collected the order, including ones that never left the pharmacy.
-  assert.equal(pricingLock("cancelled"), "undelivered");
-  assert.equal(pricingLock("rejected"), "undelivered");
-  assert.equal(pricingLock("timed_out"), "undelivered");
+  assert.equal(pricingNote("cancelled"), "unbilled");
+  assert.equal(pricingNote("rejected"), "unbilled");
+  assert.equal(pricingNote("timed_out"), "unbilled");
 });
 
-test("before a pharmacy accepts it, the price is not an admin's to change", () => {
-  assert.equal(pricingLock("pending"), "unaccepted");
+test("before a pharmacy accepts it there is nothing to bill", () => {
+  assert.equal(pricingNote("pending"), "unaccepted");
 });
 
 // When a delivery slip is worth printing.

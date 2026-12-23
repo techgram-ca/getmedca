@@ -5,7 +5,7 @@ import { businessDay, formatCurrency, orderTypeLabel, shortId, startOfBusinessDa
 import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { resolveCollection, type CollectionAnswers } from "./collection";
 import { logOrderEvent } from "./events";
-import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration } from "./charges";
+import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration, repriceOrderCharges } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
 import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
@@ -13,7 +13,7 @@ import { dispatchPush } from "../notifications/dispatch-push";
 import { savePatient } from "../patients";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
-import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, PRICEABLE_STATUSES, TRANSITIONS, canTransition, cancellationEscalates, type Actor, type OrderAction } from "./state-machine";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, cancellationEscalates, type Actor, type OrderAction } from "./state-machine";
 
 type Ctx = { db?: ServiceClient };
 
@@ -724,13 +724,18 @@ export async function priceOrder(db: ServiceClient, orderId: string): Promise<Or
  *
  * The resolved price is snapshotted immediately, so later pricing changes never
  * reprice an order that has already been quoted.
+ *
+ * Allowed at any status. It used to be refused once the driver had the
+ * parcel, which assumed the only reason to set a zone was to quote one —
+ * but the commoner reason is that the wrong one was picked, and that does
+ * not stop being true when the van pulls away. Anything already billed is
+ * brought into line with the new price, so a correction after delivery
+ * reaches the pharmacy's invoice instead of leaving two numbers that
+ * disagree.
  */
 export async function setDeliveryZone(orderId: string, input: DeliveryZoneInput, adminId: string, ctx: Ctx = {}) {
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
-  if (!PRICEABLE_STATUSES.includes(order.status)) {
-    throw new AppError("The delivery zone can only be set before the driver picks the order up", 409);
-  }
 
   let price: number;
   if (input.zone === REMOTE_ZONE) {
@@ -770,7 +775,20 @@ export async function setDeliveryZone(orderId: string, input: DeliveryZoneInput,
     .select("*")
     .single();
   if (error) throw error;
-  await logEvent(db, order, "set_delivery_zone", null, "admin", adminId, `${zoneLabel(input.zone)} · ${formatCurrency(price)}`);
+
+  // Billing is derived from order_charges, so a corrected zone only reaches
+  // the invoice if the rows already raised against this order follow it.
+  const repriced = await repriceOrderCharges(db, data);
+
+  await logEvent(
+    db,
+    order,
+    "set_delivery_zone",
+    null,
+    "admin",
+    adminId,
+    `${zoneLabel(input.zone)} · ${formatCurrency(price)}${repriced > 0 ? ` · ${repriced} charge${repriced === 1 ? "" : "s"} repriced` : ""}`,
+  );
   return data;
 }
 

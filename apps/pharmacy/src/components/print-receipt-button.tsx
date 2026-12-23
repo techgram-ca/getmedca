@@ -11,6 +11,26 @@ const FRAME_ID = "delivery-slip-frame";
 const GIVE_UP_MS = 20_000;
 
 /**
+ * How long to let a cancelled print wind down before starting the next.
+ *
+ * Printing again the instant the last dialog closed gave a sheet with the
+ * browser's own header and footer and nothing in between. Chrome is still
+ * tearing down the previous print context, and the new frame is printed
+ * before it has rendered into it.
+ */
+const SETTLE_MS = 250;
+
+/**
+ * Off the screen, but a real page in size.
+ *
+ * It used to be nothing by nothing with visibility:hidden, which is the
+ * other half of the blank sheet: a frame with no layout box has nothing to
+ * give the printer. Fixed and far to the left is out of sight without being
+ * un-rendered, and does not scroll the page it sits in.
+ */
+const FRAME_STYLE = "position:fixed;left:-10000px;top:0;width:816px;height:1056px;border:0";
+
+/**
  * Prints the delivery slip without leaving the orders list.
  *
  * The slip is rendered into a hidden frame and printed from there, so the
@@ -34,12 +54,13 @@ export function PrintReceiptButton({ orderId }: { orderId: string }) {
     // The previous slip's frame is dropped here, at the start of the next
     // print, rather than on a timer after the last one: a timer that fires
     // while the dialog is still open cancels the print in some browsers.
-    document.getElementById(FRAME_ID)?.remove();
+    const previous = document.getElementById(FRAME_ID);
+    previous?.remove();
 
     const frame = document.createElement("iframe");
     frame.id = FRAME_ID;
     frame.setAttribute("aria-hidden", "true");
-    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    frame.style.cssText = FRAME_STYLE;
 
     let done = false;
     const giveUp = (message: string) => {
@@ -93,8 +114,14 @@ export function PrintReceiptButton({ orderId }: { orderId: string }) {
 
     frame.onerror = () => giveUp("Could not load the delivery slip");
 
-    frame.src = url;
-    document.body.appendChild(frame);
+    // Straight in when nothing was printing; after a pause when something
+    // was, so the last print is finished with before this one starts.
+    const begin = () => {
+      frame.src = url;
+      document.body.appendChild(frame);
+    };
+    if (previous) setTimeout(begin, SETTLE_MS);
+    else begin();
   };
 
   return (
