@@ -1,7 +1,7 @@
 import { requireManager } from "@getmed/core/auth";
 import { formatCurrency } from "@getmed/core/format";
 import { DispatchMap, type DriverPin, type MapPoint } from "@/components/dispatch-map";
-import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
+import { IN_CAR_STATUSES, IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +65,7 @@ export default async function MapPage() {
       address: p.address,
       driverName: null,
       status: null,
+      patientName: null,
       parcelCount: p.count,
       orderId: null,
       bagNumber: null,
@@ -84,6 +85,7 @@ export default async function MapPage() {
         driverName: r.driver_name,
         status: r.status,
         parcelCount: 0,
+        patientName: r.patient_name,
         orderId: r.id,
         bagNumber: r.bag_number,
         handling: {
@@ -99,13 +101,16 @@ export default async function MapPage() {
   // a map a dispatcher is working from would be worse than saying so.
   const missing = (rows ?? []).filter((r) => r.delivery_lat == null || r.delivery_lng == null).length;
 
-  // What each driver is carrying, so the pin answers "can they take another"
-  // as well as "where are they".
-  const load = new Map<string, number>();
+  // What each driver still has to do, so the pin answers "can they take
+  // another" as well as "where are they". Split by where the parcel is,
+  // because a counter full of orders they have not reached is a different
+  // thing from a van full of them. Anything delivered has left both.
+  const leftToCollect = new Map<string, number>();
+  const leftToDeliver = new Map<string, number>();
   for (const r of rows ?? []) {
-    if (r.assigned_driver_id && IN_FLIGHT_STATUSES.includes(r.status)) {
-      load.set(r.assigned_driver_id, (load.get(r.assigned_driver_id) ?? 0) + 1);
-    }
+    if (!r.assigned_driver_id) continue;
+    const bucket = r.status === "assigned" ? leftToCollect : IN_CAR_STATUSES.includes(r.status) ? leftToDeliver : null;
+    if (bucket) bucket.set(r.assigned_driver_id, (bucket.get(r.assigned_driver_id) ?? 0) + 1);
   }
 
   const drivers: DriverPin[] = (driverRows ?? [])
@@ -116,8 +121,8 @@ export default async function MapPage() {
       lat: d.last_lat!,
       lng: d.last_lng!,
       at: d.last_location_at!,
-      accuracyM: d.last_location_accuracy_m,
-      load: load.get(d.id) ?? 0,
+      toCollect: leftToCollect.get(d.id) ?? 0,
+      toDeliver: leftToDeliver.get(d.id) ?? 0,
     }));
 
   return (

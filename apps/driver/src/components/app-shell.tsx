@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { History, Map, Menu, Package, Route, Settings, X } from "lucide-react";
 import { Logo, NavProgress, PullToRefresh, RefreshButton, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
@@ -38,6 +38,30 @@ export function AppShell({
   const router = useRouter();
   const [refreshing, startTransition] = useTransition();
 
+  // The shell measures its own chrome and publishes it, so a page that has
+  // to fill what is left — the map — works from a number rather than a
+  // guess. The same guess was wrong here as in dispatch: it counted on the
+  // phone's safe-area insets making up the difference, which they do on an
+  // iPhone and do not on Android, where the map came up short.
+  const shell = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = shell.current;
+    const top = header.current;
+    const bottom = bar.current;
+    if (!root || !top || !bottom) return;
+    const apply = () => {
+      root.style.setProperty("--chrome-top", `${top.offsetHeight}px`);
+      root.style.setProperty("--chrome-bottom", `${bottom.offsetHeight}px`);
+    };
+    apply();
+    const watch = new ResizeObserver(apply);
+    watch.observe(top);
+    watch.observe(bottom);
+    return () => watch.disconnect();
+  }, []);
+
   // The menu remembers which page it was opened on rather than being closed
   // by an effect, so any navigation closes it — a back swipe included — and
   // the driver never lands on a page hidden behind a sheet.
@@ -50,7 +74,7 @@ export function AppShell({
   const refresh = () => startTransition(() => router.refresh());
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-lg flex-col">
+    <div ref={shell} className="mx-auto flex min-h-screen max-w-lg flex-col">
       <NavProgress pathname={pathname} />
       {open ? (
         <button
@@ -66,7 +90,7 @@ export function AppShell({
           3.5rem, which was wrong on any phone whose notch made the bar
           taller than that. */}
       <div className="sticky top-0 z-30">
-        <header className="flex items-center justify-between border-b border-ink-200 bg-white/90 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur">
+        <header ref={header} className="flex items-center justify-between border-b border-ink-200 bg-white/90 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur">
           <button
             type="button"
             aria-label="Menu"
@@ -106,11 +130,12 @@ export function AppShell({
 
       {/* Clears the bottom bar, which is as tall as its own content plus
           whatever the phone reserves under it. */}
-      <main className="flex-1 px-4 py-4 pb-[max(6rem,calc(5rem+env(safe-area-inset-bottom)))]">
+      <main className="flex-1 px-4 py-4 pb-[var(--chrome-bottom,max(6rem,calc(5rem+env(safe-area-inset-bottom))))]">
         <PullToRefresh onRefresh={refresh} refreshing={refreshing}>{children}</PullToRefresh>
       </main>
 
       <nav
+        ref={bar}
         className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white pb-[env(safe-area-inset-bottom)]"
         aria-label="Driver app"
       >

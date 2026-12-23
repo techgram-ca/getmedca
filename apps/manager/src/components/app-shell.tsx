@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useEffect, useRef, useTransition } from "react";
 import { ClipboardList, Map, Settings, Truck } from "lucide-react";
 import { NavProgress, PullToRefresh, RefreshButton, cn } from "@getmed/ui";
 
@@ -34,10 +34,39 @@ export function AppShell({
   // indicator spins off its pending flag rather than off the call returning.
   const [refreshing, startTransition] = useTransition();
   const refresh = () => startTransition(() => router.refresh());
+
+  // The shell measures its own chrome and publishes it. A page that has to
+  // fill what is left — the map — then has an exact number instead of a
+  // guess at how tall a header and a bottom bar are. The guess was wrong
+  // by the phone's safe-area insets: on an iPhone they happened to make up
+  // the difference, and on Android, where they are zero, the map came up
+  // short and left a white band under it.
+  const shell = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = shell.current;
+    const top = header.current;
+    const bottom = bar.current;
+    if (!root || !top || !bottom) return;
+    const apply = () => {
+      root.style.setProperty("--chrome-top", `${top.offsetHeight}px`);
+      root.style.setProperty("--chrome-bottom", `${bottom.offsetHeight}px`);
+    };
+    apply();
+    // Re-measured rather than read once: a rotated phone, a longer name
+    // wrapping the header onto a second line, a browser bar that hides on
+    // scroll — each changes it.
+    const watch = new ResizeObserver(apply);
+    watch.observe(top);
+    watch.observe(bottom);
+    return () => watch.disconnect();
+  }, []);
+
   return (
-    <div className="flex min-h-screen flex-col">
+    <div ref={shell} className="flex min-h-screen flex-col">
       <NavProgress pathname={pathname} />
-      <header className="sticky top-0 z-20 bg-brand-600 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
+      <header ref={header} className="sticky top-0 z-20 bg-brand-600 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs/4 text-white/70">GetMed Dispatch</p>
@@ -56,11 +85,14 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="flex-1 pb-[max(5rem,calc(4.5rem+env(safe-area-inset-bottom)))]">
+      {/* Clears the bottom bar. The fallback is only for the first paint,
+          before the bar has been measured. */}
+      <main className="flex-1 pb-[var(--chrome-bottom,max(5rem,calc(4.5rem+env(safe-area-inset-bottom))))]">
         <PullToRefresh onRefresh={refresh} refreshing={refreshing}>{children}</PullToRefresh>
       </main>
 
       <nav
+        ref={bar}
         aria-label="Sections"
         className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-200 bg-white pb-[env(safe-area-inset-bottom)]"
       >
