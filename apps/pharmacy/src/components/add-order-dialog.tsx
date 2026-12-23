@@ -27,7 +27,7 @@ type Row = {
   addressText: string;
   address: AddressValue | null;
   deliveryNotes: string;
-  allergies: string;
+  driverNotes: string;
   consentConfirmed: boolean;
   requiresRefrigeration: boolean;
   hasNarcotics: boolean;
@@ -38,7 +38,7 @@ type Row = {
 let nextKey = 1;
 const blank = (): Row => ({
   key: nextKey++, patient: null, orderType: "new", patientName: "", patientPhone: "", patientDob: "", scheduledFor: "", collectPrescription: false, addressText: "", address: null,
-  deliveryNotes: "", allergies: "", consentConfirmed: false,
+  deliveryNotes: "", driverNotes: "", consentConfirmed: false,
   requiresRefrigeration: false, hasNarcotics: false, cashToCollect: "",
 });
 
@@ -103,7 +103,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
           collectPrescription: row.collectPrescription,
           deliveryAddress: { line: row.address?.line ?? row.addressText, city: row.address?.city ?? null, postalCode: row.address?.postalCode ?? null, lat: row.address?.lat ?? null, lng: row.address?.lng ?? null },
           deliveryNotes: row.deliveryNotes,
-          allergies: row.allergies,
+          driverNotes: row.driverNotes,
           consentConfirmed: row.consentConfirmed,
           requiresRefrigeration: row.requiresRefrigeration,
           hasNarcotics: row.hasNarcotics,
@@ -257,7 +257,7 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                       <Textarea id={`notes-${row.key}`} rows={3} placeholder="Unit, buzzer, drop-off instructions" value={row.deliveryNotes} onChange={(e) => update(i, { deliveryNotes: e.target.value })} />
                     </Field>
                     <Field label="Notes for driver" htmlFor={`all-${row.key}`} optional>
-                      <Textarea id={`all-${row.key}`} rows={3} placeholder="Anything the driver should know at the door" value={row.allergies} onChange={(e) => update(i, { allergies: e.target.value })} />
+                      <Textarea id={`all-${row.key}`} rows={3} placeholder="Anything the driver should know at the door" value={row.driverNotes} onChange={(e) => update(i, { driverNotes: e.target.value })} />
                     </Field>
                     <div className="sm:col-span-2">
                       <HandlingFields

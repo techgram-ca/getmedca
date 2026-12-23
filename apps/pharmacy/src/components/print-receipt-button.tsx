@@ -4,6 +4,9 @@ import { useState } from "react";
 import { Printer } from "lucide-react";
 import { Button, toast } from "@getmed/ui";
 
+/** Only ever one slip frame in the document, however often Print is used. */
+const FRAME_ID = "delivery-slip-frame";
+
 /**
  * Prints the delivery slip without leaving the orders list.
  *
@@ -24,42 +27,52 @@ export function PrintReceiptButton({ orderId }: { orderId: string }) {
 
   const print = () => {
     setBusy(true);
+
+    // The previous slip's frame is dropped here, at the start of the next
+    // print, rather than on a timer after the last one: a timer that fires
+    // while the dialog is still open cancels the print in some browsers.
+    document.getElementById(FRAME_ID)?.remove();
+
     const frame = document.createElement("iframe");
+    frame.id = FRAME_ID;
     frame.setAttribute("aria-hidden", "true");
     frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
 
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
+    // Nothing below fires if the slip never arrives at all, and a spinner
+    // that turns for ever is worse than an error.
+    const guard = setTimeout(() => {
+      frame.remove();
       setBusy(false);
-      // Left until after the dialog closes: removing the frame while it is
-      // open cancels the print in some browsers.
-      setTimeout(() => frame.remove(), 1000);
-    };
+      toast.error("Could not load the delivery slip");
+    }, 20_000);
 
     frame.onload = () => {
+      clearTimeout(guard);
+      const w = frame.contentWindow;
       try {
-        const w = frame.contentWindow;
         if (!w) throw new Error("no frame");
-        w.addEventListener("afterprint", done, { once: true });
+        w.addEventListener("afterprint", () => frame.remove(), { once: true });
         w.focus();
         w.print();
-        // Chrome blocks here until the dialog closes; Safari does not, and
-        // does not always fire afterprint either.
-        setTimeout(done, 1500);
       } catch {
         // Printing from a frame is refused or broken: fall back to the slip
         // in its own tab, which prints itself once it has drawn.
         frame.remove();
-        setBusy(false);
         if (!window.open(`${url}?auto=1`, "_blank", "noopener")) {
           toast.error("Allow pop-ups for this site to print the slip");
         }
+      } finally {
+        // Cleared as soon as the print call returns, printed or cancelled,
+        // and never left waiting on afterprint: some browsers do not fire
+        // it, and a spinner still turning under a dialog the pharmacist has
+        // already dismissed is the worse failure. From here the dialog —
+        // or the tab — is the feedback.
+        setBusy(false);
       }
     };
 
     frame.onerror = () => {
+      clearTimeout(guard);
       frame.remove();
       setBusy(false);
       toast.error("Could not load the delivery slip");

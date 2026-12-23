@@ -1,12 +1,17 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requirePharmacy } from "@getmed/core/auth";
 import { canPrintReceipt } from "@getmed/core/orders/state-machine";
-import { loadDeliveryProof } from "@getmed/core/orders";
 import { AutoPrint } from "@/components/auto-print";
 import { DeliverySlip } from "@/components/delivery-slip";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Delivery slip" };
+// The browser prints the document title in its own header when the user
+// has headers and footers switched on, so the title is the slip's running
+// head. "absolute" escapes the root layout's "%s · GetMed Pharmacy"
+// template: the paper in a patient's bag says the pharmacy's name, and the
+// corner of it should not say ours.
+export const metadata: Metadata = { title: { absolute: "Delivery slip" } };
 
 /**
  * The slip for one order.
@@ -35,7 +40,7 @@ export default async function ReceiptPage({
   const [{ data: o }, { data: shop }] = await Promise.all([
     db
       .from("orders")
-      .select("id, status, created_at, ready_at, patient_name, patient_phone, delivery_address_line, delivery_city, delivery_postal_code, delivery_notes, requires_refrigeration, has_narcotics, cash_to_collect, collect_prescription, bag_number")
+      .select("id, status, created_at, ready_at, patient_name, patient_phone, delivery_address_line, delivery_city, delivery_postal_code, delivery_notes, driver_notes, requires_refrigeration, has_narcotics, cash_to_collect, collect_prescription, bag_number")
       .eq("id", orderId)
       .eq("pharmacy_id", pharmacy.id)
       .maybeSingle(),
@@ -49,10 +54,6 @@ export default async function ReceiptPage({
   // Another pharmacy's order, or one with no bag behind it yet, is not a
   // page with an error on it — it is a page that does not exist.
   if (!o || !canPrintReceipt(o.status)) notFound();
-
-  // Only written at the door, so absent on every slip printed to pack with
-  // and present on one reprinted afterwards.
-  const proof = await loadDeliveryProof(db, orderId);
 
   return (
     <>
@@ -74,7 +75,7 @@ export default async function ReceiptPage({
         cashToCollect={o.cash_to_collect != null ? Number(o.cash_to_collect) : null}
         collectPrescription={o.collect_prescription}
         deliveryNotes={o.delivery_notes}
-        driverNote={proof?.note ?? null}
+        notesForDriver={o.driver_notes}
       />
     </>
   );

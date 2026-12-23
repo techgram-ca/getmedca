@@ -76,7 +76,7 @@ export async function createManualOrdersAction(input: unknown): Promise<ManualOr
         patientDob: row.patientDob || null,
         deliveryAddress: row.deliveryAddress,
         deliveryNotes: row.deliveryNotes || null,
-        allergies: row.allergies || null,
+        driverNotes: row.driverNotes || null,
         scheduledFor: row.scheduledFor || null,
         // These were collected by the form, validated, and then left out of
         // this call — so a pharmacy ticking "keep refrigerated" on a manual

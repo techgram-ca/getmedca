@@ -349,6 +349,8 @@ export type OrderRow = {
   delivery_route_avoids_tolls: boolean | null;
   delivery_route_computed_at: string | null;
   allergies: string | null;
+  /** What the pharmacy wants the driver to know at the door; printed on the delivery slip. */
+  driver_notes: string | null;
   prescription_file_path: string | null;
   insurance_provider: string | null;
   insurance_member_id: string | null;
