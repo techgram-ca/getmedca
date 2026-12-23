@@ -275,7 +275,10 @@ export function DispatchMap({
         </div>
       ) : (
         <>
-          <div ref={holder} className="h-[calc(100vh-13rem)] w-full" />
+          <div
+            ref={holder}
+            className="h-[calc(100dvh-var(--chrome-top,4rem)-var(--chrome-bottom,5rem))] w-full"
+          />
           {/* The key doubles as the filter: a dispatcher planning the next
               pickup wants the pickups and the drivers and nothing else, and
               reading a key only to then squint past what it names is the

@@ -319,7 +319,7 @@ export function DriverMap({
     <div className="relative -mx-4">
       <div
         ref={holder}
-        className="h-[calc(100dvh-11rem-env(safe-area-inset-top))] w-full [&_.mapboxgl-ctrl-top-right]:mt-10"
+        className="h-[calc(100dvh-var(--chrome-top,3.5rem)-var(--chrome-bottom,6rem)-1rem)] w-full [&_.mapboxgl-ctrl-top-right]:mt-10"
       />
       <div className="pointer-events-none absolute left-3 top-12 rounded-xl bg-white/95 px-3 py-2 text-[11px] font-medium shadow-card">
         <p className="flex items-center gap-1.5"><span className="inline-block size-3 rounded-sm bg-accent-500" /> Pickup</p>
