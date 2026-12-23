@@ -7,6 +7,9 @@ import { Button, toast } from "@getmed/ui";
 /** Only ever one slip frame in the document, however often Print is used. */
 const FRAME_ID = "delivery-slip-frame";
 
+/** Long enough for a slow connection, short enough not to spin for ever. */
+const GIVE_UP_MS = 20_000;
+
 /**
  * Prints the delivery slip without leaving the orders list.
  *
@@ -38,45 +41,57 @@ export function PrintReceiptButton({ orderId }: { orderId: string }) {
     frame.setAttribute("aria-hidden", "true");
     frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
 
-    // Nothing below fires if the slip never arrives at all, and a spinner
-    // that turns for ever is worse than an error.
-    const guard = setTimeout(() => {
+    let done = false;
+    const giveUp = (message: string) => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
       frame.remove();
       setBusy(false);
-      toast.error("Could not load the delivery slip");
-    }, 20_000);
+      toast.error(message);
+    };
+    const guard = setTimeout(() => giveUp("Could not load the delivery slip"), GIVE_UP_MS);
 
-    frame.onload = () => {
+    const send = () => {
+      if (done) return;
+      done = true;
       clearTimeout(guard);
       const w = frame.contentWindow;
       try {
         if (!w) throw new Error("no frame");
         w.addEventListener("afterprint", () => frame.remove(), { once: true });
         w.focus();
-        w.print();
+        // Chrome blocks here until the dialog is dismissed, so the button has
+        // to be back to normal BEFORE the call, not after it — and React has
+        // to have painted that, which is what the two frames below buy. Done
+        // the obvious way round, the spinner turns under the open dialog for
+        // as long as the pharmacist takes to read it.
+        setBusy(false);
+        requestAnimationFrame(() => requestAnimationFrame(() => w.print()));
       } catch {
         // Printing from a frame is refused or broken: fall back to the slip
         // in its own tab, which prints itself once it has drawn.
         frame.remove();
+        setBusy(false);
         if (!window.open(`${url}?auto=1`, "_blank", "noopener")) {
           toast.error("Allow pop-ups for this site to print the slip");
         }
-      } finally {
-        // Cleared as soon as the print call returns, printed or cancelled,
-        // and never left waiting on afterprint: some browsers do not fire
-        // it, and a spinner still turning under a dialog the pharmacist has
-        // already dismissed is the worse failure. From here the dialog —
-        // or the tab — is the feedback.
-        setBusy(false);
       }
     };
 
-    frame.onerror = () => {
-      clearTimeout(guard);
-      frame.remove();
-      setBusy(false);
-      toast.error("Could not load the delivery slip");
+    // `load` fires when the document arrives, which for a streamed React page
+    // is the empty shell — print then and the paper says "Loading…". The slip
+    // itself is the signal worth waiting for.
+    frame.onload = () => {
+      const ready = () => {
+        if (done) return;
+        if (frame.contentDocument?.querySelector(".slip")) send();
+        else setTimeout(ready, 50);
+      };
+      ready();
     };
+
+    frame.onerror = () => giveUp("Could not load the delivery slip");
 
     frame.src = url;
     document.body.appendChild(frame);
