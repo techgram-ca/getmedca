@@ -125,28 +125,26 @@ export function canPrintReceipt(status: OrderStatus): boolean {
   return RECEIPT_STATUSES.includes(status);
 }
 
-/** Statuses at which an admin may still set or change the delivery zone. */
-export const PRICEABLE_STATUSES: readonly OrderStatus[] = ["accepted", "ready_for_delivery", "assigned"];
-
 /**
- * Why the zone and price can no longer be changed, or null while they can.
+ * What an admin should know before changing an order's delivery zone.
  *
- * Three different reasons were being reported as one, and the one chosen
- * said a driver had collected the order. On a cancelled order that is
- * simply untrue — nobody ever picked it up — and an admin reading it has to
- * decide whether to believe the screen or the status badge beside it.
+ * Not a lock. The zone can be corrected at any point in an order's life,
+ * because the reason to correct it — somebody picked the wrong one — does
+ * not expire when the driver picks the parcel up. What changes with the
+ * status is the consequence, and that is worth saying out loud: on a
+ * delivered order the charge has already been raised, so a new price
+ * rewrites what the pharmacy is invoiced.
  */
-export type PricingLock = "collected" | "undelivered" | "unaccepted" | null;
+export type PricingNote = "billed" | "collected" | "unbilled" | "unaccepted" | null;
 
-export function pricingLock(status: OrderStatus): PricingLock {
-  if (PRICEABLE_STATUSES.includes(status)) return null;
-  // Nothing left the pharmacy, so there is no delivery to price.
-  if (status === "cancelled" || status === "rejected" || status === "timed_out") return "undelivered";
-  // Priced on arrival, but not an admin's to adjust until somebody accepts it.
+export function pricingNote(status: OrderStatus): PricingNote {
+  if (status === "delivered" || status === "failed") return "billed";
+  if (status === "picked_up" || status === "out_for_delivery") return "collected";
+  if (status === "cancelled" || status === "rejected" || status === "timed_out") return "unbilled";
   if (status === "pending") return "unaccepted";
-  // Picked up, on its way, delivered, or failed after collection: the drive
-  // happened, so the figure it happened at is the figure.
-  return "collected";
+  // accepted, ready_for_delivery, assigned: nothing has happened that a
+  // change to the price would disturb.
+  return null;
 }
 
 export function canTransition(action: OrderAction, from: OrderStatus, actor: Actor): boolean {
