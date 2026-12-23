@@ -15,6 +15,10 @@ import { redactAnalyticsPath, type PathRedaction } from "@getmed/core/analytics"
  * one page here that anybody can reach.
  */
 const REDACTIONS: PathRedaction[] = [
+  // The delivery slip is loaded into a hidden frame to be printed, so every
+  // print would otherwise report a page view for a page nobody visited —
+  // and the busiest pharmacy would look like its traffic was all paper.
+  { prefix: "/print", as: null },
   // /u/<token> is the unsubscribe link out of a pitch email, and the token
   // is the whole of its authority: whoever holds it can unsubscribe that
   // pharmacy. The count of people who opened the page is worth keeping; the

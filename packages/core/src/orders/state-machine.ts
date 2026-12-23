@@ -108,6 +108,23 @@ export function cancellationEscalates(source: OrderSource): boolean {
   return source !== "manual";
 }
 
+/**
+ * Statuses at which a delivery slip is worth printing.
+ *
+ * From the moment the bag is packed. Before that the pharmacy has not been
+ * asked whether it is cold, controlled, or carrying money to collect, so a
+ * slip printed then would be silent about exactly the things it exists to
+ * say. An order that never got that far — rejected, cancelled, timed out —
+ * has no bag to put one in.
+ */
+export const RECEIPT_STATUSES: readonly OrderStatus[] = [
+  "ready_for_delivery", "assigned", "picked_up", "out_for_delivery", "delivered", "failed",
+];
+
+export function canPrintReceipt(status: OrderStatus): boolean {
+  return RECEIPT_STATUSES.includes(status);
+}
+
 /** Statuses at which an admin may still set or change the delivery zone. */
 export const PRICEABLE_STATUSES: readonly OrderStatus[] = ["accepted", "ready_for_delivery", "assigned"];
 
