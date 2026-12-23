@@ -60,6 +60,12 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
           <p className="mt-1 text-xs font-medium uppercase tracking-wide text-ink-500">{o.patient_name}</p>
           <HandlingBadges className="mt-3" handling={handling} />
           {o.delivery_notes ? <p className="mt-2 rounded-lg bg-accent-50 px-3 py-2 text-sm text-accent-800">{o.delivery_notes}</p> : null}
+          {o.driver_notes ? (
+            <p className="mt-2 rounded-lg bg-accent-50 px-3 py-2 text-sm text-accent-800">
+              <span className="block text-[11px] font-semibold uppercase tracking-wide text-accent-700">From the pharmacy</span>
+              {o.driver_notes}
+            </p>
+          ) : null}
           <div className="mt-3 flex gap-2">
             <Button asChild size="sm" variant="outline" className="flex-1"><a href={directionsUrl(deliveryAddr, o.delivery_lat, o.delivery_lng)} target="_blank" rel="noreferrer"><Navigation /> Navigate</a></Button>
             <Button asChild size="sm" variant="outline" className="flex-1"><a href={`tel:${o.patient_phone}`}><Phone /> Call patient</a></Button>

@@ -37,6 +37,7 @@ export default async function OrdersPage() {
     patientName: o.patient_name,
     address: [o.delivery_address_line, o.delivery_city, o.delivery_postal_code].filter(Boolean).join(", "),
     notes: o.delivery_notes,
+    driverNotes: o.driver_notes,
     bagNumber: o.bag_number,
     status: o.status,
     pharmacyName: o.pharmacy_name,

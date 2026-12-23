@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, pharmacyCanModify, pricingLock } from "./state-machine.ts";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, canPrintReceipt, pharmacyCanModify, pricingLock } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -193,4 +193,29 @@ test("an order no driver ever touched is not 'collected'", () => {
 
 test("before a pharmacy accepts it, the price is not an admin's to change", () => {
   assert.equal(pricingLock("pending"), "unaccepted");
+});
+
+// When a delivery slip is worth printing.
+
+test("the slip is offered from the moment the bag is packed", () => {
+  assert.equal(canPrintReceipt("ready_for_delivery"), true);
+  assert.equal(canPrintReceipt("assigned"), true);
+  assert.equal(canPrintReceipt("out_for_delivery"), true);
+  // Reprinting a delivered order's slip is still useful: the driver's note
+  // is on it, and that is only written at the door.
+  assert.equal(canPrintReceipt("delivered"), true);
+  assert.equal(canPrintReceipt("failed"), true);
+});
+
+test("not before the pharmacy has been asked about cold, controlled and cash", () => {
+  // Those answers are written when the order is marked ready, and a slip
+  // silent about them is worse than no slip.
+  assert.equal(canPrintReceipt("pending"), false);
+  assert.equal(canPrintReceipt("accepted"), false);
+});
+
+test("nothing that never became a parcel", () => {
+  assert.equal(canPrintReceipt("rejected"), false);
+  assert.equal(canPrintReceipt("cancelled"), false);
+  assert.equal(canPrintReceipt("timed_out"), false);
 });

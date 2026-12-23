@@ -13,6 +13,7 @@ export function toStop(r: OrderDispatchRow): DispatchStop & { pharmacy: Dispatch
     city: r.delivery_city,
     postalCode: r.delivery_postal_code,
     notes: r.delivery_notes,
+    driverNotes: r.driver_notes,
     zone: r.delivery_type,
     status: r.status,
     lat: r.delivery_lat,

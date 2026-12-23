@@ -19,7 +19,8 @@ export const manualOrderRowSchema = z.object({
   patientDob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").optional().or(z.literal("")),
   deliveryAddress: addressSchema,
   deliveryNotes: z.string().trim().max(1000).optional().or(z.literal("")),
-  allergies: z.string().trim().max(500).optional().or(z.literal("")),
+  /** For the driver, not about the patient. Never clinical — that is the public form's `allergies`. */
+  driverNotes: z.string().trim().max(500).optional().or(z.literal("")),
   transferFromPharmacyName: z.string().trim().max(150).optional().or(z.literal("")),
   transferFromPhone: z.string().trim().max(30).optional().or(z.literal("")),
   transferPrescriptionNumber: z.string().trim().max(60).optional().or(z.literal("")),
