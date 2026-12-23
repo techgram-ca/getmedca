@@ -131,6 +131,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
             <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
               <Row k="Address" v={[o.delivery_address_line, o.delivery_city, o.delivery_postal_code].filter(Boolean).join(", ")} />
               <Row k="Notes" v={o.delivery_notes ?? "—"} />
+              <Row k="Notes for driver" v={o.driver_notes ?? "—"} />
               <Row k="Driver" v={driver ? `${driver.name} · ${driver.phone}${driver.vehicle_make ? ` · ${[driver.vehicle_color, driver.vehicle_make, driver.vehicle_model].filter(Boolean).join(" ")}` : ""}` : "Not assigned yet"} />
               <Row
                 k="Delivery cost"

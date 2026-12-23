@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, canPrintReceipt, notesForDriver, pharmacyCanModify, pricingLock } from "./state-machine.ts";
+import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, availableActions, canTransition, cancellationEscalates, canPrintReceipt, pharmacyCanModify, pricingLock } from "./state-machine.ts";
 
 test("pharmacy can accept/reject only from pending", () => {
   assert.equal(canTransition("accept", "pending", "pharmacy"), true);
@@ -218,21 +218,4 @@ test("nothing that never became a parcel", () => {
   assert.equal(canPrintReceipt("rejected"), false);
   assert.equal(canPrintReceipt("cancelled"), false);
   assert.equal(canPrintReceipt("timed_out"), false);
-});
-
-// Which orders may print a note to the driver.
-
-test("a pharmacist's note for the driver goes on the slip", () => {
-  assert.equal(notesForDriver("manual", "Two bags, both go together"), "Two bags, both go together");
-  assert.equal(notesForDriver("staff", "Knock loudly"), "Knock loudly");
-});
-
-test("a patient's allergies never reach the paper in their bag", () => {
-  // The public order form writes "Allergies or notes" into the same column.
-  assert.equal(notesForDriver("online", "Penicillin, sulfa drugs"), null);
-});
-
-test("an empty note is nothing to print either way", () => {
-  assert.equal(notesForDriver("manual", null), null);
-  assert.equal(notesForDriver("online", null), null);
 });

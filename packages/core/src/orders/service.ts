@@ -261,7 +261,8 @@ export type ManualOrderInput = {
   patientDob?: string | null;
   deliveryAddress: { line: string; city?: string | null; postalCode?: string | null; lat?: number | null; lng?: number | null };
   deliveryNotes?: string | null;
-  allergies?: string | null;
+  /** For the driver, not about the patient; printed on the delivery slip. */
+  driverNotes?: string | null;
   transferFromPharmacyName?: string | null;
   transferFromPhone?: string | null;
   transferPrescriptionNumber?: string | null;
@@ -347,7 +348,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       delivery_postal_code: a.postalCode ?? null,
       delivery_location: a.lat != null && a.lng != null ? `SRID=4326;POINT(${a.lng} ${a.lat})` : null,
       delivery_notes: input.deliveryNotes || null,
-      allergies: input.allergies || null,
+      driver_notes: input.driverNotes || null,
       requires_refrigeration: input.requiresRefrigeration ?? false,
       has_narcotics: input.hasNarcotics ?? false,
       collect_prescription: input.collectPrescription ?? false,
@@ -499,7 +500,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       delivery_postal_code: a.postalCode ?? null,
       delivery_location: a.lat != null && a.lng != null ? `SRID=4326;POINT(${a.lng} ${a.lat})` : null,
       delivery_notes: input.deliveryNotes || null,
-      allergies: input.allergies || null,
+      driver_notes: input.driverNotes || null,
       requires_refrigeration: input.requiresRefrigeration ?? false,
       has_narcotics: input.hasNarcotics ?? false,
       collect_prescription: input.collectPrescription ?? false,

@@ -104,24 +104,6 @@ export const ESCALATION_STATUSES: readonly OrderStatus[] = ["rejected", "cancell
  * call that nobody needs to make, and a queue full of those is a queue the
  * real ones get lost in.
  */
-/**
- * What the `allergies` column may be printed as, for the driver.
- *
- * One column, two meanings. The pharmacy's own order form labels it "Notes
- * for driver" — anything the driver should know at the door. The patient's
- * form on the public site puts "Allergies or notes" in the same column:
- * allergies, other medications, preferred brands. That is health
- * information about the patient, and a slip stapled to a parcel and handed
- * to a driver is the last place it belongs.
- *
- * So it is read as a note to the driver only where a pharmacist wrote it as
- * one. Everywhere else it stays in the order, where the pharmacy can see
- * it, and off the paper.
- */
-export function notesForDriver(source: OrderSource, allergies: string | null): string | null {
-  return source === "online" ? null : allergies;
-}
-
 export function cancellationEscalates(source: OrderSource): boolean {
   return source !== "manual";
 }
