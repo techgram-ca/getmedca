@@ -19,8 +19,15 @@ const EVERY_MS = 90_000;
  * whether location is already allowed without asking for anything, and if
  * it is not, this stays quiet: a dialog thrown at someone the moment they
  * open an app is the fastest way to be refused for good. The route planner
- * asks in a place where the reason is obvious, and from the next app open
- * this picks up what that granted.
+ * and the map's locate button ask in places where the reason is obvious.
+ *
+ * That permission is checked on every tick rather than once at mount. It
+ * used to be read once and, if the answer was no, this never ran again:
+ * a driver who allowed location afterwards on the map was still never
+ * reported, because the layout holding this is not remounted by moving
+ * between tabs. The Permissions API's change event was supposed to cover
+ * that and does not fire dependably. Asking again costs nothing and never
+ * prompts.
  *
  * The fix asked for is deliberately coarse — wifi and cell towers rather
  * than the GPS chip. It costs a fraction of the battery on a phone that has
@@ -53,31 +60,33 @@ export function LocationBeacon() {
       );
     };
 
-    const start = () => {
-      if (!live) return;
-      send();
-      timer = setInterval(send, EVERY_MS);
-      document.addEventListener("visibilitychange", send);
+    // Already allowed? Asked every time, because the answer changes while
+    // this is mounted. Browsers without the Permissions API answer no, so
+    // nothing is sent there either rather than risking a prompt.
+    const allowed = async () => {
+      try {
+        const status = await navigator.permissions?.query({ name: "geolocation" as PermissionName });
+        return status?.state === "granted";
+      } catch {
+        return false;
+      }
     };
 
-    // Only where it has already been allowed. Browsers without the
-    // Permissions API report nothing, so nothing is started there either
-    // rather than risking a prompt.
-    navigator.permissions
-      ?.query({ name: "geolocation" as PermissionName })
-      .then((status) => {
-        if (status.state === "granted") start();
-        // Granted later, in the route planner: pick it up without a reload.
-        status.onchange = () => {
-          if (status.state === "granted" && !timer) start();
-        };
-      })
-      .catch(() => {});
+    const tick = () => {
+      if (!live || document.visibilityState !== "visible") return;
+      void allowed().then((ok) => {
+        if (ok) send();
+      });
+    };
+
+    tick();
+    timer = setInterval(tick, EVERY_MS);
+    document.addEventListener("visibilitychange", tick);
 
     return () => {
       live = false;
       if (timer) clearInterval(timer);
-      document.removeEventListener("visibilitychange", send);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, []);
 

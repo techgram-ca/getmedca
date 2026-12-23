@@ -127,11 +127,9 @@ export default async function MapPage() {
       token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
       missing={missing}
       driverNote={
-        drivers.length > 0
-          ? null
-          : driverErr
-            ? "Driver positions cannot be read on this deployment. The database is missing the location columns — run the outstanding migration."
-            : "No driver has reported a position yet. A driver appears here once they open the app with location allowed on their phone."
+        driverErr
+          ? "Driver positions cannot be read on this deployment. The database is missing the location columns — run the outstanding migration."
+          : null
       }
     />
   );
