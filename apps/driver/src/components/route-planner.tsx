@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { ArrowRight, Check, Crosshair, House, MapPin, Package, Trash2, Undo2, X } from "lucide-react";
+import { ArrowRight, Check, Crosshair, House, LocateFixed, MapPin, Package, Trash2, Undo2, X } from "lucide-react";
 import {
   AddressAutocomplete, Alert, Badge, Button, Dialog, DialogContent, toast, type AddressValue,
 } from "@getmed/ui";
+import { BUSINESS_ZONE } from "@getmed/core/format";
 import { clearRouteAction, optimize, setHomeAddress } from "@/lib/actions/route";
 
 export type PlanItemProps = {
@@ -78,6 +79,7 @@ function PlannerBody({
   const [busy, start] = useTransition();
   const [step, setStep] = useState<Step>("locating");
   const [fix, setFix] = useState<{ lat: number; lng: number } | null>(null);
+  const [fixAt, setFixAt] = useState<Date | null>(null);
   const [denied, setDenied] = useState<boolean>(() => typeof navigator !== "undefined" && !navigator.geolocation);
   const [attempt, setAttempt] = useState(0);
   const [out, setOut] = useState<Set<string>>(() => new Set(items.filter((i) => i.excluded).map((i) => i.stopKey)));
@@ -98,6 +100,7 @@ function PlannerBody({
       (pos) => {
         if (!live) return;
         setFix({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setFixAt(new Date());
         setStep("end");
       },
       () => live && setDenied(true),
@@ -190,6 +193,7 @@ function PlannerBody({
           <Locating denied={denied} onRetry={retry} onCancel={onClose} />
         ) : step === "end" ? (
           <EndStep
+            fixAt={fixAt}
             homeLabel={homeLabel}
             homeLat={homeLat}
             homeLng={homeLng}
@@ -310,8 +314,10 @@ function Locating({ denied, onRetry, onCancel }: { denied: boolean; onRetry: () 
  * day and typing it every morning is how it ends up wrong.
  */
 function EndStep({
-  homeLabel, homeLat, homeLng, currentLabel, currentLat, currentLng, busy, run, onPick,
+  fixAt, homeLabel, homeLat, homeLng, currentLabel, currentLat, currentLng, busy, run, onPick,
 }: {
+  /** When this round's starting fix was taken. */
+  fixAt: Date | null;
   homeLabel: string | null;
   homeLat: number | null;
   homeLng: number | null;
@@ -367,6 +373,19 @@ function EndStep({
 
   return (
     <div className="space-y-2">
+      {/* The phone is asked for a fresh fix every time this opens, but the
+          browser shows its own dialog only the first time ever — so from
+          then on this step passes in silence and a driver has no way of
+          telling their current position was taken at all. Say it. */}
+      {fixAt ? (
+        <p className="flex items-center gap-1.5 rounded-xl bg-brand-50 px-3 py-2 text-xs text-brand-800">
+          <LocateFixed className="size-3.5 shrink-0" />
+          <span>
+            Starting from where you are now, as of{" "}
+            {fixAt.toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: BUSINESS_ZONE })}
+          </span>
+        </p>
+      ) : null}
       <Button
         className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-2xl px-4 py-3 text-left"
         onClick={() => (hasHome ? onPick({ label: homeLabel, lat: homeLat, lng: homeLng }) : setMode("home"))}
