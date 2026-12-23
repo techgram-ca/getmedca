@@ -118,21 +118,34 @@ export function DriverMap({
       const me = new mapboxgl.Marker({ element: dot });
       let placed = false;
 
+      const draw = (pos: GeolocationPosition) => {
+        if (cancelled) return;
+        me.setLngLat([pos.coords.longitude, pos.coords.latitude]);
+        // Added only once there is somewhere to put it, so no dot ever sits
+        // at nowhere in the Atlantic while the phone gets a fix.
+        if (!placed) {
+          me.addTo(m);
+          placed = true;
+        }
+      };
+
       const follow = () => {
-        watch = navigator.geolocation?.watchPosition(
-          (pos) => {
-            if (cancelled) return;
-            me.setLngLat([pos.coords.longitude, pos.coords.latitude]);
-            // Added only once there is somewhere to put it, so no dot ever
-            // sits at nowhere in the Atlantic while the phone gets a fix.
-            if (!placed) {
-              me.addTo(m);
-              placed = true;
-            }
-          },
-          () => {},
-          { enableHighAccuracy: true, maximumAge: 15_000, timeout: 20_000 },
-        );
+        // Draw something at once from whatever fix the phone already has,
+        // even a few minutes old. A first high-accuracy fix can take tens of
+        // seconds from cold, and the dot used to appear only on the second
+        // visit, when the earlier one was still cached — a map that shows
+        // where the driver was five minutes ago beats one showing nothing.
+        navigator.geolocation?.getCurrentPosition(draw, () => {}, {
+          enableHighAccuracy: false,
+          maximumAge: 300_000,
+        });
+        // Then the real thing, which replaces it as soon as it lands. No
+        // timeout: a slow first fix should still arrive rather than error
+        // out and leave the driver with no dot at all.
+        watch = navigator.geolocation?.watchPosition(draw, () => {}, {
+          enableHighAccuracy: true,
+          maximumAge: 10_000,
+        });
       };
 
       // Never asks. Where location has not been allowed yet the button is
