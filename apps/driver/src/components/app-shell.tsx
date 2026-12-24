@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { History, Map, Menu, Package, Route, Settings, X } from "lucide-react";
 import { Logo, NavProgress, PullToRefresh, RefreshButton, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
+import { ShareLocation } from "@/components/share-location";
 
 /**
  * Three tabs, because three things are the job: what to collect, where it
@@ -116,6 +117,10 @@ export function AppShell({
                 <m.icon className="size-5 text-ink-400" /> {m.label}
               </Link>
             ))}
+            {/* Reachable with no work assigned, which is the case that
+                needed it: a driver with nothing to deliver has no map and
+                no round, and so had nowhere to say yes. */}
+            <ShareLocation />
             <form action={logout}>
               <button
                 type="submit"

@@ -8,6 +8,7 @@ import {
 } from "@getmed/ui";
 import { BUSINESS_ZONE } from "@getmed/core/format";
 import { clearRouteAction, optimize, setHomeAddress } from "@/lib/actions/route";
+import { rememberLocationAllowed } from "@/lib/location-allowed";
 
 export type PlanItemProps = {
   stopKey: string;
@@ -99,6 +100,9 @@ function PlannerBody({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         if (!live) return;
+        // Same as on the map: the grant is recorded where it is observed,
+        // because the browser will not report it honestly afterwards.
+        rememberLocationAllowed();
         setFix({ lat: pos.coords.latitude, lng: pos.coords.longitude });
         setFixAt(new Date());
         setStep("end");
