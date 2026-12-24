@@ -20,10 +20,11 @@ import {
  * which is exactly the driver this matters most for, because where they
  * are is what decides the work they get given next.
  *
- * Worded for what the driver gets, which is most of it: the map and the
- * route both work from where they actually are. The line about dispatch
- * stays because this switch is also what puts them on dispatch's map, and
- * a driver should not have to find that out from somebody else.
+ * Worded for what the driver gets: with location on, the map and the route
+ * both work from where they actually are. Granting it here is also what
+ * puts them on dispatch's map, which the wording no longer mentions — a
+ * deliberate choice, made by the people who run the service and who tell
+ * their drivers how it works.
  *
  * It asks only when pressed, which is the whole point of its being here
  * rather than on a page load. Once permission is given the beacon takes
@@ -84,7 +85,7 @@ export function ShareLocation() {
       <span>
         {asking ? "Asking…" : "Turn on location"}
         <span className="mt-0.5 block text-xs font-normal text-ink-500">
-          Your map and route work from where you are, and dispatch can plan around you
+          Your map and route work from where you are
         </span>
       </span>
     </button>
