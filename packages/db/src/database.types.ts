@@ -271,6 +271,10 @@ export type DriverRouteStopRow = {
   excluded: boolean;
   /** Road distance to this stop was far above the straight line to it. */
   misleading_leg: boolean;
+  /** Road metres from the previous point in the planned order to this stop. */
+  leg_distance_m: number | null;
+  /** Driving seconds for that leg, with no time at the stop itself. */
+  leg_duration_s: number | null;
   created_at: string;
 };
 

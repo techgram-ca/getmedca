@@ -48,6 +48,8 @@ export default async function RoutePage() {
         distanceM: view.route.working_distance_m,
         durationS: view.route.working_duration_s,
         plannedDistanceM: view.route.planned_distance_m,
+        remainingDistanceM: view.remaining?.distanceM ?? null,
+        remainingDurationS: view.remaining?.durationS ?? null,
         plannedDurationS: view.route.planned_duration_s,
         orderedBy: view.route.ordered_by,
         optimizedAt: view.route.optimized_at,
