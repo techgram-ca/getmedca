@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Truck, UserMinus } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Phone, Plus, Truck, UserMinus } from "lucide-react";
+import { CounterHours, counterStatus } from "@getmed/ui/components/counter-hours";
+import { pharmacyStatus } from "@getmed/core/hours";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
@@ -45,7 +47,7 @@ const time = (iso: string | null) => {
 };
 
 export function TaskBoard({
-  day, today, unassigned, assigned, completed, drivers, backlog,
+  day, today, unassigned, assigned, completed, drivers, backlog, counters,
 }: {
   day: string;
   /**
@@ -60,6 +62,8 @@ export function TaskBoard({
   drivers: Driver[];
   /** Still out from an earlier day, so a date filter cannot hide it. */
   backlog: { count: number; oldestDay: string | null };
+  /** Each counter's number and its week, by pharmacy id. */
+  counters: Map<string, { phone: string | null; hours: unknown }>;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("unassigned");
@@ -156,7 +160,14 @@ export function TaskBoard({
           />
         ) : (
           tasks.map((task) => (
-            <TaskCard key={task.key} task={task} drivers={drivers} readOnly={tab === "completed"} onDone={() => router.refresh()} />
+            <TaskCard
+              key={task.key}
+              task={task}
+              drivers={drivers}
+              counter={counters.get(task.pharmacy.id) ?? null}
+              readOnly={tab === "completed"}
+              onDone={() => router.refresh()}
+            />
           ))
         )}
       </div>
@@ -174,10 +185,11 @@ export function TaskBoard({
  * read at a glance at all.
  */
 function TaskCard({
-  task, drivers, readOnly, onDone,
+  task, drivers, counter, readOnly, onDone,
 }: {
   task: DispatchTask;
   drivers: Driver[];
+  counter: { phone: string | null; hours: unknown } | null;
   readOnly: boolean;
   onDone: () => void;
 }) {
@@ -260,12 +272,26 @@ function TaskCard({
           <p className="mt-0.5 text-xs text-ink-500">
             1 pickup · {task.stops.length} {task.stops.length === 1 ? "delivery" : "deliveries"}
           </p>
+          <CounterHours status={counterStatus(counter?.hours, pharmacyStatus)} className="mt-1.5" />
         </div>
-        {task.driver ? (
-          <Badge tone="brand"><Truck className="size-3" /> {task.driver.name}</Badge>
-        ) : waiting > 0 ? (
-          <Badge tone="warning">{waiting} unassigned</Badge>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* A dispatcher chasing a parcel rings the counter, and used to
+              have to go and find the number first. */}
+          {counter?.phone ? (
+            <a
+              href={`tel:${counter.phone}`}
+              aria-label={`Call ${task.pharmacy.name}`}
+              className="flex size-8 items-center justify-center rounded-full border border-ink-200 text-ink-700 no-underline hover:bg-ink-50"
+            >
+              <Phone className="size-4" />
+            </a>
+          ) : null}
+          {task.driver ? (
+            <Badge tone="brand"><Truck className="size-3" /> {task.driver.name}</Badge>
+          ) : waiting > 0 ? (
+            <Badge tone="warning">{waiting} unassigned</Badge>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex items-start gap-2 border-y border-ink-100 bg-ink-50 px-4 py-2.5 text-xs">

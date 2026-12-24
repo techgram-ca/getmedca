@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
-import { Check, ChevronRight, MapPin, Navigation, Package, Store, Truck } from "lucide-react";
+import { CounterHours, counterStatus } from "@getmed/ui/components/counter-hours";
+import { pharmacyStatus } from "@getmed/core/hours";
+import { Check, ChevronRight, MapPin, Navigation, Package, Phone, Store, Truck } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
 import {
   Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, HandlingBadges, SlideRail,
@@ -43,6 +45,10 @@ export type PharmacyGroup = {
   address: string | null;
   lat: number | null;
   lng: number | null;
+  /** So a driver at the door can ask rather than guess. */
+  phone: string | null;
+  /** The counter's week, for whether it is worth driving to now. */
+  hours: unknown;
   orders: DriverOrder[];
 };
 
@@ -282,8 +288,23 @@ export function OrdersByPharmacy({
                       <MapPin className="mt-0.5 size-3 shrink-0" />
                       <span>{g.address ?? "No address"}</span>
                     </p>
+                    <CounterHours status={counterStatus(g.hours, pharmacyStatus)} className="mt-1.5" />
                   </div>
-                  <Badge tone="brand">{g.orders.length}</Badge>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {/* A counter that has shut, a parcel that is not where
+                        it should be: the answer is the same call, so it is
+                        here rather than two screens away. */}
+                    {g.phone ? (
+                      <a
+                        href={`tel:${g.phone}`}
+                        aria-label={`Call ${g.name}`}
+                        className="flex size-8 items-center justify-center rounded-full border border-ink-200 text-ink-700 no-underline hover:bg-ink-50"
+                      >
+                        <Phone className="size-4" />
+                      </a>
+                    ) : null}
+                    <Badge tone="brand">{g.orders.length}</Badge>
+                  </div>
                 </div>
 
                 <SlideRail count={g.orders.length}>

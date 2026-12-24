@@ -71,6 +71,36 @@ export function isOpenNow(hours: unknown, now = new Date()): { open: boolean; la
   return { open: false, label: "Closed now" };
 }
 
+/** How long before closing still counts as "about to close". */
+export const CLOSING_SOON_MINUTES = 60;
+
+/**
+ * Whether a counter is worth driving to right now.
+ *
+ * Open or closed is not enough for someone deciding what to do next: a
+ * pharmacy that shuts in twenty minutes is open, and is also the one to go
+ * to first. So the in-between case is named, and the label says when it
+ * shuts rather than making anyone work it out.
+ */
+export function pharmacyStatus(
+  hours: unknown,
+  now = new Date(),
+): { state: "open" | "closing" | "closed"; label: string } {
+  const weekly = (hours ?? {}) as WeeklyHours;
+  const { day, minutes } = torontoNow(now);
+  const today = weekly[day];
+  if (!today || today.closed) return { state: "closed", label: "Closed today" };
+  const start = toMinutes(today.open);
+  const end = toMinutes(today.close);
+  if (minutes < start) return { state: "closed", label: `Opens ${formatTime(today.open)}` };
+  if (minutes >= end) return { state: "closed", label: "Closed" };
+  const left = end - minutes;
+  if (left <= CLOSING_SOON_MINUTES) {
+    return { state: "closing", label: left <= 1 ? "Closing now" : `Closes in ${left} min` };
+  }
+  return { state: "open", label: `Open until ${formatTime(today.close)}` };
+}
+
 export function formatTime(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);
   const hour = h ?? 0;

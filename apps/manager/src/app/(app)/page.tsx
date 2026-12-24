@@ -47,6 +47,16 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
 
   const older = backlog.data ?? [];
 
+  // Each counter's number and its week, so a card can say whether the
+  // pharmacy is still open and give the dispatcher one tap to ring it. The
+  // dispatch view carries neither, and this is a handful of rows.
+  const counterIds = [
+    ...new Set([...(outstanding ?? []), ...(working ?? []), ...(finished ?? [])].map((r) => r.pharmacy_id)),
+  ];
+  const { data: counters } = counterIds.length
+    ? await db.from("pharmacies").select("id, phone, hours").in("id", counterIds)
+    : { data: [] };
+
   return (
     <TaskBoard
       day={selected}
@@ -56,6 +66,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
       completed={groupForDispatch((finished ?? []).map(toStop), "pharmacy-and-driver")}
       drivers={drivers ?? []}
       backlog={{ count: older.length, oldestDay: older[0]?.dispatch_day ?? null }}
+      counters={new Map((counters ?? []).map((c) => [c.id, { phone: c.phone, hours: c.hours }]))}
     />
   );
 }
