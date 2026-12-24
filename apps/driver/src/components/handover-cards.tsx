@@ -199,9 +199,9 @@ export function IncomingHandover({ handover, dispatchPhone }: { handover: Handov
  * What came back today, for the driver who raised it.
  *
  * A refusal is not a row to tidy away: the parcels are still in this
- * driver's car and somebody has to decide what happens to them, so the card
- * stays up with every delivery on it for the rest of the day, and there is
- * nothing to press to make it go.
+ * driver's car and still assigned to them, and somebody has to decide what
+ * happens to them, so the card stays up with every delivery on it for the
+ * rest of the day, and there is nothing to press to make it go.
  *
  * An acceptance is only a receipt that the bags changed hands, so it can be
  * crossed off once it has been read. Left alone, it goes at midnight with
@@ -244,7 +244,7 @@ export function SettledHandover({
         {refused ? (
           <>
             <p className="mt-1 text-sm font-medium text-red-900">
-              {count(handover.parcels.length)} are still yours. Call dispatch now.
+              {count(handover.parcels.length)} are still assigned to you. Call dispatch now.
             </p>
             {handover.reason ? (
               <p className="mt-1 rounded-lg bg-white/70 px-3 py-2 text-xs text-red-900">
@@ -253,7 +253,7 @@ export function SettledHandover({
             ) : null}
           </>
         ) : (
-          <p className="mt-0.5 text-xs text-green-900/80">They are no longer on your round.</p>
+          <p className="mt-0.5 text-xs text-green-900/80">These deliveries are not assigned to you now.</p>
         )}
         <ul className="mt-3 space-y-2">
           {handover.parcels.map((p) => (
@@ -286,7 +286,7 @@ export function OutgoingHandover({ handover }: { handover: HandoverSummary }) {
       <CardContent>
         <p className="text-sm font-semibold text-blue-900">Waiting for {handover.toDriverName}</p>
         <p className="mt-0.5 text-xs text-blue-900/80">
-          {count(handover.parcels.length)} offered. Until {handover.toDriverName} accepts, they are still yours.
+          {count(handover.parcels.length)} offered. Until {handover.toDriverName} accepts, they are still assigned to you.
         </p>
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {handover.parcels.map((p) => (
