@@ -3,7 +3,9 @@ import { Badge, EmptyState, Logo } from "@getmed/ui";
 import { MapPin, Phone, Truck } from "lucide-react";
 import { isStale } from "@getmed/core/drivers";
 import { timeAgo } from "@getmed/core/format";
-import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
+import { IN_FLIGHT_STATUSES, outstandingWork } from "@getmed/core/orders/state-machine";
+import { businessDay } from "@getmed/core/format";
+import { DriverLoad, type DriverLoad as Load } from "@/components/driver-load";
 
 export const dynamic = "force-dynamic";
 
@@ -15,15 +17,51 @@ export const dynamic = "force-dynamic";
  */
 export default async function DriversPage() {
   const { db } = await requireManager();
-  const [{ data: drivers }, { data: live }] = await Promise.all([
+  const today = businessDay();
+  const [{ data: drivers }, { data: live }, { data: done }] = await Promise.all([
     db.from("drivers").select("id, name, phone, email, active, last_location_at").order("active", { ascending: false }).order("name"),
-    db.from("orders_dispatch").select("assigned_driver_id, status").in("status", [...IN_FLIGHT_STATUSES]),
+    db.from("orders_dispatch").select("assigned_driver_id, status, pharmacy_id").in("status", [...IN_FLIGHT_STATUSES]),
+    // Today's finished work, so the panel says what a driver has done and
+    // not only what is left. Their day is the business day, not the
+    // server's: a delivery at nine in the evening is still tonight's.
+    db
+      .from("orders_dispatch")
+      .select("assigned_driver_id, status")
+      .in("status", ["delivered", "failed"])
+      .eq("finished_day", today),
   ]);
 
   const load = new Map<string, number>();
+  // Counted the same way the map's driver pins count: deliveries are
+  // parcels, because each is its own door, and pickups are counters,
+  // because five parcels at one shop is one stop to drive to.
+  const detail = new Map<string, Load & { stops: Set<string> }>();
+  const of = (id: string) => {
+    let d = detail.get(id);
+    if (!d) {
+      d = { pickupStops: 0, toCollect: 0, inVan: 0, onTheRoad: 0, delivered: 0, failed: 0, stops: new Set() };
+      detail.set(id, d);
+    }
+    return d;
+  };
   for (const o of live ?? []) {
-    if (o.assigned_driver_id) load.set(o.assigned_driver_id, (load.get(o.assigned_driver_id) ?? 0) + 1);
+    if (!o.assigned_driver_id) continue;
+    load.set(o.assigned_driver_id, (load.get(o.assigned_driver_id) ?? 0) + 1);
+    const d = of(o.assigned_driver_id);
+    if (o.status === "picked_up") d.inVan += 1;
+    if (o.status === "out_for_delivery") d.onTheRoad += 1;
+    if (outstandingWork(o.status).pickup) {
+      d.toCollect += 1;
+      d.stops.add(o.pharmacy_id);
+    }
   }
+  for (const o of done ?? []) {
+    if (!o.assigned_driver_id) continue;
+    const d = of(o.assigned_driver_id);
+    if (o.status === "delivered") d.delivered += 1;
+    else d.failed += 1;
+  }
+  for (const d of detail.values()) d.pickupStops = d.stops.size;
 
   if (!(drivers ?? []).length) {
     return (
@@ -39,7 +77,8 @@ export default async function DriversPage() {
         {(drivers ?? []).map((d) => {
           const n = load.get(d.id) ?? 0;
           return (
-            <li key={d.id} className={`surface flex items-center gap-3 p-3.5 ${d.active ? "" : "opacity-60"}`}>
+            <li key={d.id} className={`surface p-3.5 ${d.active ? "" : "opacity-60"}`}>
+              <div className="flex items-center gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-100 text-sm font-bold text-brand-800">
                 {d.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
               </span>
@@ -61,6 +100,20 @@ export default async function DriversPage() {
               ) : (
                 <Badge tone="neutral">Inactive</Badge>
               )}
+              </div>
+              {d.active ? (
+                <DriverLoad
+                  name={d.name}
+                  load={{
+                    pickupStops: detail.get(d.id)?.pickupStops ?? 0,
+                    toCollect: detail.get(d.id)?.toCollect ?? 0,
+                    inVan: detail.get(d.id)?.inVan ?? 0,
+                    onTheRoad: detail.get(d.id)?.onTheRoad ?? 0,
+                    delivered: detail.get(d.id)?.delivered ?? 0,
+                    failed: detail.get(d.id)?.failed ?? 0,
+                  }}
+                />
+              ) : null}
             </li>
           );
         })}
