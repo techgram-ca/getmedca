@@ -28,8 +28,19 @@ const CHARGE_LABELS: Record<string, string> = {
  * dispatcher explaining a delivery to a pharmacy needs the first; nothing
  * about the second helps them, and it is somebody's prescription.
  */
-export default async function ManagerOrderDetail({ params }: { params: Promise<{ orderId: string }> }) {
+export default async function ManagerOrderDetail({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ orderId: string }>;
+  searchParams: Promise<{ from?: string }>;
+}) {
   const { orderId } = await params;
+  const { from } = await searchParams;
+  // Back to the tab this was opened from. Absent when the app was opened
+  // straight here from a push notification, which is the case this link
+  // exists for, so it falls back to the board as it loads by default.
+  const backTo = from === "assigned" || from === "completed" ? `/?tab=${from}` : "/";
   const { db } = await requireManager();
 
   const { data: o } = await db.from("orders_dispatch").select("*").eq("id", orderId).maybeSingle();
@@ -46,7 +57,7 @@ export default async function ManagerOrderDetail({ params }: { params: Promise<{
 
   return (
     <div className="space-y-4 p-3">
-      <BackLink href="/" label="Back to the board" />
+      <BackLink href={backTo} label="Back to the board" />
 
       {/* Above the detail, because it is the only thing on this page that
           is waiting on somebody. */}

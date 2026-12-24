@@ -21,6 +21,8 @@ export type DriverMapPoint = {
   bagNumber: number | null;
   /** How many parcels are waiting. Pickups only. */
   parcelCount: number;
+  /** The day it was meant for. Earlier than today means it has run over. */
+  dispatchDay: string | null;
   inCar: boolean;
   done: boolean;
   /** Deliveries only: the counter it came from, so a driver can pair the two. */
@@ -40,6 +42,11 @@ const FILL: Record<DriverMapPoint["kind"], string> = {
   endpoint: "bg-white text-ink-800",
 };
 
+/** Overdue, in the same purple the dispatcher's map uses for the same thing. */
+const OLDER_FILL = "bg-purple-600 text-white";
+const isOlder = (p: DriverMapPoint, today: string) =>
+  p.kind === "delivery" && !p.done && p.dispatchDay != null && p.dispatchDay < today;
+
 /**
  * The driver's own day, on one map.
  *
@@ -56,15 +63,23 @@ const FILL: Record<DriverMapPoint["kind"], string> = {
  * nodes, and a delivery address is whatever a patient typed into a form.
  */
 export function DriverMap({
-  points, path, token, missing,
+  points, path, token, missing, today,
 }: {
   points: DriverMapPoint[];
   /** The driven line as [lng, lat] pairs, from the Directions measurement. */
   path: [number, number][] | null;
   token?: string;
   missing: number;
+  /** Today, from the server where the time zone is known. */
+  today: string;
 }) {
   const holder = useRef<HTMLDivElement>(null);
+  // Read inside the map effect, which must not be rebuilt by the day
+  // changing underneath it.
+  const todayNow = useRef(today);
+  useEffect(() => {
+    todayNow.current = today;
+  }, [today]);
   const router = useRouter();
   // Held in a ref so the map is not rebuilt when the router identity
   // changes: tearing it down loses wherever the driver had panned to.
@@ -222,7 +237,7 @@ export function DriverMap({
             ? "border-dashed border-ink-400 bg-white text-ink-500"
             : p.done
               ? "border-white bg-ink-400 text-white"
-              : `border-white ${FILL[p.kind]}`,
+              : `border-white ${isOlder(p, todayNow.current) ? OLDER_FILL : FILL[p.kind]}`,
         ].join(" ");
         el.textContent = p.excluded
           ? "·"
@@ -329,6 +344,9 @@ export function DriverMap({
       <div className="pointer-events-none absolute left-3 top-12 rounded-xl bg-white/95 px-3 py-2 text-[11px] font-medium shadow-card">
         <p className="flex items-center gap-1.5"><span className="inline-block size-3 rounded-sm bg-accent-500" /> Pickup</p>
         <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-brand-600" /> Drop</p>
+        {points.some((p) => isOlder(p, today)) ? (
+          <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-purple-600" /> From an earlier day</p>
+        ) : null}
         <p className="mt-1 flex items-center gap-1.5"><span className="inline-block size-3 rounded-full bg-ink-400" /> Done</p>
       </div>
       {missing > 0 ? (

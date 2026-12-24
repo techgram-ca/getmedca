@@ -1,4 +1,5 @@
 import { requireManager } from "@getmed/core/auth";
+import { businessDay } from "@getmed/core/format";
 import { formatCurrency } from "@getmed/core/format";
 import { DispatchMap, type DriverPin, type MapPoint } from "@/components/dispatch-map";
 import { IN_FLIGHT_STATUSES, outstandingWork } from "@getmed/core/orders/state-machine";
@@ -12,7 +13,12 @@ export const dynamic = "force-dynamic";
  * of this morning's completed deliveries is a picture of work nobody can do
  * anything about.
  */
-export default async function MapPage() {
+export default async function MapPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ hide?: string }>;
+}) {
+  const { hide } = await searchParams;
   const { db } = await requireManager();
   const [{ data: rows }, { data: driverRows, error: driverErr }] = await Promise.all([
     db.from("orders_dispatch").select("*").in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES]),
@@ -68,6 +74,7 @@ export default async function MapPage() {
       patientName: null,
       parcelCount: p.count,
       orderId: null,
+      dispatchDay: null,
       bagNumber: null,
       handling: null,
     });
@@ -87,6 +94,7 @@ export default async function MapPage() {
         parcelCount: 0,
         patientName: r.patient_name,
         orderId: r.id,
+        dispatchDay: r.dispatch_day,
         bagNumber: r.bag_number,
         handling: {
           requiresRefrigeration: r.requires_refrigeration,
@@ -137,6 +145,8 @@ export default async function MapPage() {
       drivers={drivers}
       token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
       missing={missing}
+      today={businessDay()}
+      hidden={(hide ?? "").split(",").filter(Boolean)}
       driverNote={
         driverErr
           ? "Driver positions cannot be read on this deployment. The database is missing the location columns — run the outstanding migration."

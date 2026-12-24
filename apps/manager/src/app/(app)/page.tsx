@@ -21,12 +21,16 @@ export const dynamic = "force-dynamic";
  * the evening and a delivery completed after dinner was filed under
  * tomorrow.
  */
-export default async function BoardPage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
+export default async function BoardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ day?: string; tab?: string }>;
+}) {
   const { db } = await requireManager();
-  const { day } = await searchParams;
+  const { day, tab } = await searchParams;
   const selected = /^\d{4}-\d{2}-\d{2}$/.test(day ?? "") ? day! : businessDay();
 
-  const [{ data: outstanding }, { data: working }, { data: finished }, { data: drivers }, backlog] =
+  const [{ data: outstanding }, { data: working }, { data: finished }, { data: drivers }, backlog, { data: onRoad }] =
     await Promise.all([
       db.from("orders_dispatch").select("*").eq("status", "ready_for_delivery").eq("dispatch_day", selected),
       db.from("orders_dispatch").select("*").in("status", [...IN_FLIGHT_STATUSES]).eq("dispatch_day", selected),
@@ -43,6 +47,10 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
         .lt("dispatch_day", selected)
         .order("dispatch_day")
         .limit(500),
+      // Every parcel in a van anywhere, on no day filter at all. What is on
+      // the road is a fact about right now, not about the day it was
+      // raised, and a dispatcher looking at today has to see all of it.
+      db.from("orders_dispatch").select("*").eq("status", "out_for_delivery").order("dispatch_day"),
     ]);
 
   const older = backlog.data ?? [];
@@ -60,6 +68,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   return (
     <TaskBoard
       day={selected}
+      initialTab={tab === "assigned" || tab === "completed" ? tab : "unassigned"}
       today={businessDay()}
       unassigned={groupForDispatch((outstanding ?? []).map(toStop), "pharmacy")}
       assigned={groupForDispatch((working ?? []).map(toStop), "pharmacy-and-driver")}
@@ -67,6 +76,16 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
       drivers={drivers ?? []}
       backlog={{ count: older.length, oldestDay: older[0]?.dispatch_day ?? null }}
       counters={new Map((counters ?? []).map((c) => [c.id, { phone: c.phone, hours: c.hours }]))}
+      onRoad={(onRoad ?? []).map((r) => ({
+        orderId: r.id,
+        pharmacyName: r.pharmacy_name ?? "Pharmacy",
+        pharmacyPhone: r.pharmacy_phone,
+        patientName: r.patient_name,
+        patientPhone: r.patient_phone,
+        address: [r.delivery_address_line, r.delivery_city].filter(Boolean).join(", "),
+        driverName: r.driver_name,
+        dispatchDay: r.dispatch_day,
+      }))}
     />
   );
 }

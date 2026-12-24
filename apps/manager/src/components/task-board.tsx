@@ -13,6 +13,7 @@ import { formatCurrency, formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
 import { Badge, Button, EmptyState, HandlingBadges, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
+import { OnRoadCard, type OnRoadDelivery } from "@/components/on-road-card";
 import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 import type { OrderStatus } from "@getmed/db/types";
 
@@ -47,7 +48,7 @@ const time = (iso: string | null) => {
 };
 
 export function TaskBoard({
-  day, today, unassigned, assigned, completed, drivers, backlog, counters,
+  day, today, unassigned, assigned, completed, drivers, backlog, counters, onRoad, initialTab,
 }: {
   day: string;
   /**
@@ -64,24 +65,31 @@ export function TaskBoard({
   backlog: { count: number; oldestDay: string | null };
   /** Each counter's number and its week, by pharmacy id. */
   counters: Map<string, { phone: string | null; hours: unknown }>;
+  /** Everything out for delivery anywhere, whatever day it belongs to. */
+  onRoad: OnRoadDelivery[];
+  /** From the URL, so a swipe back opens where the dispatcher left off. */
+  initialTab: Tab;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("unassigned");
+  // Held in the URL as well as in state, so the browser can put it back.
+  // Swiping back from an order used to land on Unassigned whatever the
+  // dispatcher had been looking at, because the tab lived only in this
+  // component and the component was built fresh. Written with the history
+  // API rather than the router: this is a note about where we are, not a
+  // navigation, and routing it would refetch the board on every tab press.
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const openTab = (t: Tab) => {
+    setTab(t);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", t);
+    window.history.replaceState(window.history.state, "", url);
+  };
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
 
-  // Already on the road, with a patient expecting it. Grouping by counter
-  // is right for everything a dispatcher still has to arrange, but these
-  // are arranged: what matters is who is carrying them and how long they
-  // have been out, which a pharmacy card buries one swipe in. So they are
-  // lifted out and listed flat — and left in their counter's card as well,
-  // in the same colour, so the card still shows the whole counter.
-  const onTheRoad = assigned
-    .flatMap((t) => t.stops.map((stop) => ({ stop, pharmacy: t.pharmacy })))
-    .filter(({ stop }) => stop.status === "out_for_delivery")
-    .sort((a, b) => a.stop.reference.localeCompare(b.stop.reference));
 
-  const goToDay = (next: string) => router.push(`/?day=${next}`);
+
+  const goToDay = (next: string) => router.push(`/?day=${next}&tab=${tab}`);
   const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
   const isToday = day === today;
 
@@ -117,7 +125,7 @@ export function TaskBoard({
           {(["unassigned", "assigned", "completed"] as Tab[]).map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => openTab(t)}
               aria-current={tab === t ? "true" : undefined}
               className={cn(
                 "cursor-pointer rounded-lg py-2 text-center transition-soft",
@@ -162,36 +170,14 @@ export function TaskBoard({
         </Button>
       </div>
 
-      {tab === "assigned" && onTheRoad.length > 0 ? (
-        <section className="px-3 pt-3">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-950">
-            <Truck className="size-4 text-amber-700" />
-            Delivering now <span className="text-ink-400">({onTheRoad.length})</span>
-          </h2>
-          <ul className="space-y-2">
-            {onTheRoad.map(({ stop, pharmacy }) => (
-              <li key={stop.orderId}>
-                <Link
-                  href={`/orders/${stop.orderId}`}
-                  className="flex items-center gap-3 rounded-xl border border-warning-500/50 bg-warning-50/50 p-3 no-underline hover:bg-warning-50"
-                >
-                  <span className="flex shrink-0 flex-col items-center rounded-lg bg-warning-200 px-2 py-1 text-amber-900">
-                    <span className="text-[9px] font-medium uppercase tracking-wide opacity-70">Bag</span>
-                    <span className="text-sm font-bold leading-none">{stop.bagNumber ?? "–"}</span>
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink-950">{stop.patientName}</span>
-                    <span className="block truncate text-xs text-ink-500">{pharmacy.name}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-amber-800">
-                    <Truck className="size-3.5" />
-                    <span className="max-w-24 truncate">{stop.driver?.name ?? "No driver"}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {/* Only on today, and never filtered by the date above it: a parcel
+          from Tuesday that is still in a van is out NOW, and a dispatcher
+          looking at today is the one who needs to know. Hiding it behind
+          the day it was raised on is how it goes another night unnoticed. */}
+      {tab === "assigned" && day === today && onRoad.length > 0 ? (
+        <div className="px-3 pt-3">
+          <OnRoadCard deliveries={onRoad} today={today} />
+        </div>
       ) : null}
 
       <div className="space-y-3 p-3">
@@ -208,6 +194,7 @@ export function TaskBoard({
               task={task}
               drivers={drivers}
               counter={counters.get(task.pharmacy.id) ?? null}
+              from={tab}
               readOnly={tab === "completed"}
               onDone={() => router.refresh()}
             />
@@ -228,11 +215,13 @@ export function TaskBoard({
  * read at a glance at all.
  */
 function TaskCard({
-  task, drivers, counter, readOnly, onDone,
+  task, drivers, counter, readOnly, onDone, from,
 }: {
   task: DispatchTask;
   drivers: Driver[];
   counter: { phone: string | null; hours: unknown } | null;
+  /** The tab this card is being read on, so an order can come back to it. */
+  from: Tab;
   readOnly: boolean;
   onDone: () => void;
 }) {
@@ -366,7 +355,7 @@ function TaskCard({
                   on the phone about a delivery still out needs the same
                   history and the same numbers. */}
               <Link
-                href={`/orders/${stop.orderId}`}
+                href={`/orders/${stop.orderId}?from=${from}`}
                 className="flex items-center gap-1.5 text-xs font-semibold text-ink-500 no-underline hover:text-brand-700"
               >
                 <span
@@ -402,7 +391,7 @@ function TaskCard({
                 at a door, which needs to be legible, not prominent. */}
             {readOnly ? (
               <Link
-                href={`/orders/${stop.orderId}`}
+                href={`/orders/${stop.orderId}?from=${from}`}
                 className="mt-2 flex min-h-10 items-start gap-1.5 text-[15px] font-semibold leading-snug text-ink-950 no-underline hover:text-brand-700"
               >
                 <MapPin className="mt-1 size-3.5 shrink-0 text-ink-400" />
