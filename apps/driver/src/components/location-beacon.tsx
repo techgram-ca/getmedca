@@ -2,6 +2,12 @@
 
 import { useEffect } from "react";
 import { reportLocation } from "@/lib/actions/location";
+import {
+  forgetLocationAllowed,
+  locationWasAllowed,
+  rememberLocationAllowed,
+  wasRefused,
+} from "@/lib/location-allowed";
 
 /** Offered to the server about this often; the server keeps one a minute. */
 const EVERY_MS = 90_000;
@@ -31,18 +37,19 @@ const RECHECK_MS = 30_000;
  * the battery answer and the honest one: a backgrounded page would not be
  * given positions anyway.
  *
- * It never raises the permission prompt itself. The Permissions API says
- * whether location is already allowed without asking for anything, and if
- * it is not, this stays quiet: a dialog thrown at someone the moment they
- * open an app is the fastest way to be refused for good. The route planner
- * and the map's locate button ask in places where the reason is obvious.
+ * It never raises the permission prompt itself. It starts only where
+ * permission has already been given — a dialog thrown at someone the
+ * moment they open an app is the fastest way to be refused for good. The
+ * route planner and the map's locate button ask in places where the reason
+ * is obvious.
  *
- * That permission is re-read rather than checked once at mount. It used to
- * be read once and, if the answer was no, this never ran again: a driver
- * who allowed location afterwards on the map was still never reported,
- * because the layout holding this is not remounted by moving between tabs.
- * The Permissions API's change event was supposed to cover that and does
- * not fire dependably. Asking again costs nothing and never prompts.
+ * Whether it has been given is not a question the browser answers
+ * honestly. On iOS the Permissions API reports "prompt" for a permission
+ * the driver has already granted, until something on the page calls the
+ * Geolocation API again — which is why dispatch only ever saw a driver
+ * move while the map was open, and why a driver with no deliveries, and so
+ * no map to open, stopped appearing to move at all. So a grant is recorded
+ * when a position actually arrives, and that is believed over the API.
  *
  * The fix asked for is deliberately coarse — wifi and cell towers rather
  * than the GPS chip. It costs a fraction of the battery on a phone that has
@@ -64,6 +71,9 @@ export function LocationBeacon() {
       const now = Date.now();
       if (now - lastSent < EVERY_MS) return;
       lastSent = now;
+      // A position arrived, so permission was given, whatever the browser
+      // says when asked.
+      rememberLocationAllowed();
       void reportLocation({
         lat: pos.coords.latitude,
         lng: pos.coords.longitude,
@@ -71,18 +81,27 @@ export function LocationBeacon() {
       });
     };
 
+    // Only a refusal stops this. A phone that cannot get a fix in a lift or
+    // a basement is not a driver saying no, and treating it as one would
+    // leave the app silent for the rest of the shift.
+    const refused = (err: GeolocationPositionError) => {
+      if (!wasRefused(err)) return;
+      forgetLocationAllowed();
+      stop();
+    };
+
     const start = () => {
       if (!live || watch !== undefined) return;
       // No timeout: a watch that times out stops being useful, and there is
       // nothing a driver could do about it anyway. It simply keeps trying.
-      watch = navigator.geolocation.watchPosition(offer, () => {}, {
+      watch = navigator.geolocation.watchPosition(offer, refused, {
         enableHighAccuracy: false,
         maximumAge: 60_000,
       });
       // The watch reports as soon as it has something, but a phone that has
       // just woken may take a while. An older fix is worth more than
       // nothing while that happens.
-      navigator.geolocation.getCurrentPosition(offer, () => {}, {
+      navigator.geolocation.getCurrentPosition(offer, refused, {
         enableHighAccuracy: false,
         maximumAge: 300_000,
       });
@@ -94,10 +113,11 @@ export function LocationBeacon() {
       watch = undefined;
     };
 
-    // Already allowed? Asked again and again, because the answer changes
-    // while this is mounted. Browsers without the Permissions API answer
-    // no, so nothing is watched there either rather than risking a prompt.
+    // Already allowed? A grant this app has seen for itself settles it.
+    // Otherwise ask the Permissions API, which can say yes but cannot be
+    // trusted to say no, and which throws where it does not know the name.
     const allowed = async () => {
+      if (locationWasAllowed()) return true;
       try {
         const status = await navigator.permissions?.query({ name: "geolocation" as PermissionName });
         return status?.state === "granted";
