@@ -200,10 +200,22 @@ export function IncomingHandover({ handover, dispatchPhone }: { handover: Handov
  *
  * A refusal is not a row to tidy away: the parcels are still in this
  * driver's car and somebody has to decide what happens to them, so the card
- * stays up with every delivery on it for the rest of the day. An acceptance
- * stays too, as the receipt that the bags really did change hands.
+ * stays up with every delivery on it for the rest of the day, and there is
+ * nothing to press to make it go.
+ *
+ * An acceptance is only a receipt that the bags changed hands, so it can be
+ * crossed off once it has been read. Left alone, it goes at midnight with
+ * everything else from today.
  */
-export function SettledHandover({ handover, dispatchPhone }: { handover: HandoverSummary; dispatchPhone: string | null }) {
+export function SettledHandover({
+  handover,
+  dispatchPhone,
+  onDismiss,
+}: {
+  handover: HandoverSummary;
+  dispatchPhone: string | null;
+  onDismiss?: () => void;
+}) {
   const refused = handover.status === "rejected";
   const cancelled = handover.status === "cancelled";
   if (cancelled) return null;
@@ -211,12 +223,24 @@ export function SettledHandover({ handover, dispatchPhone }: { handover: Handove
   return (
     <Card className={cn(refused ? "border-danger-500/50 bg-danger-50" : "border-success-500/40 bg-success-50")}>
       <CardContent>
-        <p className={cn("flex items-start gap-2 text-base font-semibold", refused ? "text-red-900" : "text-green-900")}>
-          {refused ? <AlertTriangle className="mt-0.5 size-4 shrink-0" /> : <Check className="mt-0.5 size-4 shrink-0" />}
-          {refused
-            ? `${handover.toDriverName} did not accept these`
-            : `${handover.toDriverName} took ${count(handover.parcels.length)}`}
-        </p>
+        <div className="flex items-start gap-2">
+          <p className={cn("flex flex-1 items-start gap-2 text-base font-semibold", refused ? "text-red-900" : "text-green-900")}>
+            {refused ? <AlertTriangle className="mt-0.5 size-4 shrink-0" /> : <Check className="mt-0.5 size-4 shrink-0" />}
+            {refused
+              ? `${handover.toDriverName} did not accept these`
+              : `${handover.toDriverName} took ${count(handover.parcels.length)}`}
+          </p>
+          {refused ? null : (
+            <button
+              type="button"
+              aria-label="Clear this"
+              onClick={onDismiss}
+              className="-mr-1 -mt-1 shrink-0 cursor-pointer rounded-lg p-1.5 text-green-900/50 hover:bg-white/60 hover:text-green-900"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
         {refused ? (
           <>
             <p className="mt-1 text-sm font-medium text-red-900">
@@ -307,10 +331,13 @@ export function HandoverButton({
   orderIds,
   drivers,
   className,
+  onSent,
 }: {
   orderIds: string[];
   drivers: PickableDriver[];
   className?: string;
+  /** Clear whatever was ticked: those parcels are now somebody else's problem. */
+  onSent?: () => void;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -327,6 +354,7 @@ export function HandoverButton({
       }
       setOpen(false);
       setChosen(null);
+      onSent?.();
       toast.success("Handover sent — they have to accept it");
       router.refresh();
     });

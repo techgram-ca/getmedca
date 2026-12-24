@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { Check, ChevronRight, MapPin, Navigation, Package, Store, Truck } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
 import {
@@ -46,6 +46,42 @@ export type PharmacyGroup = {
   orders: DriverOrder[];
 };
 
+/**
+ * Receipts the driver has read and crossed off.
+ *
+ * Kept on the phone rather than the server: they clear themselves at
+ * midnight anyway, and a dismissal is one person tidying their own screen,
+ * not a fact about the handover. Read through an external store so the
+ * server's first paint and the phone's agree without an effect that sets
+ * state as soon as it runs.
+ */
+const DISMISSED_KEY = "getmed.driver.handoverReceiptsRead";
+const EMPTY = "[]";
+
+let watchers: (() => void)[] = [];
+const watchDismissed = (fn: () => void) => {
+  watchers = [...watchers, fn];
+  return () => {
+    watchers = watchers.filter((w) => w !== fn);
+  };
+};
+const readDismissed = () => {
+  try {
+    return window.localStorage.getItem(DISMISSED_KEY) ?? EMPTY;
+  } catch {
+    // Storage turned off. The cards simply stay until midnight.
+    return EMPTY;
+  }
+};
+const writeDismissed = (ids: string[]) => {
+  try {
+    window.localStorage.setItem(DISMISSED_KEY, JSON.stringify(ids));
+  } catch {
+    // See above.
+  }
+  for (const w of watchers) w();
+};
+
 export function OrdersByPharmacy({
   delivering,
   groups,
@@ -71,6 +107,25 @@ export function OrdersByPharmacy({
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmStart, setConfirmStart] = useState(false);
 
+  const storedDismissed = useSyncExternalStore(watchDismissed, readDismissed, () => EMPTY);
+  const dismissed = useMemo<string[]>(() => {
+    try {
+      const parsed = JSON.parse(storedDismissed) as unknown;
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  }, [storedDismissed]);
+  const dismiss = (id: string) => {
+    // Only ids still on today's list are kept, so this cannot grow without
+    // end as the days go by.
+    const next = [...new Set([...dismissed, id])].filter(
+      (kept) => kept === id || handovers.settledToday.some((h) => h.id === kept),
+    );
+    writeDismissed(next);
+  };
+  const receipts = handovers.settledToday.filter((h) => !dismissed.includes(h.id));
+
   // Parcels already offered to somebody else. Still this driver's — that is
   // the whole point of a handover needing an answer — but not theirs to set
   // off with or to offer twice while the other driver is deciding.
@@ -79,7 +134,13 @@ export function OrdersByPharmacy({
     for (const p of h.parcels) offered.set(p.orderId, h.toDriverName);
   }
   const free = inCar.filter((o) => !offered.has(o.id));
-  const picked = selected.filter((id) => !offered.has(id));
+  // Reconciled against what is actually still in the car, not just against
+  // what has been offered. A parcel another driver has already taken is
+  // gone from inCar but was still sitting in this list, so after handing
+  // over three of four the button offered all four again and the server
+  // refused the lot as not this driver's.
+  const inCarIds = new Set(free.map((o) => o.id));
+  const picked = selected.filter((id) => inCarIds.has(id));
 
   const collect = (g: PharmacyGroup) => {
     setBusyId(g.pharmacyId);
@@ -137,7 +198,7 @@ export function OrdersByPharmacy({
   const startingRows = free.filter((o) => starting.includes(o.id));
 
   const hasHandovers =
-    handovers.incoming.length > 0 || handovers.outgoing.length > 0 || handovers.settledToday.length > 0;
+    handovers.incoming.length > 0 || handovers.outgoing.length > 0 || receipts.length > 0;
   if (delivering.length === 0 && groups.length === 0 && inCar.length === 0 && !hasHandovers) {
     return (
       <EmptyState
@@ -202,8 +263,8 @@ export function OrdersByPharmacy({
       {/* Today's answers. A refusal especially: the parcels came back to
           this driver's car and somebody has to decide what happens to them,
           so it stays on the screen rather than vanishing into a log. */}
-      {handovers.settledToday.map((h) => (
-        <SettledHandover key={h.id} handover={h} dispatchPhone={dispatchPhone} />
+      {receipts.map((h) => (
+        <SettledHandover key={h.id} handover={h} dispatchPhone={dispatchPhone} onDismiss={() => dismiss(h.id)} />
       ))}
 
       {groups.length > 0 ? (
@@ -329,7 +390,7 @@ export function OrdersByPharmacy({
           </Button>
           {/* Deliberately not "start all": handing over is always a chosen
               few, so it stays dark until the driver has ticked them. */}
-          <HandoverButton className="mt-2 w-full" orderIds={picked} drivers={drivers} />
+          <HandoverButton className="mt-2 w-full" orderIds={picked} drivers={drivers} onSent={() => setSelected([])} />
         </section>
       ) : null}
 
