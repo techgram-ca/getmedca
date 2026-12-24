@@ -3,9 +3,9 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@getmed/ui/components/accordion";
 
 export type DriverLoad = {
-  /** Counters they still have to call at. One per pharmacy, not per parcel. */
+  /** Pharmacies they still have to collect from. One per pharmacy, not per parcel. */
   pickupStops: number;
-  /** Parcels still on a counter waiting for them. */
+  /** Parcels still waiting at a pharmacy for them. */
   toCollect: number;
   /** Collected, not yet set off with. */
   inVan: number;
@@ -31,12 +31,14 @@ export type DriverLoad = {
 export function DriverLoad({ name, load }: { name: string; load: DriverLoad }) {
   const open = load.toCollect + load.inVan + load.onTheRoad;
   const rows: { label: string; value: number; tone?: string }[] = [
-    { label: load.pickupStops === 1 ? "Counter to call at" : "Counters to call at", value: load.pickupStops },
-    { label: "Parcels still on a counter", value: load.toCollect },
+    // Parcels and stops are different counts and are labelled as such: five
+    // parcels waiting at one pharmacy is one place to drive to.
+    { label: "Pending pickups", value: load.toCollect },
+    { label: load.pickupStops === 1 ? "Pharmacy to collect from" : "Pharmacies to collect from", value: load.pickupStops },
     { label: "In the van", value: load.inVan },
-    { label: "On the road", value: load.onTheRoad, tone: "text-amber-800" },
+    { label: "Out for delivery", value: load.onTheRoad, tone: "text-amber-800" },
     { label: "Delivered today", value: load.delivered, tone: "text-green-700" },
-    { label: "Did not go through", value: load.failed, tone: load.failed > 0 ? "text-red-700" : undefined },
+    { label: "Failed today", value: load.failed, tone: load.failed > 0 ? "text-red-700" : undefined },
   ];
 
   return (
