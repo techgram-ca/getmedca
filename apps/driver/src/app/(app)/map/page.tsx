@@ -1,4 +1,5 @@
 import { requireDriver } from "@getmed/core/auth";
+import { businessDay } from "@getmed/core/format";
 import { formatCurrency } from "@getmed/core/format";
 import { loadDriverRoute } from "@getmed/core/routing";
 import { DriverMap, type DriverMapPoint } from "@/components/driver-map";
@@ -72,6 +73,7 @@ export default async function MapPage() {
       bagNumber: null,
       parcelCount: p.count,
       pharmacyName: null,
+      dispatchDay: null,
       inCar: false,
       done: false,
       orderId: null,
@@ -93,6 +95,7 @@ export default async function MapPage() {
       excluded: outOrders.has(r.id),
       bagNumber: r.bag_number,
       pharmacyName: r.pharmacy_name,
+      dispatchDay: r.dispatch_day,
       parcelCount: 0,
       inCar: IN_CAR_STATUSES.includes(r.status),
       done: false,
@@ -118,6 +121,7 @@ export default async function MapPage() {
       path={view.route.path}
       token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
       missing={missing}
+      today={businessDay()}
     />
   );
 }

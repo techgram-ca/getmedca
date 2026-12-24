@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { CounterHours, counterStatus } from "@getmed/ui/components/counter-hours";
+import { formatDateOnly } from "@getmed/core/format";
 import { pharmacyStatus } from "@getmed/core/hours";
-import { Check, ChevronRight, MapPin, Navigation, Package, Phone, Store, Truck } from "lucide-react";
+import { CalendarClock, Check, ChevronRight, MapPin, Navigation, Package, Phone, Store, Truck } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
 import {
   Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, HandlingBadges, SlideRail,
@@ -37,6 +38,8 @@ export type DriverOrder = {
   lat: number | null;
   lng: number | null;
   handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
+  /** The day it was meant for. Earlier than today means it has run over. */
+  dispatchDay: string;
 };
 
 export type PharmacyGroup = {
@@ -95,6 +98,7 @@ export function OrdersByPharmacy({
   handovers,
   drivers,
   dispatchPhone,
+  today,
 }: {
   delivering: DriverOrder[];
   groups: PharmacyGroup[];
@@ -102,6 +106,8 @@ export function OrdersByPharmacy({
   handovers: { incoming: HandoverSummary[]; outgoing: HandoverSummary[]; settledToday: HandoverSummary[] };
   drivers: PickableDriver[];
   dispatchPhone: string | null;
+  /** Decided on the server, where the time zone is known. */
+  today: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -131,6 +137,18 @@ export function OrdersByPharmacy({
     writeDismissed(next);
   };
   const receipts = handovers.settledToday.filter((h) => !dismissed.includes(h.id));
+
+  // Work that should have gone yesterday or before. A driver's list is not
+  // filtered by day — everything of theirs is here — so without saying so
+  // an overdue parcel looks exactly like one raised an hour ago, and sits
+  // in the middle of the list being no more urgent than anything else.
+  const older = [...delivering, ...inCar, ...groups.flatMap((g) => g.orders)].filter(
+    (o) => o.dispatchDay < today,
+  );
+  const oldestDay = older.reduce<string | null>(
+    (old, o) => (old == null || o.dispatchDay < old ? o.dispatchDay : old),
+    null,
+  );
 
   // Parcels already offered to somebody else. Still this driver's — that is
   // the whole point of a handover needing an answer — but not theirs to set
@@ -219,6 +237,16 @@ export function OrdersByPharmacy({
     <div className="space-y-5">
       {/* Always first. It is the only section with a patient waiting by a
           door, and the only one a driver glances at between stops. */}
+      {older.length > 0 ? (
+        <p className="flex items-start gap-2 rounded-xl border border-danger-500/40 bg-danger-50 px-3 py-2.5 text-sm font-medium text-red-900">
+          <CalendarClock className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {older.length === 1 ? "1 delivery is" : `${older.length} deliveries are`} still to go from an earlier
+            day{oldestDay ? `, oldest ${formatDateOnly(oldestDay)}` : ""}. They are marked below.
+          </span>
+        </p>
+      ) : null}
+
       {delivering.length > 0 ? (
         <section>
           <h1 className="mb-2 flex items-center gap-2 text-lg font-semibold">
@@ -240,7 +268,7 @@ export function OrdersByPharmacy({
                     </span>
                   </div>
                   <div className="mt-2">
-                    <Delivery order={o} slots={slotsFor(delivering)} />
+                    <Delivery today={today} order={o} slots={slotsFor(delivering)} />
                   </div>
                   <div className="mt-auto flex gap-2 pt-3">
                     <Button asChild size="sm" className="flex-1 bg-warning-500 hover:bg-amber-700">
@@ -310,7 +338,7 @@ export function OrdersByPharmacy({
                 <SlideRail count={g.orders.length}>
                   {g.orders.map((o) => (
                     <div key={o.id} className={cn(slideItem(g.orders.length), "rounded-xl border border-ink-200 p-3")}>
-                      <Delivery order={o} slots={slotsFor(g.orders)} />
+                      <Delivery today={today} order={o} slots={slotsFor(g.orders)} />
                     </div>
                   ))}
                 </SlideRail>
@@ -384,7 +412,7 @@ export function OrdersByPharmacy({
                   {/* Its own needs, not the list's: reserving room matters
                       across a swipe, where the eye returns to the same spot,
                       and only wastes a phone screen down a list. */}
-                  <Delivery order={o} slots={slotsFor([o])} />
+                  <Delivery today={today} order={o} slots={slotsFor([o])} />
                 </div>
                 <Link
                   href={`/orders/${o.id}`}
@@ -522,9 +550,22 @@ function slotsFor(orders: DriverOrder[]) {
  * than prominent. It used to be the other way round, which put the largest
  * type on the one piece of information that never decides where to drive.
  */
-function Delivery({ order, slots }: { order: DriverOrder; slots: ReturnType<typeof slotsFor> }) {
+function Delivery({
+  order,
+  slots,
+  today,
+}: {
+  order: DriverOrder;
+  slots: ReturnType<typeof slotsFor>;
+  today?: string;
+}) {
   return (
     <>
+      {today && order.dispatchDay < today ? (
+        <span className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-danger-100 px-2 py-0.5 text-[11px] font-bold leading-none text-red-800">
+          <CalendarClock className="size-3" /> From {formatDateOnly(order.dispatchDay)}
+        </span>
+      ) : null}
       <span className="flex items-start gap-1.5 text-[15px] font-semibold leading-snug text-ink-950">
         <MapPin className="mt-1 size-3.5 shrink-0 text-ink-400" />
         <span className="line-clamp-2">{order.address}</span>
