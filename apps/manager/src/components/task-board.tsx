@@ -13,6 +13,7 @@ import { formatCurrency, formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
 import { Badge, Button, EmptyState, HandlingBadges, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
+import { OnRoadCard, type OnRoadDelivery } from "@/components/on-road-card";
 import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 import type { OrderStatus } from "@getmed/db/types";
 
@@ -47,7 +48,7 @@ const time = (iso: string | null) => {
 };
 
 export function TaskBoard({
-  day, today, unassigned, assigned, completed, drivers, backlog, counters,
+  day, today, unassigned, assigned, completed, drivers, backlog, counters, onRoad,
 }: {
   day: string;
   /**
@@ -64,22 +65,15 @@ export function TaskBoard({
   backlog: { count: number; oldestDay: string | null };
   /** Each counter's number and its week, by pharmacy id. */
   counters: Map<string, { phone: string | null; hours: unknown }>;
+  /** Everything out for delivery anywhere, whatever day it belongs to. */
+  onRoad: OnRoadDelivery[];
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("unassigned");
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
 
-  // Already on the road, with a patient expecting it. Grouping by counter
-  // is right for everything a dispatcher still has to arrange, but these
-  // are arranged: what matters is who is carrying them and how long they
-  // have been out, which a pharmacy card buries one swipe in. So they are
-  // lifted out and listed flat — and left in their counter's card as well,
-  // in the same colour, so the card still shows the whole counter.
-  const onTheRoad = assigned
-    .flatMap((t) => t.stops.map((stop) => ({ stop, pharmacy: t.pharmacy })))
-    .filter(({ stop }) => stop.status === "out_for_delivery")
-    .sort((a, b) => a.stop.reference.localeCompare(b.stop.reference));
+
 
   const goToDay = (next: string) => router.push(`/?day=${next}`);
   const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
@@ -162,36 +156,14 @@ export function TaskBoard({
         </Button>
       </div>
 
-      {tab === "assigned" && onTheRoad.length > 0 ? (
-        <section className="px-3 pt-3">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-950">
-            <Truck className="size-4 text-amber-700" />
-            Delivering now <span className="text-ink-400">({onTheRoad.length})</span>
-          </h2>
-          <ul className="space-y-2">
-            {onTheRoad.map(({ stop, pharmacy }) => (
-              <li key={stop.orderId}>
-                <Link
-                  href={`/orders/${stop.orderId}`}
-                  className="flex items-center gap-3 rounded-xl border border-warning-500/50 bg-warning-50/50 p-3 no-underline hover:bg-warning-50"
-                >
-                  <span className="flex shrink-0 flex-col items-center rounded-lg bg-warning-200 px-2 py-1 text-amber-900">
-                    <span className="text-[9px] font-medium uppercase tracking-wide opacity-70">Bag</span>
-                    <span className="text-sm font-bold leading-none">{stop.bagNumber ?? "–"}</span>
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink-950">{stop.patientName}</span>
-                    <span className="block truncate text-xs text-ink-500">{pharmacy.name}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-amber-800">
-                    <Truck className="size-3.5" />
-                    <span className="max-w-24 truncate">{stop.driver?.name ?? "No driver"}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {/* Only on today, and never filtered by the date above it: a parcel
+          from Tuesday that is still in a van is out NOW, and a dispatcher
+          looking at today is the one who needs to know. Hiding it behind
+          the day it was raised on is how it goes another night unnoticed. */}
+      {tab === "assigned" && day === today && onRoad.length > 0 ? (
+        <div className="px-3 pt-3">
+          <OnRoadCard deliveries={onRoad} today={today} />
+        </div>
       ) : null}
 
       <div className="space-y-3 p-3">

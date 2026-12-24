@@ -1,4 +1,5 @@
 import { requireDriver } from "@getmed/core/auth";
+import { businessDay } from "@getmed/core/format";
 import { handoversForDriver } from "@getmed/core/orders";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 import { OrdersByPharmacy, type PharmacyGroup, type DriverOrder } from "@/components/orders-by-pharmacy";
@@ -49,6 +50,7 @@ export default async function OrdersPage() {
       cash: o.cash_to_collect,
       prescription: o.collect_prescription,
     },
+    dispatchDay: o.dispatch_day,
   });
 
   // The counters this round collects from, so a card can say whether one
@@ -89,6 +91,7 @@ export default async function OrdersPage() {
       groups={[...groups.values()].sort((a, b) => a.name.localeCompare(b.name))}
       inCar={inCar}
       handovers={handovers}
+      today={businessDay()}
       drivers={others ?? []}
       // Not a hard-coded number: an office that moves gets a new one, and a
       // driver told to "call dispatch" with no number to tap is being told

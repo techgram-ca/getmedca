@@ -22,6 +22,8 @@ export type MapPoint = {
   patientName: string | null;
   /** Deliveries only: the order behind the pin. */
   orderId: string | null;
+  /** The day it was meant for. Earlier than today means it has run over. */
+  dispatchDay: string | null;
   bagNumber: number | null;
   handling: Handling | null;
 };
@@ -46,10 +48,21 @@ export type DriverPin = {
 };
 
 /** The four things a dispatcher can show or hide. */
-type Layer = "pickup" | "assigned" | "unassigned" | "driver";
+type Layer = "pickup" | "older" | "assigned" | "unassigned" | "driver";
+
+// Purple rather than the red the eye expects, because red already means
+// "nobody is carrying this" on this map and two reds would be one colour.
+// Overdue outranks the other two: a delivery from Tuesday that still has no
+// driver is first an overdue one.
+const OLDER_DOT = "bg-purple-600";
+
+/** Compared with the server's day, so a phone's own clock cannot move it. */
+const isOlder = (p: { kind: string; dispatchDay: string | null }, today: string) =>
+  p.kind === "delivery" && p.dispatchDay != null && p.dispatchDay < today;
 
 const LAYERS: { key: Layer; label: string; dot: string; title: string }[] = [
   { key: "pickup", label: "Pickups", dot: "bg-accent-500", title: "Parcels waiting on a pharmacy counter" },
+  { key: "older", label: "Older", dot: OLDER_DOT, title: "Deliveries that should have gone on an earlier day" },
   { key: "assigned", label: "Assigned", dot: "bg-brand-600", title: "Deliveries with a driver on them" },
   { key: "unassigned", label: "No driver", dot: "bg-danger-500", title: "Deliveries nobody is carrying yet" },
   { key: "driver", label: "Drivers", dot: "bg-ink-900", title: "Where each driver's phone last reported. Grey means the fix is old." },
@@ -77,12 +90,15 @@ export function DispatchMap({
   drivers,
   token,
   missing,
+  today,
   driverNote,
 }: {
   points: MapPoint[];
   drivers: DriverPin[];
   token?: string;
   missing: number;
+  /** Today, from the server where the time zone is known. */
+  today: string;
   /** Only set when driver positions cannot be read at all. Nobody having
    * reported yet is not worth a banner: the driver list already says it,
    * and the map is short of space. */
@@ -95,6 +111,7 @@ export function DispatchMap({
   const pins = useRef<Pin[]>([]);
   const [show, setShow] = useState<Record<Layer, boolean>>({
     pickup: true,
+    older: true,
     assigned: true,
     unassigned: true,
     driver: true,
@@ -102,9 +119,15 @@ export function DispatchMap({
   // Read inside the map effect without making it depend on the filters,
   // which would rebuild the map on every click.
   const showNow = useRef(show);
+  // Read inside the map effect, which must not re-run when only the day
+  // changes — the same reason the filters are held in a ref.
+  const todayNow = useRef(today);
   useEffect(() => {
     showNow.current = show;
   }, [show]);
+  useEffect(() => {
+    todayNow.current = today;
+  }, [today]);
   const router = useRouter();
   // Held in a ref so the map is not rebuilt when the router identity
   // changes: tearing it down loses wherever the dispatcher had panned to.
@@ -141,7 +164,13 @@ export function DispatchMap({
         const el = document.createElement("div");
         el.className = [
           "grid size-7 place-items-center rounded-full border-2 border-white text-[11px] font-bold text-white shadow-card",
-          p.kind === "pickup" ? "bg-accent-500" : p.driverName ? "bg-brand-600" : "bg-danger-500",
+          p.kind === "pickup"
+            ? "bg-accent-500"
+            : isOlder(p, todayNow.current)
+              ? OLDER_DOT
+              : p.driverName
+                ? "bg-brand-600"
+                : "bg-danger-500",
         ].join(" ");
         el.textContent = p.kind === "pickup" ? "P" : "D";
         el.setAttribute("aria-label", p.kind === "pickup" ? "Pickup" : "Delivery");
@@ -187,7 +216,13 @@ export function DispatchMap({
           body.appendChild(button);
         }
 
-        const layer: Layer = p.kind === "pickup" ? "pickup" : p.driverName ? "assigned" : "unassigned";
+        const layer: Layer = p.kind === "pickup"
+          ? "pickup"
+          : isOlder(p, todayNow.current)
+            ? "older"
+            : p.driverName
+              ? "assigned"
+              : "unassigned";
         const marker = new mapboxgl.Marker({ element: el })
           .setLngLat([p.lng, p.lat])
           .setPopup(new mapboxgl.Popup({ offset: 16, closeButton: false }).setDOMContent(body));
@@ -248,10 +283,13 @@ export function DispatchMap({
 
   // What each filter would show, so a dispatcher can see what they are
   // hiding before they hide it.
+  // The same precedence the pins use: an overdue delivery is counted as
+  // overdue and nothing else, whether or not it has a driver.
   const counts: Record<Layer, number> = {
     pickup: points.filter((p) => p.kind === "pickup").length,
-    assigned: points.filter((p) => p.kind === "delivery" && p.driverName).length,
-    unassigned: points.filter((p) => p.kind === "delivery" && !p.driverName).length,
+    older: points.filter((p) => isOlder(p, today)).length,
+    assigned: points.filter((p) => p.kind === "delivery" && !isOlder(p, today) && p.driverName).length,
+    unassigned: points.filter((p) => p.kind === "delivery" && !isOlder(p, today) && !p.driverName).length,
     driver: drivers.length,
   };
 

@@ -1,4 +1,5 @@
 import { requireManager } from "@getmed/core/auth";
+import { businessDay } from "@getmed/core/format";
 import { formatCurrency } from "@getmed/core/format";
 import { DispatchMap, type DriverPin, type MapPoint } from "@/components/dispatch-map";
 import { IN_FLIGHT_STATUSES, outstandingWork } from "@getmed/core/orders/state-machine";
@@ -68,6 +69,7 @@ export default async function MapPage() {
       patientName: null,
       parcelCount: p.count,
       orderId: null,
+      dispatchDay: null,
       bagNumber: null,
       handling: null,
     });
@@ -87,6 +89,7 @@ export default async function MapPage() {
         parcelCount: 0,
         patientName: r.patient_name,
         orderId: r.id,
+        dispatchDay: r.dispatch_day,
         bagNumber: r.bag_number,
         handling: {
           requiresRefrigeration: r.requires_refrigeration,
@@ -137,6 +140,7 @@ export default async function MapPage() {
       drivers={drivers}
       token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
       missing={missing}
+      today={businessDay()}
       driverNote={
         driverErr
           ? "Driver positions cannot be read on this deployment. The database is missing the location columns — run the outstanding migration."
