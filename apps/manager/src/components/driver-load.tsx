@@ -3,7 +3,7 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@getmed/ui/components/accordion";
 
 export type DriverLoad = {
-  /** Pharmacies they still have to collect from. One per pharmacy, not per parcel. */
+  /** Pickups still to make: one per pharmacy, however many parcels wait there. */
   pickupStops: number;
   /** Parcels still waiting at a pharmacy for them. */
   toCollect: number;
@@ -33,8 +33,8 @@ export function DriverLoad({ name, load }: { name: string; load: DriverLoad }) {
   const rows: { label: string; value: number; tone?: string }[] = [
     // Parcels and stops are different counts and are labelled as such: five
     // parcels waiting at one pharmacy is one place to drive to.
-    { label: "Pending pickups", value: load.toCollect },
-    { label: load.pickupStops === 1 ? "Pharmacy to collect from" : "Pharmacies to collect from", value: load.pickupStops },
+    { label: "Deliveries to pick", value: load.toCollect },
+    { label: "Pickups pending", value: load.pickupStops },
     { label: "In the van", value: load.inVan },
     { label: "Out for delivery", value: load.onTheRoad, tone: "text-amber-800" },
     { label: "Delivered today", value: load.delivered, tone: "text-green-700" },
