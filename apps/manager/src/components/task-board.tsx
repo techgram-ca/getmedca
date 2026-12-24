@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Plus, Truck, UserMinus } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, MapPin, Package, Pencil, Phone, Plus, Truck, UserMinus } from "lucide-react";
+import { CounterHours, counterStatus } from "@getmed/ui/components/counter-hours";
+import { pharmacyStatus } from "@getmed/core/hours";
 // From the dispatch module directly, never the orders barrel: that
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
@@ -45,7 +47,7 @@ const time = (iso: string | null) => {
 };
 
 export function TaskBoard({
-  day, today, unassigned, assigned, completed, drivers, backlog,
+  day, today, unassigned, assigned, completed, drivers, backlog, counters,
 }: {
   day: string;
   /**
@@ -60,11 +62,24 @@ export function TaskBoard({
   drivers: Driver[];
   /** Still out from an earlier day, so a date filter cannot hide it. */
   backlog: { count: number; oldestDay: string | null };
+  /** Each counter's number and its week, by pharmacy id. */
+  counters: Map<string, { phone: string | null; hours: unknown }>;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("unassigned");
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
+
+  // Already on the road, with a patient expecting it. Grouping by counter
+  // is right for everything a dispatcher still has to arrange, but these
+  // are arranged: what matters is who is carrying them and how long they
+  // have been out, which a pharmacy card buries one swipe in. So they are
+  // lifted out and listed flat — and left in their counter's card as well,
+  // in the same colour, so the card still shows the whole counter.
+  const onTheRoad = assigned
+    .flatMap((t) => t.stops.map((stop) => ({ stop, pharmacy: t.pharmacy })))
+    .filter(({ stop }) => stop.status === "out_for_delivery")
+    .sort((a, b) => a.stop.reference.localeCompare(b.stop.reference));
 
   const goToDay = (next: string) => router.push(`/?day=${next}`);
   const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
@@ -147,6 +162,38 @@ export function TaskBoard({
         </Button>
       </div>
 
+      {tab === "assigned" && onTheRoad.length > 0 ? (
+        <section className="px-3 pt-3">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-950">
+            <Truck className="size-4 text-amber-700" />
+            Delivering now <span className="text-ink-400">({onTheRoad.length})</span>
+          </h2>
+          <ul className="space-y-2">
+            {onTheRoad.map(({ stop, pharmacy }) => (
+              <li key={stop.orderId}>
+                <Link
+                  href={`/orders/${stop.orderId}`}
+                  className="flex items-center gap-3 rounded-xl border border-warning-500/50 bg-warning-50/50 p-3 no-underline hover:bg-warning-50"
+                >
+                  <span className="flex shrink-0 flex-col items-center rounded-lg bg-warning-200 px-2 py-1 text-amber-900">
+                    <span className="text-[9px] font-medium uppercase tracking-wide opacity-70">Bag</span>
+                    <span className="text-sm font-bold leading-none">{stop.bagNumber ?? "–"}</span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-ink-950">{stop.patientName}</span>
+                    <span className="block truncate text-xs text-ink-500">{pharmacy.name}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-amber-800">
+                    <Truck className="size-3.5" />
+                    <span className="max-w-24 truncate">{stop.driver?.name ?? "No driver"}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <div className="space-y-3 p-3">
         {tasks.length === 0 ? (
           <EmptyState
@@ -156,7 +203,14 @@ export function TaskBoard({
           />
         ) : (
           tasks.map((task) => (
-            <TaskCard key={task.key} task={task} drivers={drivers} readOnly={tab === "completed"} onDone={() => router.refresh()} />
+            <TaskCard
+              key={task.key}
+              task={task}
+              drivers={drivers}
+              counter={counters.get(task.pharmacy.id) ?? null}
+              readOnly={tab === "completed"}
+              onDone={() => router.refresh()}
+            />
           ))
         )}
       </div>
@@ -174,10 +228,11 @@ export function TaskBoard({
  * read at a glance at all.
  */
 function TaskCard({
-  task, drivers, readOnly, onDone,
+  task, drivers, counter, readOnly, onDone,
 }: {
   task: DispatchTask;
   drivers: Driver[];
+  counter: { phone: string | null; hours: unknown } | null;
   readOnly: boolean;
   onDone: () => void;
 }) {
@@ -260,12 +315,26 @@ function TaskCard({
           <p className="mt-0.5 text-xs text-ink-500">
             1 pickup · {task.stops.length} {task.stops.length === 1 ? "delivery" : "deliveries"}
           </p>
+          <CounterHours status={counterStatus(counter?.hours, pharmacyStatus)} className="mt-1.5" />
         </div>
-        {task.driver ? (
-          <Badge tone="brand"><Truck className="size-3" /> {task.driver.name}</Badge>
-        ) : waiting > 0 ? (
-          <Badge tone="warning">{waiting} unassigned</Badge>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* A dispatcher chasing a parcel rings the counter, and used to
+              have to go and find the number first. */}
+          {counter?.phone ? (
+            <a
+              href={`tel:${counter.phone}`}
+              aria-label={`Call ${task.pharmacy.name}`}
+              className="flex size-8 items-center justify-center rounded-full border border-ink-200 text-ink-700 no-underline hover:bg-ink-50"
+            >
+              <Phone className="size-4" />
+            </a>
+          ) : null}
+          {task.driver ? (
+            <Badge tone="brand"><Truck className="size-3" /> {task.driver.name}</Badge>
+          ) : waiting > 0 ? (
+            <Badge tone="warning">{waiting} unassigned</Badge>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex items-start gap-2 border-y border-ink-100 bg-ink-50 px-4 py-2.5 text-xs">
@@ -278,10 +347,19 @@ function TaskCard({
       </div>
 
       <SlideRail count={task.stops.length}>
-        {task.stops.map((stop, i) => (
+        {task.stops.map((stop, i) => {
+          // On the road with a patient expecting it. Marked here as well as
+          // in the section above, because this is the card a dispatcher is
+          // looking at when they ask which of these is already moving.
+          const onTheWay = stop.status === "out_for_delivery";
+          return (
           <div
             key={stop.orderId}
-            className={cn(slideItem(task.stops.length), "flex flex-col rounded-xl border border-ink-200 p-3")}
+            className={cn(
+              slideItem(task.stops.length),
+              "flex flex-col rounded-xl border p-3",
+              onTheWay ? "border-warning-500/50 bg-warning-50/40" : "border-ink-200",
+            )}
           >
             <div className="flex items-center justify-between gap-2">
               {/* Every stop opens, not just the finished ones: a dispatcher
@@ -291,7 +369,14 @@ function TaskCard({
                 href={`/orders/${stop.orderId}`}
                 className="flex items-center gap-1.5 text-xs font-semibold text-ink-500 no-underline hover:text-brand-700"
               >
-                <span className="rounded bg-brand-100 px-1.5 py-0.5 font-bold text-brand-800">D{i + 1}</span>
+                <span
+                  className={cn(
+                    "rounded px-1.5 py-0.5 font-bold",
+                    onTheWay ? "bg-warning-200 text-amber-900" : "bg-brand-100 text-brand-800",
+                  )}
+                >
+                  D{i + 1}
+                </span>
                 <span className="font-mono underline">{stop.reference}</span>
               </Link>
               <span className="flex shrink-0 items-center gap-1.5">
@@ -299,7 +384,12 @@ function TaskCard({
                     to a driver asks for it by this number, not by the
                     reference above, which is for the office. */}
                 {stop.bagNumber != null ? (
-                  <span className="flex items-center gap-1 rounded bg-ink-100 px-1.5 py-0.5 text-[11px] font-bold text-ink-700">
+                  <span
+                    className={cn(
+                      "flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold",
+                      onTheWay ? "bg-warning-200 text-amber-900" : "bg-ink-100 text-ink-700",
+                    )}
+                  >
                     <span className="font-medium uppercase tracking-wide opacity-70">Bag</span>
                     {stop.bagNumber}
                   </span>
@@ -355,7 +445,7 @@ function TaskCard({
             <div className="mt-auto">
             {stop.driver ? (
               readOnly ? (
-                <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-brand-700">
+                <p className={cn("mt-2 flex items-center gap-1.5 text-sm font-semibold", onTheWay ? "text-amber-800" : "text-brand-700")}>
                   <Truck className="size-4 shrink-0" />
                   <span className="truncate">{driverLine(stop)}</span>
                 </p>
@@ -389,10 +479,15 @@ function TaskCard({
                 <button
                   type="button"
                   onClick={() => setMovingStop(stop.orderId)}
-                  className="mt-2 flex w-full cursor-pointer items-center gap-2 rounded-xl border border-ink-200 px-3 py-2 text-left transition-soft hover:border-brand-600 hover:bg-brand-50"
+                  className={cn(
+                    "mt-2 flex w-full cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left transition-soft",
+                    onTheWay
+                      ? "border-warning-500/50 hover:border-amber-600 hover:bg-warning-50"
+                      : "border-ink-200 hover:border-brand-600 hover:bg-brand-50",
+                  )}
                 >
-                  <Truck className="size-4 shrink-0 text-brand-700" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-brand-700">
+                  <Truck className={cn("size-4 shrink-0", onTheWay ? "text-amber-800" : "text-brand-700")} />
+                  <span className={cn("min-w-0 flex-1 truncate text-sm font-semibold", onTheWay ? "text-amber-800" : "text-brand-700")}>
                     {driverLine(stop)}
                   </span>
                   <Pencil className="size-3.5 shrink-0 text-ink-400" />
@@ -413,7 +508,8 @@ function TaskCard({
             )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </SlideRail>
 
       {!readOnly && waiting > 0 ? (
@@ -523,7 +619,7 @@ function StatusChip({ status }: { status: string }) {
       : status === "failed"
         ? "danger"
         : status === "out_for_delivery"
-          ? "brand"
+          ? "warning"
           : status === "picked_up"
             ? "info"
             : "neutral";
@@ -535,5 +631,9 @@ function StatusChip({ status }: { status: string }) {
         : status === "out_for_delivery"
           ? "On the way"
           : status.replace(/_/g, " ");
-  return <Badge tone={tone as "success" | "danger" | "brand" | "neutral"} className="capitalize">{label}</Badge>;
+  return (
+    <Badge tone={tone as "success" | "danger" | "brand" | "warning" | "neutral"} className="capitalize">
+      {label}
+    </Badge>
+  );
 }

@@ -125,6 +125,12 @@ export type RouteView = {
   /** Stops finished since the round was planned, for the progress line. */
   done: number;
   /**
+   * What is still ahead: the legs between the stops that are left, and the
+   * time at them. Null when the round was planned before legs were kept,
+   * so the screen can fall back to the figure for the whole round.
+   */
+  remaining: { distanceM: number; durationS: number } | null;
+  /**
    * Every delivery and pickup in the round is behind them.
    *
    * The round is over at that moment and the screen goes back to how it
@@ -197,6 +203,7 @@ function manifestToStops(manifest: Awaited<ReturnType<typeof loadManifest>>) {
       seq: null, kind: "pickup", pharmacy_id: pharmacyId, order_id: null,
       label: p.name, address_line: p.address, lat: p.lat, lng: p.lng,
       completed_at: null, excluded: false, misleading_leg: false,
+      leg_distance_m: null, leg_duration_s: null,
     });
   }
   for (const o of manifest) {
@@ -211,6 +218,7 @@ function manifestToStops(manifest: Awaited<ReturnType<typeof loadManifest>>) {
       label: o.patient_name, address_line: o.delivery_address_line,
       lat: o.delivery_lat, lng: o.delivery_lng,
       completed_at: null, excluded: false, misleading_leg: false,
+      leg_distance_m: null, leg_duration_s: null,
     });
   }
   return { solverStops, rows, pharmacies };
@@ -343,6 +351,40 @@ export function workingSegment(
 }
 
 /**
+ * What is still ahead of the driver, from the stops they have left.
+ *
+ * The round's stored distance is what the whole round was going to cost
+ * when it was planned, so it never moved while the driver worked through
+ * it: three stops from home they still read the morning's figure. This
+ * adds up only the legs between the stops that are left.
+ *
+ * The leg that arrives at the first remaining stop is left out: the driver
+ * is somewhere along it already, and counting it would charge them for a
+ * drive they are in the middle of. Time at the stops is counted for all of
+ * them, because none of that work has been done yet.
+ *
+ * Returns null when a leg it needs was never recorded — a round planned
+ * before those were kept — so the caller can fall back to the stored
+ * figure rather than show a number that is quietly too small.
+ */
+export function remainingWork(
+  stops: { kind: string; legDistanceM: number | null; legDurationS: number | null }[],
+  service: ServiceTimes,
+): { distanceM: number; durationS: number } | null {
+  if (stops.length === 0) return { distanceM: 0, durationS: 0 };
+  let distanceM = 0;
+  let durationS = 0;
+  for (const [i, stop] of stops.entries()) {
+    durationS += serviceSecondsFor(stop.kind, service);
+    if (i === 0) continue;
+    if (stop.legDistanceM == null || stop.legDurationS == null) return null;
+    distanceM += stop.legDistanceM;
+    durationS += stop.legDurationS;
+  }
+  return { distanceM: Math.round(distanceM), durationS: Math.round(durationS) };
+}
+
+/**
  * What a stop costs beyond driving to it, as the admin has set it.
  *
  * Read here rather than passed in from the driver app, so that changing it in
@@ -465,12 +507,18 @@ export async function optimizeDriverRoute(
   const toInsert = rows.map((r) => {
     const key = stopKey(r);
     const out = excluded.has(key);
+    const seq = out ? null : (seqById.get(key) ?? null);
+    // The leg that arrives at this stop. Kept so the screen can add up what
+    // is left of the round without measuring it again.
+    const leg = seq != null ? measured?.legs[seq - 1] : undefined;
     return {
       ...r,
       route_id: route.id,
-      seq: out ? null : (seqById.get(key) ?? null),
+      seq,
       excluded: out,
       misleading_leg: misleading.has(key),
+      leg_distance_m: leg ? Math.round(leg.distanceM) : null,
+      leg_duration_s: leg ? Math.round(leg.durationS) : null,
     };
   });
   if (toInsert.length) {
@@ -527,6 +575,24 @@ export async function optimizeDriverRoute(
  * `planned_*` is untouched, which is the whole point: it is what the driver
  * compares their own change against.
  */
+/**
+ * Puts a driver's chosen order back into a round that is partly behind them.
+ *
+ * A driver only ever sees the stops still ahead, so that is all they can
+ * drag and all they can send back. The round still holds the finished ones.
+ * Their order is slotted into the positions their own stops already held,
+ * and every other stop stays exactly where it is — so what is done keeps
+ * its place in the day's record and the renumber still covers the round.
+ *
+ * Sending only the visible stops used to be refused outright, which meant
+ * one completed delivery made the round unsortable for the rest of the day.
+ */
+export function slotIntoRound(inRound: string[], chosen: string[]): string[] {
+  const moving = new Set(chosen);
+  const queue = [...chosen];
+  return inRound.map((id) => (moving.has(id) ? (queue.shift() ?? id) : id));
+}
+
 export async function reorderRoute(
   db: ServiceClient,
   driverId: string,
@@ -535,24 +601,45 @@ export async function reorderRoute(
 ): Promise<RouteView> {
   const route = await ensureRoute(db, driverId);
 
+  const { data: existing, error: loadErr } = await db
+    .from("driver_route_stops").select("*").eq("route_id", route.id);
+  if (loadErr) throw loadErr;
+  const byId = new Map((existing ?? []).map((r) => [r.id, r]));
+
+  // The driver only ever sees the stops still ahead of them, so that is all
+  // they can send back. The round still holds the finished ones, in their
+  // own places, and renumbering has to account for every one of them.
+  //
+  // So the order the driver chose is slotted into the positions their own
+  // stops already occupied, and everything else stays exactly where it is.
+  // Sending only the visible stops used to be refused outright — "the round
+  // changed while you were moving it" — which meant that one completed
+  // delivery made the round unsortable for the rest of the day.
+  for (const id of stopIdsInOrder) {
+    const row = byId.get(id);
+    if (!row || row.seq == null) throw new AppError("A stop in that order is not in this round", 409);
+  }
+  const fullOrder = slotIntoRound(
+    (existing ?? [])
+      .filter((r) => r.seq != null)
+      .sort((a, b) => a.seq! - b.seq!)
+      .map((r) => r.id),
+    stopIdsInOrder,
+  );
+
   // One call, one transaction, every check inside it. Done row by row from
   // here the positions collide the instant two stops share one — which is
   // exactly what reordering is — and a half-applied renumber leaves a round
   // nobody chose.
   const { error: reorderErr } = await db.rpc("reorder_route_stops", {
     p_route_id: route.id,
-    p_stop_ids: stopIdsInOrder,
+    p_stop_ids: fullOrder,
   });
   if (reorderErr) {
     // The function raises the sentence the driver should read.
     throw new AppError(reorderErr.message || "Could not save that order", 409);
   }
-
-  const { data: existing, error: loadErr } = await db
-    .from("driver_route_stops").select("*").eq("route_id", route.id);
-  if (loadErr) throw loadErr;
-  const byId = new Map((existing ?? []).map((r) => [r.id, r]));
-  const ordered = stopIdsInOrder.map((id) => byId.get(id)).filter((r): r is DriverRouteStopRow => !!r);
+  const ordered = fullOrder.map((id) => byId.get(id)).filter((r): r is DriverRouteStopRow => !!r);
   const start: LngLat | null =
     route.start_lat != null && route.start_lng != null ? { lat: route.start_lat, lng: route.start_lng } : null;
   const end: LngLat | null =
@@ -569,6 +656,23 @@ export async function reorderRoute(
   const working = measured
     ? workingSegment(placed, measured.legs, !!start, service)
     : { distanceM: route.working_distance_m ?? 0, durationS: route.working_duration_s ?? 0 };
+
+  // Same again for the order the driver has just chosen by hand.
+  if (measured) {
+    const offset = start ? 1 : 0;
+    await Promise.all(
+      placed.map((r, j) => {
+        const leg = j === 0 && !start ? undefined : measured.legs[offset + j - 1];
+        return db
+          .from("driver_route_stops")
+          .update({
+            leg_distance_m: leg ? Math.round(leg.distanceM) : null,
+            leg_duration_s: leg ? Math.round(leg.durationS) : null,
+          })
+          .eq("id", r.id);
+      }),
+    );
+  }
 
   const { data: saved } = await db
     .from("driver_routes")
@@ -607,6 +711,7 @@ async function buildView(
   unplaceable: RouteView["unplaceable"],
   db: ServiceClient,
 ): Promise<RouteView> {
+  const service = await routeServiceTimes(db);
   const { data: stops } = await db
     .from("driver_route_stops").select("*").eq("route_id", route.id);
   const orderById = new Map(manifest.map((o) => [o.id, o]));
@@ -687,6 +792,23 @@ async function buildView(
     // was held out of it.
     pending: { added: finished ? manifest.length : added },
     done: finished ? 0 : all.length - live.length,
+    // Measured over the stops in the round, in their order. One held back
+    // is not driven to, so it is not part of what is left to drive.
+    remaining: finished
+      ? { distanceM: 0, durationS: 0 }
+      : remainingWork(
+          view
+            .filter((st) => st.seq != null && !st.excluded)
+            .map((st) => {
+              const row = all.find((r) => r.id === st.id);
+              return {
+                kind: st.kind,
+                legDistanceM: row?.leg_distance_m ?? null,
+                legDurationS: row?.leg_duration_s ?? null,
+              };
+            }),
+          service,
+        ),
     finished,
   };
 }
