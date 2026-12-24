@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Alert, handlingItems, type Handling } from "@getmed/ui";
 import "mapbox-gl/dist/mapbox-gl.css";
+import { rememberLocationAllowed } from "@/lib/location-allowed";
 
 export type DriverMapPoint = {
   id: string;
@@ -121,6 +122,10 @@ export function DriverMap({
 
       const draw = (pos: GeolocationPosition) => {
         if (cancelled) return;
+        // A position arrived, so permission was given. Recorded because the
+        // browser will not report it honestly later, and the beacon that
+        // keeps dispatch up to date has no other way to know.
+        rememberLocationAllowed();
         me.setLngLat([pos.coords.longitude, pos.coords.latitude]);
         // Added only once there is somewhere to put it, so no dot ever sits
         // at nowhere in the Atlantic while the phone gets a fix.
