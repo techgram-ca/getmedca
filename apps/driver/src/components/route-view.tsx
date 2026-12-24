@@ -48,6 +48,9 @@ export type RouteSummaryProps = {
   durationS: number | null;
   /** The same segment, as the solver first ordered it. */
   plannedDistanceM: number | null;
+  /** What is still ahead, once some of the round is behind them. */
+  remainingDistanceM: number | null;
+  remainingDurationS: number | null;
   plannedDurationS: number | null;
   orderedBy: "road" | "straight-line";
   optimizedAt: string | null;
@@ -150,6 +153,11 @@ export function RouteView({
     });
   };
 
+  // Part of the round is behind them, and we know what the rest costs. A
+  // round planned before legs were recorded has no remaining figure, so it
+  // keeps reading as it did until the driver sorts it again.
+  const underway = done > 0 && route.remainingDistanceM != null;
+
   return (
     <div className="space-y-4">
       <section className="surface p-4">
@@ -161,7 +169,11 @@ export function RouteView({
             </Badge>
           ) : null}
         </div>
-        <p className="mt-0.5 text-xs text-ink-500">First pickup to last drop. Getting there and home again is not counted.</p>
+        <p className="mt-0.5 text-xs text-ink-500">
+          {underway
+            ? "What is left, from the stop you are driving to. Getting home again is not counted."
+            : "First pickup to last drop. Getting there and home again is not counted."}
+        </p>
         {/* What is behind them. Finished stops leave the list, so without
             this a driver three hours in sees a short list and no sign of
             the morning that made it short. */}
@@ -173,11 +185,14 @@ export function RouteView({
 
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <Figure label="As planned" distance={route.plannedDistanceM} duration={route.plannedDurationS} />
+          {/* Once stops start coming off, the whole round's figure is a
+              number about a morning already driven. What a driver wants
+              then is what is still in front of them. */}
           <Figure
-            label="Now"
-            distance={route.distanceM}
-            duration={route.durationS}
-            highlight={route.reorderedAt != null}
+            label={underway ? "Left to drive" : "Now"}
+            distance={underway ? route.remainingDistanceM : route.distanceM}
+            duration={underway ? route.remainingDurationS : route.durationS}
+            highlight={underway || route.reorderedAt != null}
           />
         </div>
         {route.serviceS > 0 ? (
@@ -185,7 +200,11 @@ export function RouteView({
             Includes {formatDuration(route.serviceS)} at stops. The rest is driving.
           </p>
         ) : null}
-        <Delta route={route} />
+        {/* The two figures only describe the same journey while the whole
+            round is still ahead. Once part of it is behind them, one is the
+            plan and the other is the rest, and the difference is progress
+            rather than a worse order. */}
+        {underway ? null : <Delta route={route} />}
 
         <div className="mt-3 flex gap-2">
           <Button

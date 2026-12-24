@@ -51,6 +51,15 @@ export default async function OrdersPage() {
     },
   });
 
+  // The counters this round collects from, so a card can say whether one
+  // is still open and give the driver a number to ring. Read from the
+  // pharmacies table rather than the dispatch view, which carries neither.
+  const counterIds = [...new Set(orders.filter((o) => o.status === "assigned").map((o) => o.pharmacy_id))];
+  const { data: counters } = counterIds.length
+    ? await db.from("pharmacies").select("id, phone, hours").in("id", counterIds)
+    : { data: [] };
+  const counterById = new Map((counters ?? []).map((c) => [c.id, c]));
+
   const groups = new Map<string, PharmacyGroup>();
   for (const o of orders.filter((x) => x.status === "assigned")) {
     let g = groups.get(o.pharmacy_id);
@@ -61,6 +70,8 @@ export default async function OrdersPage() {
         address: o.pharmacy_address,
         lat: o.pharmacy_lat,
         lng: o.pharmacy_lng,
+        phone: counterById.get(o.pharmacy_id)?.phone ?? null,
+        hours: counterById.get(o.pharmacy_id)?.hours ?? null,
         orders: [],
       };
       groups.set(o.pharmacy_id, g);

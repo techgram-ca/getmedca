@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DriverRouteRow } from "@getmed/db/types";
-import { roundAsRead, routeFinished, withAttachedParcels } from "./service";
+import { remainingWork, roundAsRead, routeFinished, withAttachedParcels } from "./service";
+import type { ServiceTimes } from "./optimize";
 
 const order = (id: string, status: string, pharmacy_id: string) => ({ id, status, pharmacy_id });
 
@@ -154,4 +155,43 @@ test("clearing never touches where the driver finishes", () => {
   assert.equal(r.end_label, "Home");
   assert.equal(r.end_lat, 43.7);
   assert.equal(r.end_confirmed_at, "2026-12-23T12:00:00Z");
+});
+
+// What is left of a round, as stops come off it.
+
+const times: ServiceTimes = { pickupS: 120, deliveryS: 180 };
+const leg = (kind: string, m: number | null, sec: number | null) => ({
+  kind,
+  legDistanceM: m,
+  legDurationS: sec,
+});
+
+test("the leg into the first stop left is not counted", () => {
+  // The driver is partway along it already.
+  const left = remainingWork([leg("delivery", 5000, 600), leg("delivery", 2000, 300)], times);
+  assert.equal(left?.distanceM, 2000);
+  assert.equal(left?.durationS, 300 + 180 + 180);
+});
+
+test("a round shrinks as its stops come off", () => {
+  const whole = [leg("pickup", 1000, 120), leg("delivery", 3000, 400), leg("delivery", 2000, 300)];
+  const start = remainingWork(whole, times)!;
+  const later = remainingWork(whole.slice(2), times)!;
+  assert.ok(later.distanceM < start.distanceM, "fewer stops, shorter drive");
+  assert.ok(later.durationS < start.durationS, "fewer stops, less time");
+  assert.equal(later.distanceM, 0, "one stop left is one arrival, and its leg is under way");
+  assert.equal(later.durationS, 180, "only the time at that last door");
+});
+
+test("nothing left to do is no distance and no time", () => {
+  assert.deepEqual(remainingWork([], times), { distanceM: 0, durationS: 0 });
+});
+
+test("a round planned before legs were kept reports nothing rather than too little", () => {
+  assert.equal(remainingWork([leg("delivery", 1000, 100), leg("delivery", null, null)], times), null);
+});
+
+test("time at the stops is counted for every stop that is left", () => {
+  const left = remainingWork([leg("pickup", 0, 0), leg("pickup", 0, 0), leg("delivery", 0, 0)], times);
+  assert.equal(left?.durationS, 120 + 120 + 180);
 });
