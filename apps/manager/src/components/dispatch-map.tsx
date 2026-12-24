@@ -91,6 +91,7 @@ export function DispatchMap({
   token,
   missing,
   today,
+  hidden,
   driverNote,
 }: {
   points: MapPoint[];
@@ -99,6 +100,8 @@ export function DispatchMap({
   missing: number;
   /** Today, from the server where the time zone is known. */
   today: string;
+  /** Layers switched off, from the URL, so a swipe back keeps them off. */
+  hidden: string[];
   /** Only set when driver positions cannot be read at all. Nobody having
    * reported yet is not worth a banner: the driver list already says it,
    * and the map is short of space. */
@@ -109,13 +112,32 @@ export function DispatchMap({
   // would throw away wherever the dispatcher had panned and zoomed to,
   // which is most of the work of reading a map.
   const pins = useRef<Pin[]>([]);
-  const [show, setShow] = useState<Record<Layer, boolean>>({
-    pickup: true,
-    older: true,
-    assigned: true,
-    unassigned: true,
-    driver: true,
+  // Kept in the URL for the same reason the board's tab is: opening a
+  // delivery and coming back used to put every layer on again, so a
+  // dispatcher who had narrowed the map to what they were working on had
+  // to narrow it a second time. Written with the history API, not the
+  // router — this is a note about where we are, not a navigation.
+  const [show, setShow] = useState<Record<Layer, boolean>>(() => {
+    const off = new Set(hidden);
+    return {
+      pickup: !off.has("pickup"),
+      older: !off.has("older"),
+      assigned: !off.has("assigned"),
+      unassigned: !off.has("unassigned"),
+      driver: !off.has("driver"),
+    };
   });
+  const toggle = (key: Layer) => {
+    setShow((was) => {
+      const next = { ...was, [key]: !was[key] };
+      const url = new URL(window.location.href);
+      const off = LAYERS.filter((l) => !next[l.key]).map((l) => l.key);
+      if (off.length) url.searchParams.set("hide", off.join(","));
+      else url.searchParams.delete("hide");
+      window.history.replaceState(window.history.state, "", url);
+      return next;
+    });
+  };
   // Read inside the map effect without making it depend on the filters,
   // which would rebuild the map on every click.
   const showNow = useRef(show);
@@ -331,7 +353,7 @@ export function DispatchMap({
                   title={l.title}
                   disabled={n === 0}
                   aria-pressed={on}
-                  onClick={() => setShow((v) => ({ ...v, [l.key]: !v[l.key] }))}
+                  onClick={() => toggle(l.key)}
                   className={[
                     "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left transition-colors",
                     n === 0 ? "cursor-default opacity-40" : "cursor-pointer hover:bg-ink-50",

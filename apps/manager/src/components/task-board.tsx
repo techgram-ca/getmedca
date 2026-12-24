@@ -48,7 +48,7 @@ const time = (iso: string | null) => {
 };
 
 export function TaskBoard({
-  day, today, unassigned, assigned, completed, drivers, backlog, counters, onRoad,
+  day, today, unassigned, assigned, completed, drivers, backlog, counters, onRoad, initialTab,
 }: {
   day: string;
   /**
@@ -67,15 +67,29 @@ export function TaskBoard({
   counters: Map<string, { phone: string | null; hours: unknown }>;
   /** Everything out for delivery anywhere, whatever day it belongs to. */
   onRoad: OnRoadDelivery[];
+  /** From the URL, so a swipe back opens where the dispatcher left off. */
+  initialTab: Tab;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("unassigned");
+  // Held in the URL as well as in state, so the browser can put it back.
+  // Swiping back from an order used to land on Unassigned whatever the
+  // dispatcher had been looking at, because the tab lived only in this
+  // component and the component was built fresh. Written with the history
+  // API rather than the router: this is a note about where we are, not a
+  // navigation, and routing it would refetch the board on every tab press.
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const openTab = (t: Tab) => {
+    setTab(t);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", t);
+    window.history.replaceState(window.history.state, "", url);
+  };
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
 
 
 
-  const goToDay = (next: string) => router.push(`/?day=${next}`);
+  const goToDay = (next: string) => router.push(`/?day=${next}&tab=${tab}`);
   const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
   const isToday = day === today;
 
@@ -111,7 +125,7 @@ export function TaskBoard({
           {(["unassigned", "assigned", "completed"] as Tab[]).map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => openTab(t)}
               aria-current={tab === t ? "true" : undefined}
               className={cn(
                 "cursor-pointer rounded-lg py-2 text-center transition-soft",
@@ -180,6 +194,7 @@ export function TaskBoard({
               task={task}
               drivers={drivers}
               counter={counters.get(task.pharmacy.id) ?? null}
+              from={tab}
               readOnly={tab === "completed"}
               onDone={() => router.refresh()}
             />
@@ -200,11 +215,13 @@ export function TaskBoard({
  * read at a glance at all.
  */
 function TaskCard({
-  task, drivers, counter, readOnly, onDone,
+  task, drivers, counter, readOnly, onDone, from,
 }: {
   task: DispatchTask;
   drivers: Driver[];
   counter: { phone: string | null; hours: unknown } | null;
+  /** The tab this card is being read on, so an order can come back to it. */
+  from: Tab;
   readOnly: boolean;
   onDone: () => void;
 }) {
@@ -338,7 +355,7 @@ function TaskCard({
                   on the phone about a delivery still out needs the same
                   history and the same numbers. */}
               <Link
-                href={`/orders/${stop.orderId}`}
+                href={`/orders/${stop.orderId}?from=${from}`}
                 className="flex items-center gap-1.5 text-xs font-semibold text-ink-500 no-underline hover:text-brand-700"
               >
                 <span
@@ -374,7 +391,7 @@ function TaskCard({
                 at a door, which needs to be legible, not prominent. */}
             {readOnly ? (
               <Link
-                href={`/orders/${stop.orderId}`}
+                href={`/orders/${stop.orderId}?from=${from}`}
                 className="mt-2 flex min-h-10 items-start gap-1.5 text-[15px] font-semibold leading-snug text-ink-950 no-underline hover:text-brand-700"
               >
                 <MapPin className="mt-1 size-3.5 shrink-0 text-ink-400" />

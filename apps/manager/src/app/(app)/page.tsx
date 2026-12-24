@@ -21,9 +21,13 @@ export const dynamic = "force-dynamic";
  * the evening and a delivery completed after dinner was filed under
  * tomorrow.
  */
-export default async function BoardPage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
+export default async function BoardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ day?: string; tab?: string }>;
+}) {
   const { db } = await requireManager();
-  const { day } = await searchParams;
+  const { day, tab } = await searchParams;
   const selected = /^\d{4}-\d{2}-\d{2}$/.test(day ?? "") ? day! : businessDay();
 
   const [{ data: outstanding }, { data: working }, { data: finished }, { data: drivers }, backlog, { data: onRoad }] =
@@ -64,6 +68,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   return (
     <TaskBoard
       day={selected}
+      initialTab={tab === "assigned" || tab === "completed" ? tab : "unassigned"}
       today={businessDay()}
       unassigned={groupForDispatch((outstanding ?? []).map(toStop), "pharmacy")}
       assigned={groupForDispatch((working ?? []).map(toStop), "pharmacy-and-driver")}

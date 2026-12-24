@@ -13,7 +13,12 @@ export const dynamic = "force-dynamic";
  * of this morning's completed deliveries is a picture of work nobody can do
  * anything about.
  */
-export default async function MapPage() {
+export default async function MapPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ hide?: string }>;
+}) {
+  const { hide } = await searchParams;
   const { db } = await requireManager();
   const [{ data: rows }, { data: driverRows, error: driverErr }] = await Promise.all([
     db.from("orders_dispatch").select("*").in("status", ["ready_for_delivery", ...IN_FLIGHT_STATUSES]),
@@ -141,6 +146,7 @@ export default async function MapPage() {
       token={process.env.NEXT_PUBLIC_MAPBOX_TOKEN}
       missing={missing}
       today={businessDay()}
+      hidden={(hide ?? "").split(",").filter(Boolean)}
       driverNote={
         driverErr
           ? "Driver positions cannot be read on this deployment. The database is missing the location columns — run the outstanding migration."
