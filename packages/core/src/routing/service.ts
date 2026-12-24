@@ -575,6 +575,24 @@ export async function optimizeDriverRoute(
  * `planned_*` is untouched, which is the whole point: it is what the driver
  * compares their own change against.
  */
+/**
+ * Puts a driver's chosen order back into a round that is partly behind them.
+ *
+ * A driver only ever sees the stops still ahead, so that is all they can
+ * drag and all they can send back. The round still holds the finished ones.
+ * Their order is slotted into the positions their own stops already held,
+ * and every other stop stays exactly where it is — so what is done keeps
+ * its place in the day's record and the renumber still covers the round.
+ *
+ * Sending only the visible stops used to be refused outright, which meant
+ * one completed delivery made the round unsortable for the rest of the day.
+ */
+export function slotIntoRound(inRound: string[], chosen: string[]): string[] {
+  const moving = new Set(chosen);
+  const queue = [...chosen];
+  return inRound.map((id) => (moving.has(id) ? (queue.shift() ?? id) : id));
+}
+
 export async function reorderRoute(
   db: ServiceClient,
   driverId: string,
@@ -583,24 +601,45 @@ export async function reorderRoute(
 ): Promise<RouteView> {
   const route = await ensureRoute(db, driverId);
 
+  const { data: existing, error: loadErr } = await db
+    .from("driver_route_stops").select("*").eq("route_id", route.id);
+  if (loadErr) throw loadErr;
+  const byId = new Map((existing ?? []).map((r) => [r.id, r]));
+
+  // The driver only ever sees the stops still ahead of them, so that is all
+  // they can send back. The round still holds the finished ones, in their
+  // own places, and renumbering has to account for every one of them.
+  //
+  // So the order the driver chose is slotted into the positions their own
+  // stops already occupied, and everything else stays exactly where it is.
+  // Sending only the visible stops used to be refused outright — "the round
+  // changed while you were moving it" — which meant that one completed
+  // delivery made the round unsortable for the rest of the day.
+  for (const id of stopIdsInOrder) {
+    const row = byId.get(id);
+    if (!row || row.seq == null) throw new AppError("A stop in that order is not in this round", 409);
+  }
+  const fullOrder = slotIntoRound(
+    (existing ?? [])
+      .filter((r) => r.seq != null)
+      .sort((a, b) => a.seq! - b.seq!)
+      .map((r) => r.id),
+    stopIdsInOrder,
+  );
+
   // One call, one transaction, every check inside it. Done row by row from
   // here the positions collide the instant two stops share one — which is
   // exactly what reordering is — and a half-applied renumber leaves a round
   // nobody chose.
   const { error: reorderErr } = await db.rpc("reorder_route_stops", {
     p_route_id: route.id,
-    p_stop_ids: stopIdsInOrder,
+    p_stop_ids: fullOrder,
   });
   if (reorderErr) {
     // The function raises the sentence the driver should read.
     throw new AppError(reorderErr.message || "Could not save that order", 409);
   }
-
-  const { data: existing, error: loadErr } = await db
-    .from("driver_route_stops").select("*").eq("route_id", route.id);
-  if (loadErr) throw loadErr;
-  const byId = new Map((existing ?? []).map((r) => [r.id, r]));
-  const ordered = stopIdsInOrder.map((id) => byId.get(id)).filter((r): r is DriverRouteStopRow => !!r);
+  const ordered = fullOrder.map((id) => byId.get(id)).filter((r): r is DriverRouteStopRow => !!r);
   const start: LngLat | null =
     route.start_lat != null && route.start_lng != null ? { lat: route.start_lat, lng: route.start_lng } : null;
   const end: LngLat | null =

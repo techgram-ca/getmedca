@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DriverRouteRow } from "@getmed/db/types";
-import { remainingWork, roundAsRead, routeFinished, withAttachedParcels } from "./service";
+import { remainingWork, roundAsRead, routeFinished, slotIntoRound, withAttachedParcels } from "./service";
 import type { ServiceTimes } from "./optimize";
 
 const order = (id: string, status: string, pharmacy_id: string) => ({ id, status, pharmacy_id });
@@ -194,4 +194,27 @@ test("a round planned before legs were kept reports nothing rather than too litt
 test("time at the stops is counted for every stop that is left", () => {
   const left = remainingWork([leg("pickup", 0, 0), leg("pickup", 0, 0), leg("delivery", 0, 0)], times);
   assert.equal(left?.durationS, 120 + 120 + 180);
+});
+
+// Reordering a round that is partly behind the driver.
+
+test("a driver's order goes into the places their own stops held", () => {
+  // Stop 1 is delivered, so the driver only sees 2 and 3 and swaps them.
+  assert.deepEqual(slotIntoRound(["s1", "s2", "s3"], ["s3", "s2"]), ["s1", "s3", "s2"]);
+});
+
+test("finished stops keep their places, wherever they sit", () => {
+  // Delivered out of order: s2 is behind them, s1 and s3 are not.
+  assert.deepEqual(slotIntoRound(["s1", "s2", "s3"], ["s3", "s1"]), ["s3", "s2", "s1"]);
+});
+
+test("a round nobody has started is just the order they chose", () => {
+  assert.deepEqual(slotIntoRound(["s1", "s2", "s3"], ["s3", "s1", "s2"]), ["s3", "s1", "s2"]);
+});
+
+test("every stop in the round is still named exactly once", () => {
+  const round = ["s1", "s2", "s3", "s4", "s5"];
+  const out = slotIntoRound(round, ["s5", "s3"]);
+  assert.equal(out.length, round.length, "the renumber has to cover the whole round");
+  assert.deepEqual([...out].sort(), [...round].sort(), "no stop lost, none invented");
 });
