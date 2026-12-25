@@ -45,8 +45,7 @@ export function OnRoadCard({ deliveries, today }: { deliveries: OnRoadDelivery[]
             Delivering now
           </h2>
           <p className="mt-0.5 text-xs text-ink-500">
-            {deliveries.length} {deliveries.length === 1 ? "parcel is" : "parcels are"} in a van, whatever day they
-            were raised
+            {deliveries.length} {deliveries.length === 1 ? "parcel is" : "parcels are"} out for delivery
           </p>
         </div>
         {late > 0 ? <Badge tone="danger">{late} from an earlier day</Badge> : null}

@@ -75,7 +75,7 @@ export function AppShell({
   const refresh = () => startTransition(() => router.refresh());
 
   return (
-    <div ref={shell} className="mx-auto flex min-h-screen max-w-lg flex-col">
+    <div ref={shell} className="mx-auto flex min-h-dvh max-w-lg flex-col">
       <NavProgress pathname={pathname} />
       {open ? (
         <button
@@ -135,7 +135,7 @@ export function AppShell({
 
       {/* Clears the bottom bar, which is as tall as its own content plus
           whatever the phone reserves under it. */}
-      <main className="flex-1 px-4 py-4 pb-[var(--chrome-bottom,max(6rem,calc(5rem+env(safe-area-inset-bottom))))]">
+      <main className="flex-1 px-4 py-4 pb-[max(var(--chrome-bottom,0px),6rem)]">
         <PullToRefresh onRefresh={refresh} refreshing={refreshing}>{children}</PullToRefresh>
       </main>
 
