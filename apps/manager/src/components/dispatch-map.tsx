@@ -49,12 +49,14 @@ export type DriverPin = {
 };
 
 /** The four things a dispatcher can show or hide. */
-type Layer = "pickup" | "older" | "out" | "assigned" | "unassigned" | "driver";
+type Layer = "pickup" | "out" | "older" | "assigned" | "unassigned" | "driver";
 
 // Purple rather than the red the eye expects, because red already means
 // "nobody is carrying this" on this map and two reds would be one colour.
-// Overdue outranks the other two: a delivery from Tuesday that still has no
-// driver is first an overdue one.
+// Out ranks above it: a late parcel already in a van is being dealt with,
+// and what Older is left holding is the worse case — late and not even
+// moving. Older still outranks having a driver, because a delivery from
+// Tuesday that is merely assigned is first an overdue one.
 const OLDER_DOT = "bg-purple-600";
 // Orange for what is on the road, near the amber the board marks the same
 // parcels with, but not the gold a pickup is: those two sit side by side.
@@ -68,8 +70,8 @@ const isOut = (p: { kind: string; status: string | null }) =>
 
 const LAYERS: { key: Layer; label: string; dot: string; title: string }[] = [
   { key: "pickup", label: "Pickups", dot: "bg-accent-500", title: "Parcels waiting on a pharmacy counter" },
-  { key: "older", label: "Older", dot: OLDER_DOT, title: "Deliveries that should have gone on an earlier day, whether or not they are out" },
-  { key: "out", label: "Out for delivery", dot: OUT_DOT, title: "In a van with the patient expecting it" },
+  { key: "out", label: "Out for delivery", dot: OUT_DOT, title: "In a van with the patient expecting it, whatever day it was raised" },
+  { key: "older", label: "Older", dot: OLDER_DOT, title: "Should have gone on an earlier day and is still not on the road" },
   { key: "assigned", label: "Assigned", dot: "bg-brand-600", title: "Deliveries with a driver on them" },
   { key: "unassigned", label: "Unassigned", dot: "bg-danger-500", title: "Deliveries nobody is carrying yet" },
   { key: "driver", label: "Drivers", dot: "bg-ink-900", title: "Where each driver's phone last reported. Grey means the fix is old." },
@@ -128,8 +130,8 @@ export function DispatchMap({
     const gone = new Set(off.split(",").filter(Boolean));
     return {
       pickup: !gone.has("pickup"),
-      older: !gone.has("older"),
       out: !gone.has("out"),
+      older: !gone.has("older"),
       assigned: !gone.has("assigned"),
       unassigned: !gone.has("unassigned"),
       driver: !gone.has("driver"),
@@ -192,10 +194,10 @@ export function DispatchMap({
           "grid size-7 place-items-center rounded-full border-2 border-white text-[11px] font-bold text-white shadow-card",
           p.kind === "pickup"
             ? "bg-accent-500"
-            : isOlder(p, todayNow.current)
-              ? OLDER_DOT
-              : isOut(p)
-                ? OUT_DOT
+            : isOut(p)
+              ? OUT_DOT
+              : isOlder(p, todayNow.current)
+                ? OLDER_DOT
                 : p.driverName
                   ? "bg-brand-600"
                   : "bg-danger-500",
@@ -246,10 +248,10 @@ export function DispatchMap({
 
         const layer: Layer = p.kind === "pickup"
           ? "pickup"
-          : isOlder(p, todayNow.current)
-            ? "older"
-            : isOut(p)
-              ? "out"
+          : isOut(p)
+            ? "out"
+            : isOlder(p, todayNow.current)
+              ? "older"
               : p.driverName
                 ? "assigned"
                 : "unassigned";
@@ -317,8 +319,8 @@ export function DispatchMap({
   // overdue and nothing else, whether or not it has a driver.
   const counts: Record<Layer, number> = {
     pickup: points.filter((p) => p.kind === "pickup").length,
-    older: points.filter((p) => isOlder(p, today)).length,
-    out: points.filter((p) => !isOlder(p, today) && isOut(p)).length,
+    out: points.filter((p) => isOut(p)).length,
+    older: points.filter((p) => isOlder(p, today) && !isOut(p)).length,
     assigned: points.filter(
       (p) => p.kind === "delivery" && !isOlder(p, today) && !isOut(p) && p.driverName,
     ).length,
