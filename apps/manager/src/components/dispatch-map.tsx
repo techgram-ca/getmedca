@@ -58,9 +58,10 @@ type Layer = "pickup" | "out" | "older" | "assigned" | "unassigned" | "driver";
 // moving. Older still outranks having a driver, because a delivery from
 // Tuesday that is merely assigned is first an overdue one.
 const OLDER_DOT = "bg-purple-600";
-// Orange for what is on the road, near the amber the board marks the same
-// parcels with, but not the gold a pickup is: those two sit side by side.
-const OUT_DOT = "bg-orange-600";
+// Blue, which is the only hue left that none of the others is near. Amber
+// would match the board, but it sits beside the gold of a pickup; orange
+// was tried and read as the red of a delivery with nobody on it.
+const OUT_DOT = "bg-blue-600";
 
 /** Compared with the server's day, so a phone's own clock cannot move it. */
 const isOlder = (p: { kind: string; dispatchDay: string | null }, today: string) =>
