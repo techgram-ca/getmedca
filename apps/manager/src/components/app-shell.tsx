@@ -64,7 +64,7 @@ export function AppShell({
   }, []);
 
   return (
-    <div ref={shell} className="flex min-h-screen flex-col">
+    <div ref={shell} className="flex min-h-dvh flex-col">
       <NavProgress pathname={pathname} />
       <header ref={header} className="sticky top-0 z-20 bg-brand-600 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
         <div className="flex items-center justify-between gap-3">
@@ -85,9 +85,10 @@ export function AppShell({
         </div>
       </header>
 
-      {/* Clears the bottom bar. The fallback is only for the first paint,
-          before the bar has been measured. */}
-      <main className="flex-1 pb-[var(--chrome-bottom,max(5rem,calc(4.5rem+env(safe-area-inset-bottom))))]">
+      {/* Clears the bottom bar. The floor covers both the first paint,
+          before the bar has been measured, and a bar measured short
+          because a font or a safe-area inset landed after it. */}
+      <main className="flex-1 pb-[max(var(--chrome-bottom,0px),5rem)]">
         <PullToRefresh onRefresh={refresh} refreshing={refreshing}>{children}</PullToRefresh>
       </main>
 

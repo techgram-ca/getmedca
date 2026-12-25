@@ -14,6 +14,7 @@ import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch
 import { Badge, Button, EmptyState, HandlingBadges, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
 import { OnRoadCard, type OnRoadDelivery } from "@/components/on-road-card";
+import { setUrlParam, useUrlParam } from "@/lib/url-state";
 import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 import type { OrderStatus } from "@getmed/db/types";
 
@@ -47,8 +48,49 @@ const time = (iso: string | null) => {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 };
 
+export type DayStats = {
+  pickupsRaised: number;
+  pickupsDone: number;
+  deliveriesRaised: number;
+  deliveriesDone: number;
+  money: number;
+  drivers: number;
+};
+
+/**
+ * What the day came to, where the day's description used to be.
+ *
+ * Six plain numbers rather than four and two subtractions. Done is not a
+ * share of raised and cannot be shown as one: a parcel raised last night
+ * and delivered this morning is counted on the day it landed, which is the
+ * day somebody was out driving it, so delivered can run past parcels and a
+ * difference between them would come out below zero.
+ *
+ * Billed counts delivered only. A failed delivery earns nothing.
+ */
+function DayStats({ stats }: { stats: DayStats }) {
+  const cells = [
+    { label: "Pickups", value: `${stats.pickupsRaised}` },
+    { label: "Collected", value: `${stats.pickupsDone}` },
+    { label: "Parcels", value: `${stats.deliveriesRaised}` },
+    { label: "Delivered", value: `${stats.deliveriesDone}` },
+    { label: "Billed", value: formatCurrency(stats.money) },
+    { label: "Drivers", value: `${stats.drivers}` },
+  ];
+  return (
+    <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+      {cells.map((cell) => (
+        <div key={cell.label} className="rounded-lg bg-white/10 px-2 py-1.5 text-center">
+          <span className="block truncate text-sm font-bold leading-none text-white">{cell.value}</span>
+          <span className="mt-1 block text-[10px] uppercase tracking-wide text-white/60">{cell.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function TaskBoard({
-  day, today, unassigned, assigned, completed, drivers, backlog, counters, onRoad, initialTab,
+  day, today, unassigned, assigned, completed, drivers, backlog, counters, onRoad, initialTab, stats,
 }: {
   day: string;
   /**
@@ -69,25 +111,18 @@ export function TaskBoard({
   onRoad: OnRoadDelivery[];
   /** From the URL, so a swipe back opens where the dispatcher left off. */
   initialTab: Tab;
+  stats: DayStats;
 }) {
   const router = useRouter();
-  // Held in the URL as well as in state, so the browser can put it back.
-  // Swiping back from an order used to land on Unassigned whatever the
-  // dispatcher had been looking at, because the tab lived only in this
-  // component and the component was built fresh. Written with the history
-  // API rather than the router: this is a note about where we are, not a
-  // navigation, and routing it would refetch the board on every tab press.
-  const [tab, setTab] = useState<Tab>(initialTab);
-  const openTab = (t: Tab) => {
-    setTab(t);
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", t);
-    window.history.replaceState(window.history.state, "", url);
-  };
+  // The URL is the only copy. Keeping a useState alongside it meant the
+  // two could disagree after a swipe back, which is exactly what this is
+  // for; see lib/url-state for why the value is read rather than passed.
+  const asTab = (v: string): Tab | null =>
+    v === "unassigned" || v === "assigned" || v === "completed" ? v : null;
+  const tab = asTab(useUrlParam("tab", initialTab)) ?? initialTab;
+  const openTab = (t: Tab) => setUrlParam("tab", t);
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
-
-
 
   const goToDay = (next: string) => router.push(`/?day=${next}&tab=${tab}`);
   const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
@@ -140,9 +175,7 @@ export function TaskBoard({
         {tab === "completed" ? (
           <p className="mt-2 text-center text-[11px] text-white/70">Finished on this day. Tap one to see the proof.</p>
         ) : (
-          <p className="mt-2 text-center text-[11px] text-white/70">
-            Raised on this day, or asked for it. A late delivery stays on the day it was raised.
-          </p>
+          <DayStats stats={stats} />
         )}
       </div>
 
@@ -410,8 +443,14 @@ function TaskCard({
             {/* Indented past the pin so it starts where the address starts.
                 Sitting under the icon instead made the two lines read as a
                 list of two things rather than one address and whose it is. */}
-            <p className="mt-1 truncate pl-5 text-xs font-medium uppercase tracking-wide text-ink-500">
-              {stop.patientName}
+            {/* On the name's row rather than one of its own: the card is
+                already as tall as it should be, and the right-hand side of
+                this line was empty. */}
+            <p className="mt-1 flex items-baseline gap-2 pl-5 text-xs font-medium uppercase tracking-wide text-ink-500">
+              <span className="min-w-0 flex-1 truncate">{stop.patientName}</span>
+              {stop.price != null ? (
+                <span className="shrink-0 font-bold tabular-nums text-ink-700">{formatCurrency(stop.price)}</span>
+              ) : null}
             </p>
             {anyNotes ? (
               <p className="mt-1 line-clamp-2 min-h-8 text-xs italic text-ink-500" title={stop.notes ?? undefined}>

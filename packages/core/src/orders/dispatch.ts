@@ -37,6 +37,8 @@ export type DispatchStop = {
   bagNumber: number | null;
   driver: { id: string; name: string } | null;
   readyAt: string | null;
+  /** What the pharmacy is charged for it. Null before a zone is settled. */
+  price: number | null;
 };
 
 export type DispatchTask = {
