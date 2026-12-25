@@ -26,6 +26,7 @@ export function toStop(r: OrderDispatchRow): DispatchStop & { pharmacy: Dispatch
     bagNumber: r.bag_number,
     driver: r.assigned_driver_id && r.driver_name ? { id: r.assigned_driver_id, name: r.driver_name } : null,
     readyAt: r.ready_at,
+    price: r.delivery_fee_charged,
     pharmacy: {
       id: r.pharmacy_id,
       name: r.pharmacy_name ?? "Pharmacy",

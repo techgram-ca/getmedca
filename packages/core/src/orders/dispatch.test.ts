@@ -25,6 +25,7 @@ const stop = (
   bagNumber: null,
   driver: null,
   readyAt: "2026-12-12T09:00:00Z",
+  price: 8.5,
   pharmacy: RX,
   ...over,
 });
