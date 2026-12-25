@@ -10,7 +10,7 @@ import { pharmacyStatus } from "@getmed/core/hours";
 // re-exports the order service, which reaches nodemailer and web-push
 // and drags fs/net/tls into the browser bundle.
 import { formatCurrency, formatDateOnly, shiftDay } from "@getmed/core/format";
-import { unassignedCount, type DispatchTask } from "@getmed/core/orders/dispatch";
+import { unassignedCount, type DayStats, type DispatchTask } from "@getmed/core/orders/dispatch";
 import { Badge, Button, EmptyState, HandlingBadges, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
 import { OnRoadCard, type OnRoadDelivery } from "@/components/on-road-card";
@@ -48,14 +48,6 @@ const time = (iso: string | null) => {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 };
 
-export type DayStats = {
-  pickupsRaised: number;
-  pickupsDone: number;
-  deliveriesRaised: number;
-  deliveriesDone: number;
-  money: number;
-  drivers: number;
-};
 
 /**
  * What the day came to, where the day's description used to be.
@@ -78,7 +70,7 @@ export type DayStats = {
 function DayStats({ stats }: { stats: DayStats }) {
   const cells = [
     { label: "Pickups done", value: `${stats.pickupsDone}` },
-    { label: "Pickups pending", value: `${stats.pickupsRaised - stats.pickupsDone}` },
+    { label: "Pickups pending", value: `${stats.pickupsPending}` },
     { label: "Deliveries raised", value: `${stats.deliveriesRaised}` },
     { label: "Deliveries done", value: `${stats.deliveriesDone}` },
     { label: "Drivers", value: `${stats.drivers}` },

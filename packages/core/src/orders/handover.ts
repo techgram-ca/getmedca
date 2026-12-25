@@ -534,3 +534,99 @@ async function dispatchNote(
     pushToAdmins(db, payload, { event: n.event, audience: "admins", orderId: n.orderId }),
   ]);
 }
+
+/**
+ * Takes a parcel out of any handover still waiting on an answer.
+ *
+ * Dispatch moving a parcel themselves settles the question the handover was
+ * asking, so the request has no business staying open. Left open it was
+ * worse than useless: the parcel itself was safe, because accepting is
+ * guarded on the offering driver still holding it, but every message around
+ * it lied. The driver it was offered to could press Accept and be told
+ * nothing had moved, the driver who offered it was told their handover had
+ * gone through, and dispatch went on seeing a live request for a parcel
+ * they had already given to somebody else.
+ *
+ * An offer of several parcels only loses the one that moved. The rest are
+ * still a real offer and can still be answered; the request itself is
+ * cancelled only once nothing is left of it.
+ *
+ * Best effort, like dropping a route stop. The parcel has already moved by
+ * the time this runs, and failing the reassignment over a notification
+ * would leave dispatch unsure whether the move happened at all.
+ */
+export async function dropFromPendingHandovers(
+  db: ServiceClient,
+  orderId: string,
+  actor: { role: "manager" | "admin"; id: string; name?: string | null },
+  /** Where the parcel went, for the people who were waiting on it. */
+  newDriverName: string | null,
+): Promise<void> {
+  let ids: string[] = [];
+  try {
+    const { data: rows } = await db
+      .from("handover_items")
+      .select("handover_id, handovers!inner(status)")
+      .eq("order_id", orderId)
+      .eq("handovers.status", "pending");
+    ids = [...new Set((rows ?? []).map((r) => r.handover_id))];
+  } catch (err) {
+    console.error("[orders] pending handovers not read", err instanceof Error ? err.message : err);
+    return;
+  }
+
+  // One of them failing must not leave the next one open.
+  for (const handoverId of ids) {
+    try {
+      const handover = await loadHandover(db, handoverId);
+      await db.from("handover_items").delete().eq("handover_id", handoverId).eq("order_id", orderId);
+
+      const { data: left } = await db.from("handover_items").select("order_id").eq("handover_id", handoverId);
+      const remaining = (left ?? []).length;
+      const [order] = await ordersOf(db, [orderId]);
+      const [from, to] = await Promise.all([
+        driverOf(db, handover.from_driver_id),
+        driverOf(db, handover.to_driver_id),
+      ]);
+      const went = newDriverName ?? "another driver";
+
+      if (order) {
+        await logOrderEvent(db, order, {
+          action: "handover_cancelled",
+          actorRole: actor.role,
+          actorId: actor.id,
+          actorName: actor.name ?? undefined,
+          subjectName: to?.name ?? null,
+          note: newDriverName ? `Dispatch moved this to ${went}` : "Dispatch took this back",
+        });
+      }
+
+      // Settled only when there is nothing left to answer. settle is guarded
+      // on pending, so a driver answering this very moment wins the race and
+      // the throw lands in the catch below.
+      if (remaining === 0) await settle(db, handover, "cancelled", { actor });
+
+      const what =
+        remaining === 0
+          ? `Dispatch moved it to ${went}. Nothing is left of that handover.`
+          : `Dispatch moved one to ${went}. ${remaining} ${remaining === 1 ? "is" : "are"} still waiting on an answer.`;
+      const title = remaining === 0 ? "Handover cancelled by dispatch" : "Handover changed by dispatch";
+      await Promise.all([
+        pushToDriver(db, handover.to_driver_id, {
+          title,
+          body: `${from?.name ?? "The other driver"} offered you this. ${what}`,
+          url: "/",
+          tag: `handover-${handoverId}`,
+        }, { event: "handover.cancelled", audience: "driver", orderId }),
+        pushToDriver(db, handover.from_driver_id, {
+          title,
+          body: `You offered this to ${to?.name ?? "another driver"}. ${what}`,
+          url: "/",
+          tag: `handover-${handoverId}`,
+        }, { event: "handover.cancelled", audience: "driver", orderId }),
+      ]);
+    } catch (err) {
+      console.error("[orders] pending handover not cleared", err instanceof Error ? err.message : err);
+    }
+  }
+}
