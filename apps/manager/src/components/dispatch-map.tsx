@@ -58,9 +58,13 @@ type Layer = "pickup" | "out" | "older" | "assigned" | "unassigned" | "driver";
 // moving. Older still outranks having a driver, because a delivery from
 // Tuesday that is merely assigned is first an overdue one.
 const OLDER_DOT = "bg-purple-600";
-// Orange for what is on the road, near the amber the board marks the same
-// parcels with, but not the gold a pickup is: those two sit side by side.
-const OUT_DOT = "bg-orange-600";
+// The amber the Delivering now card is bordered in, so the same parcels
+// are the same colour wherever a dispatcher meets them. It only works
+// because a pickup is no longer gold: the two were a shade apart.
+const OUT_DOT = "bg-warning-500";
+// Blue, freed up by that swap, and further from the red of a delivery
+// nobody is carrying than the gold ever was.
+const PICKUP_DOT = "bg-blue-600";
 
 /** Compared with the server's day, so a phone's own clock cannot move it. */
 const isOlder = (p: { kind: string; dispatchDay: string | null }, today: string) =>
@@ -69,7 +73,7 @@ const isOut = (p: { kind: string; status: string | null }) =>
   p.kind === "delivery" && p.status === "out_for_delivery";
 
 const LAYERS: { key: Layer; label: string; dot: string; title: string }[] = [
-  { key: "pickup", label: "Pickups", dot: "bg-accent-500", title: "Parcels waiting on a pharmacy counter" },
+  { key: "pickup", label: "Pickups", dot: PICKUP_DOT, title: "Parcels waiting on a pharmacy counter" },
   { key: "out", label: "Out for delivery", dot: OUT_DOT, title: "In a van with the patient expecting it, whatever day it was raised" },
   { key: "older", label: "Older", dot: OLDER_DOT, title: "Should have gone on an earlier day and is still not on the road" },
   { key: "assigned", label: "Assigned", dot: "bg-brand-600", title: "Deliveries with a driver on them" },
@@ -193,7 +197,7 @@ export function DispatchMap({
         el.className = [
           "grid size-7 place-items-center rounded-full border-2 border-white text-[11px] font-bold text-white shadow-card",
           p.kind === "pickup"
-            ? "bg-accent-500"
+            ? PICKUP_DOT
             : isOut(p)
               ? OUT_DOT
               : isOlder(p, todayNow.current)

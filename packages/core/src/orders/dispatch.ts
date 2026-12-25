@@ -1,4 +1,5 @@
 import type { OrderStatus } from "@getmed/db/types";
+import { RECEIPT_STATUSES } from "./state-machine";
 
 /**
  * Turning a list of orders into a dispatcher's day.
@@ -121,4 +122,66 @@ function earliest(task: DispatchTask): string {
 /** How many of a card's stops still have no driver. */
 export function unassignedCount(task: DispatchTask): number {
   return task.stops.filter((s) => !s.driver).length;
+}
+
+export type DayRow = {
+  pharmacyId: string;
+  status: OrderStatus;
+  pickedUpAt: string | null;
+  driverId: string | null;
+};
+
+export type DeliveredRow = { fee: number | null; driverId: string | null };
+
+export type DayStats = {
+  pickupsDone: number;
+  pickupsPending: number;
+  deliveriesRaised: number;
+  deliveriesDone: number;
+  money: number;
+  drivers: number;
+};
+
+/**
+ * What a day came to.
+ *
+ * Only orders that became a delivery are counted. The dispatch view carries
+ * every order the pharmacy ever raised, and one that was cancelled, rejected
+ * or never released is not work anybody was asked to do — but it also never
+ * gets a pickup time, so counting it left its counter pending for good.
+ * Days long finished still showed pickups outstanding that nobody could
+ * ever collect.
+ *
+ * Pickups are counted per counter, because five parcels at one pharmacy is
+ * one stop to drive to. Done and pending divide the day's counters between
+ * them: pending while anything is still on it, done once nothing is.
+ *
+ * Deliveries are counted per parcel, because each is its own door, and the
+ * two sides come from different days on purpose. Raised is the day the work
+ * was asked for; done and money are the day it landed. So done can run past
+ * raised, which is why neither is shown as a share of the other.
+ */
+export function dayStats(raised: DayRow[], delivered: DeliveredRow[]): DayStats {
+  const real = raised.filter((r) => RECEIPT_STATUSES.includes(r.status));
+
+  const counters = new Map<string, boolean>();
+  for (const r of real) {
+    // Pending wins: one parcel still on the counter is a stop still to make.
+    const clear = (counters.get(r.pharmacyId) ?? true) && r.pickedUpAt != null;
+    counters.set(r.pharmacyId, clear);
+  }
+  const done = [...counters.values()].filter(Boolean).length;
+
+  const hands = new Set<string>();
+  for (const r of real) if (r.pickedUpAt && r.driverId) hands.add(r.driverId);
+  for (const r of delivered) if (r.driverId) hands.add(r.driverId);
+
+  return {
+    pickupsDone: done,
+    pickupsPending: counters.size - done,
+    deliveriesRaised: real.length,
+    deliveriesDone: delivered.length,
+    money: delivered.reduce((sum, r) => sum + (r.fee ?? 0), 0),
+    drivers: hands.size,
+  };
 }

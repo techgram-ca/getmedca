@@ -1,6 +1,6 @@
 import { requireManager } from "@getmed/core/auth";
 import { businessDay } from "@getmed/core/format";
-import { groupForDispatch } from "@getmed/core/orders/dispatch";
+import { dayStats, groupForDispatch } from "@getmed/core/orders/dispatch";
 import { TaskBoard } from "@/components/task-board";
 import { toStop } from "@/lib/board";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
@@ -64,7 +64,7 @@ export default async function BoardPage({
       // the same day is in the finished list, not the working one.
       db
         .from("orders_dispatch")
-        .select("pharmacy_id, picked_up_at, assigned_driver_id")
+        .select("pharmacy_id, status, picked_up_at, assigned_driver_id")
         .eq("dispatch_day", selected),
     ]);
 
@@ -80,35 +80,20 @@ export default async function BoardPage({
     ? await db.from("pharmacies").select("id, phone, hours").in("id", counterIds)
     : { data: [] };
 
-  // What the day amounted to. Pickups are counted per counter, because
-  // five parcels at one pharmacy is one stop to drive to; deliveries are
-  // counted per parcel, because each is its own door. A counter counts as
-  // done once nothing is left on it.
-  const raisedRows = raised ?? [];
-  const counterRows = new Map<string, { total: number; collected: number }>();
-  for (const r of raisedRows) {
-    const seen = counterRows.get(r.pharmacy_id) ?? { total: 0, collected: 0 };
-    seen.total += 1;
-    if (r.picked_up_at) seen.collected += 1;
-    counterRows.set(r.pharmacy_id, seen);
-  }
-  // Delivered, not finished: a failed delivery earns nothing and is not a
-  // delivery done. Counted on the day it finished and not the day it was
-  // raised, so one that ran overnight is credited to the day it landed —
-  // which is why done can come out higher than raised.
-  const delivered = (finished ?? []).filter((r) => r.status === "delivered");
-  const hands = new Set<string>();
-  for (const r of raisedRows) if (r.picked_up_at && r.assigned_driver_id) hands.add(r.assigned_driver_id);
-  for (const r of delivered) if (r.assigned_driver_id) hands.add(r.assigned_driver_id);
-
-  const stats = {
-    pickupsRaised: counterRows.size,
-    pickupsDone: [...counterRows.values()].filter((c) => c.collected === c.total).length,
-    deliveriesRaised: raisedRows.length,
-    deliveriesDone: delivered.length,
-    money: delivered.reduce((sum, r) => sum + (r.delivery_fee_charged ?? 0), 0),
-    drivers: hands.size,
-  };
+  // What the day amounted to. The rule is in core with its own tests:
+  // which orders count is not obvious, and getting it wrong left finished
+  // days showing pickups nobody could ever collect.
+  const stats = dayStats(
+    (raised ?? []).map((r) => ({
+      pharmacyId: r.pharmacy_id,
+      status: r.status,
+      pickedUpAt: r.picked_up_at,
+      driverId: r.assigned_driver_id,
+    })),
+    (finished ?? [])
+      .filter((r) => r.status === "delivered")
+      .map((r) => ({ fee: r.delivery_fee_charged, driverId: r.assigned_driver_id })),
+  );
 
   // Where a dispatcher opening the app should land: whatever actually needs
   // them. Parcels with nobody on them first, then the round in progress,
