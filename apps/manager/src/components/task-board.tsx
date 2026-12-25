@@ -60,29 +60,38 @@ export type DayStats = {
 /**
  * What the day came to, where the day's description used to be.
  *
- * Six plain numbers rather than four and two subtractions. Done is not a
- * share of raised and cannot be shown as one: a parcel raised last night
- * and delivered this morning is counted on the day it landed, which is the
- * day somebody was out driving it, so delivered can run past parcels and a
- * difference between them would come out below zero.
+ * Pickups are counted per counter, not per parcel: five parcels waiting at
+ * one pharmacy is one stop to drive to. Done and pending split the day's
+ * counters between them — a counter is pending while anything is still on
+ * it, and done once nothing is — so the two always add up to the counters
+ * the day raised.
  *
- * Billed counts delivered only. A failed delivery earns nothing.
+ * Deliveries are counted per parcel, because each is its own door, and the
+ * two sides are counted on different days on purpose. Raised is the day the
+ * work was asked for; done and revenue are the day it landed. So done can
+ * run past raised, which is not a fault: a parcel raised last night and
+ * delivered this morning belongs to the morning somebody drove it. That is
+ * also why neither is shown as a share of the other.
+ *
+ * Revenue counts delivered parcels only. A failed delivery earns nothing.
  */
 function DayStats({ stats }: { stats: DayStats }) {
   const cells = [
-    { label: "Pickups", value: `${stats.pickupsRaised}` },
-    { label: "Collected", value: `${stats.pickupsDone}` },
-    { label: "Parcels", value: `${stats.deliveriesRaised}` },
-    { label: "Delivered", value: `${stats.deliveriesDone}` },
-    { label: "Billed", value: formatCurrency(stats.money) },
+    { label: "Pickups done", value: `${stats.pickupsDone}` },
+    { label: "Pickups pending", value: `${stats.pickupsRaised - stats.pickupsDone}` },
+    { label: "Deliveries raised", value: `${stats.deliveriesRaised}` },
+    { label: "Deliveries done", value: `${stats.deliveriesDone}` },
     { label: "Drivers", value: `${stats.drivers}` },
+    { label: "Revenue", value: formatCurrency(stats.money) },
   ];
   return (
     <div className="mt-2.5 grid grid-cols-3 gap-1.5">
       {cells.map((cell) => (
-        <div key={cell.label} className="rounded-lg bg-white/10 px-2 py-1.5 text-center">
+        <div key={cell.label} className="flex flex-col justify-between rounded-lg bg-white/10 px-1.5 py-1.5 text-center">
           <span className="block truncate text-sm font-bold leading-none text-white">{cell.value}</span>
-          <span className="mt-1 block text-[10px] uppercase tracking-wide text-white/60">{cell.label}</span>
+          <span className="mt-1 block text-[9px] uppercase leading-tight tracking-wide text-white/60">
+            {cell.label}
+          </span>
         </div>
       ))}
     </div>
