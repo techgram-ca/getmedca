@@ -1,4 +1,5 @@
 import { createServiceClient, type ServiceClient } from "@getmed/db/service";
+import { dropFromPendingHandovers } from "./handover";
 import type { DeliveryZone, OrderInsert, OrderRow, OrderStatus } from "@getmed/db/types";
 import { AppError, ForbiddenError, InvalidTransitionError, NotFoundError } from "../errors";
 import { businessDay, formatCurrency, orderTypeLabel, shortId, startOfBusinessDay, statusLabel } from "../format";
@@ -830,6 +831,8 @@ export async function assignDriver(
       url: `/orders/${orderId}`,
       tag: `order-${orderId}`,
     }, { event: "driver.assigned", audience: "driver", orderId }),
+    // Dispatch has answered the question any pending handover was asking.
+    dropFromPendingHandovers(db, orderId, { role: actor, id: actorId }, driver.name),
   ]);
   return updated;
 }
@@ -891,6 +894,8 @@ export async function unassignDriver(
   }, previous?.name ? `taken off ${previous.name}` : null);
 
   await dropRouteStop(db, orderId);
+  // Nobody is carrying it now, so there is nothing to hand over either.
+  await dropFromPendingHandovers(db, orderId, { role: actor, id: actorId }, null);
   if (previousId) {
     await tellDriverItIsGone(db, previousId, orderId, "Dispatch has taken it back. Nothing to do.");
   }
@@ -970,6 +975,10 @@ export async function reassignDelivery(
       url: `/orders/${orderId}`,
     }, { event: "driver.moved", audience: "driver", orderId }),
     tellDriverItIsGone(db, fromId, orderId, `${target.name} is taking it. Hand the bag over.`),
+    // The branch a handover actually collides with: the parcel is in a car,
+    // which is the only state a handover can be raised from. Dispatch has
+    // just decided where it goes, so the offer is over.
+    dropFromPendingHandovers(db, orderId, { role: actor, id: actorId }, target.name),
   ]);
   return data;
 }
