@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function DriversPage() {
   const { db } = await requireManager();
   const today = businessDay();
-  const [{ data: drivers }, { data: live }, { data: done }] = await Promise.all([
+  const [{ data: drivers }, { data: live }, { data: done }, { data: totals }] = await Promise.all([
     db.from("drivers").select("id, name, phone, email, active, last_location_at").order("active", { ascending: false }).order("name"),
     db.from("orders_dispatch").select("assigned_driver_id, status, pharmacy_id").in("status", [...IN_FLIGHT_STATUSES]),
     // Today's finished work, so the panel says what a driver has done and
@@ -30,7 +30,10 @@ export default async function DriversPage() {
       .select("assigned_driver_id, status")
       .in("status", ["delivered", "failed"])
       .eq("finished_day", today),
+    // One query for everyone rather than two per driver: see 0066.
+    db.from("driver_delivery_totals").select("*"),
   ]);
+  const record = new Map((totals ?? []).map((t) => [t.driver_id, t]));
 
   const load = new Map<string, number>();
   // Counted the same way the map's driver pins count: deliveries are
@@ -119,6 +122,7 @@ export default async function DriversPage() {
                     failed: detail.get(d.id)?.failed ?? 0,
                   }}
                   float={float.get(d.id) ?? null}
+                  record={record.get(d.id) ?? null}
                 />
               ) : null}
             </li>

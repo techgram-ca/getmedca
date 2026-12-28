@@ -55,11 +55,13 @@ export const issuePricesSchema = z
 
 /**
  * How many steps signup has: Business, Pharmacists & consultations, Services,
- * Review. Licensing, hours, delivery options and branding were all removed —
- * each is either verified out of band or editable later from the account, and
- * together they were most of the reason registrations were abandoned.
+ * Review. Licensing, delivery options and branding were all removed — each is
+ * either verified out of band or editable later from the account, and together
+ * they were most of the reason registrations were abandoned. Hours came back:
+ * a counter whose opening times are a guess is one drivers are sent to at the
+ * wrong hour, and the guess was wrong often enough to be worth the step.
  */
-export const SIGNUP_STEPS = 4;
+export const SIGNUP_STEPS = 5;
 
 /** Consultation topics, now collected on the pharmacists step. */
 export const signupIssuesSchema = z.object({

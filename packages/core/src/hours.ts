@@ -14,11 +14,14 @@ export const DAY_LABELS: Record<DayKey, string> = {
 };
 
 /**
- * What a pharmacy gets until it sets its own.
+ * What the signup form starts a pharmacy on, and falls back to.
  *
- * Signup does not ask for opening hours any more — it is the kind of detail
- * that stalls a registration and that every pharmacy can correct in a minute
- * from its own account. Weekdays and Saturday nine to six, Sunday closed.
+ * Signup asks for hours, but it asks with these already filled in: a form
+ * that opens on seven closed days is one where clicking through leaves a
+ * pharmacy live and shut all week. It is also the fallback at submission
+ * for a row that somehow reached the end with nothing set.
+ *
+ * Weekdays and Saturday nine to six, Sunday closed.
  */
 export const SIGNUP_DEFAULT_HOURS: WeeklyHours = {
   mon: { open: "09:00", close: "18:00" },

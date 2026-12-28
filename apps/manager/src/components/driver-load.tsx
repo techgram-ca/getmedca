@@ -36,11 +36,14 @@ export function DriverLoad({
   name,
   load,
   float,
+  record,
 }: {
   name: string;
   load: DriverLoad;
   /** What they are still carrying back to a counter, if anything. */
   float?: DriverFloat | null;
+  /** What they have delivered, beyond today. Null for a driver with none. */
+  record?: { delivered_all_time: number; delivered_this_month: number } | null;
 }) {
   const open = load.toCollect + load.inVan + load.onTheRoad;
   const carrying = !!float && (float.cash > 0 || float.scripts > 0);
@@ -101,6 +104,19 @@ export function DriverLoad({
                 <dd className={`shrink-0 text-sm font-bold ${r.tone ?? "text-ink-900"}`}>{r.value}</dd>
               </div>
             ))}
+          </dl>
+          {/* Kept apart from the live load above: those six are what is in
+              the car right now, these two are what the driver has done.
+              Read together they answer different questions. */}
+          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-ink-100 pt-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="truncate text-xs text-ink-500">Delivered this month</dt>
+              <dd className="shrink-0 text-sm font-bold text-ink-900">{record?.delivered_this_month ?? 0}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="truncate text-xs text-ink-500">Delivered all time</dt>
+              <dd className="shrink-0 text-sm font-bold text-ink-900">{record?.delivered_all_time ?? 0}</dd>
+            </div>
           </dl>
           {owed.length > 0 ? (
             <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-ink-100 pt-2">

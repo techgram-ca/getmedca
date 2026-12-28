@@ -475,6 +475,11 @@ export type CollectionRow = {
 };
 
 /** One walk into one pharmacy with everything the driver is carrying for them. */
+export type DriverDeliveryTotalsRow = {
+  driver_id: string;
+  delivered_all_time: number;
+  delivered_this_month: number;
+};
 export type CollectionHandoverRow = {
   id: string;
   from_driver_id: string;
@@ -1044,6 +1049,7 @@ export type Database = {
        *  Narrower than orders: no prescription file, insurance, health card,
        *  DOB or allergies. */
       orders_dispatch: { Row: OrderDispatchRow; Relationships: [] };
+      driver_delivery_totals: { Row: DriverDeliveryTotalsRow; Relationships: [] };
       /** One row per pharmacy that has tagged postal areas, so a list of them
        *  cannot be truncated by the PostgREST row cap. */
       pharmacy_zone_area_counts: { Row: { pharmacy_id: string; tagged: number }; Relationships: [] };
