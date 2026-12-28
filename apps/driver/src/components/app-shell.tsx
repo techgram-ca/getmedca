@@ -145,7 +145,7 @@ export function AppShell({
         className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white pb-[env(safe-area-inset-bottom)]"
         aria-label="Driver app"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-3">
+        <div className="mx-auto grid max-w-lg grid-cols-4">
           {TABS.map((t) => {
             const active =
               t.href === "/" ? pathname === "/" || pathname.startsWith("/orders") : pathname.startsWith(t.href);
