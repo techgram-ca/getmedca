@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessageSquare, Settings, Users, X } from "lucide-react";
+import { Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessageSquare, Settings, Users, X, Banknote } from "lucide-react";
 import { Badge, Logo, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
 
@@ -13,6 +13,7 @@ const NAV = [
   { href: "/consultations", label: "Consultations", icon: MessageSquare },
   { href: "/patients", label: "Patients", icon: Users },
   { href: "/profile", label: "Profile", icon: Building2 },
+  { href: "/collections", label: "Collections", icon: Banknote },
   { href: "/invoices", label: "Invoices", icon: FileText },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

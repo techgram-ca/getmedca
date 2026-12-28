@@ -167,6 +167,8 @@ export async function submitSignup(): Promise<R> {
     }
     // Everything signup no longer asks for gets a sensible default here, so the
     // row is complete whether or not the pharmacy ever opens its profile page.
+    // Hours are asked for now, so this is only the net under a row that
+    // reached the end with none — it never overwrites what was chosen.
     const hasHours = p.hours && Object.keys(p.hours as object).length > 0;
     const { error } = await db.from("pharmacies").update({
       slug,

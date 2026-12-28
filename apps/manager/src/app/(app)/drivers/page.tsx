@@ -6,6 +6,7 @@ import { timeAgo } from "@getmed/core/format";
 import { IN_FLIGHT_STATUSES, outstandingWork } from "@getmed/core/orders/state-machine";
 import { businessDay } from "@getmed/core/format";
 import { DriverLoad, type DriverLoad as Load } from "@/components/driver-load";
+import { outstandingByDriver } from "@getmed/core/collections";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function DriversPage() {
   const { db } = await requireManager();
   const today = businessDay();
-  const [{ data: drivers }, { data: live }, { data: done }] = await Promise.all([
+  const [{ data: drivers }, { data: live }, { data: done }, { data: totals }] = await Promise.all([
     db.from("drivers").select("id, name, phone, email, active, last_location_at").order("active", { ascending: false }).order("name"),
     db.from("orders_dispatch").select("assigned_driver_id, status, pharmacy_id").in("status", [...IN_FLIGHT_STATUSES]),
     // Today's finished work, so the panel says what a driver has done and
@@ -29,12 +30,20 @@ export default async function DriversPage() {
       .select("assigned_driver_id, status")
       .in("status", ["delivered", "failed"])
       .eq("finished_day", today),
+    // One query for everyone rather than two per driver: see 0066.
+    db.from("driver_delivery_totals").select("*"),
   ]);
+  const record = new Map((totals ?? []).map((t) => [t.driver_id, t]));
 
   const load = new Map<string, number>();
   // Counted the same way the map's driver pins count: deliveries are
   // parcels, because each is its own door, and pickups are counters,
   // because five parcels at one shop is one stop to drive to.
+  // What each driver is still holding for a pharmacy. Dispatch sees this
+  // but cannot settle it: money in a car for a week is theirs to chase,
+  // and a query about it is for an admin to close.
+  const float = new Map((await outstandingByDriver({ db })).map((f) => [f.driverId, f]));
+
   const detail = new Map<string, Load & { stops: Set<string> }>();
   const of = (id: string) => {
     let d = detail.get(id);
@@ -112,6 +121,8 @@ export default async function DriversPage() {
                     delivered: detail.get(d.id)?.delivered ?? 0,
                     failed: detail.get(d.id)?.failed ?? 0,
                   }}
+                  float={float.get(d.id) ?? null}
+                  record={record.get(d.id) ?? null}
                 />
               ) : null}
             </li>

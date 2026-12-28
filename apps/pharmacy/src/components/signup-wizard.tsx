@@ -4,15 +4,17 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { ArrowLeft, ArrowRight, Check, CloudUpload, Loader2 } from "lucide-react";
 import { AddressAutocomplete, Alert, Button, Card, CardContent, cn, Field, Input, Logo, PHONE_HINT, PhoneInput, toast } from "@getmed/ui";
-import { advanceStep, saveSignupIssues, saveStep1, submitSignup } from "@/lib/actions/profile";
+import { advanceStep, saveHours, saveSignupIssues, saveStep1, submitSignup } from "@/lib/actions/profile";
 import { logout } from "@/lib/actions/auth";
 import type { ProfileData } from "@/lib/load-profile";
 import { PharmacistsEditor } from "./pharmacists-editor";
 import { ServicesEditor } from "./services-editor";
 import { IssuePricingEditor } from "./issue-pricing-editor";
 import { nationalDigits } from "@getmed/core/format";
+import { DAY_KEYS, DAY_LABELS, SIGNUP_DEFAULT_HOURS, type WeeklyHours } from "@getmed/core/hours";
+import { HoursEditor } from "./hours-editor";
 
-const STEPS = ["Business", "Pharmacists", "Services", "Review"];
+const STEPS = ["Business", "Pharmacists", "Services", "Hours", "Review"];
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -30,6 +32,12 @@ export function SignupWizard({ data }: { data: ProfileData }) {
   const [s1, setS1] = useState({ name: p.name ?? "", addressLine: p.address_line ?? "", city: p.city ?? "", postalCode: p.postal_code ?? "", lat: null as number | null, lng: null as number | null, phone: nationalDigits(p.phone), email: p.email ?? "" });
   const [addressText, setAddressText] = useState([p.address_line, p.city, p.postal_code].filter(Boolean).join(", "));
   const [issues, setIssues] = useState({ issueIds: data.selectedIssueIds, issuePrices: data.issuePrices });
+  // Seeded from the defaults, not from an empty row: the column starts as
+  // {}, which the editor would render as seven closed days, and a pharmacy
+  // clicking straight through would go live shut all week.
+  const [hours, setHours] = useState<WeeklyHours>(
+    p.hours && Object.keys(p.hours).length > 0 ? p.hours : SIGNUP_DEFAULT_HOURS,
+  );
 
   /**
    * Saves the current step. Called from Continue and nowhere else.
@@ -44,11 +52,15 @@ export function SignupWizard({ data }: { data: ProfileData }) {
     let r: { ok: boolean; error?: string } = { ok: true };
     if (step === 1) r = await saveStep1(s1);
     else if (step === 2) r = await saveSignupIssues(issues);
+    else if (step === 4) r = await saveHours(hours);
     else r = await advanceStep(step + 1);
+    // saveHours writes the hours but not the step, so the step still has to
+    // move or a reload drops them back onto it.
+    if (step === 4 && r.ok) r = await advanceStep(step + 1);
     setSaveState(r.ok ? "saved" : "error");
     setError(r.ok ? null : r.error ?? "Could not save");
     return r.ok;
-  }, [step, s1, issues]);
+  }, [step, s1, issues, hours]);
 
   const next = () =>
     start(async () => {
@@ -162,6 +174,18 @@ export function SignupWizard({ data }: { data: ProfileData }) {
             ) : null}
 
             {step === 4 ? (
+              <StepCard
+                title="Opening hours"
+                desc="When your counter is open. Drivers are sent to you inside these, and patients see them on your page."
+              >
+                <HoursEditor value={hours} onChange={setHours} />
+                <p className="mt-3 text-xs text-ink-500">
+                  Switch a day off to show as closed. You can change any of this later from your account.
+                </p>
+              </StepCard>
+            ) : null}
+
+            {step === 5 ? (
               <StepCard title="Review & submit" desc="Our team checks your details before you go live. You'll get an email when you're approved.">
                 <dl className="grid gap-3 text-sm sm:grid-cols-2">
                   <Item k="Pharmacy" v={s1.name} /><Item k="Address" v={[s1.addressLine, s1.city, s1.postalCode].filter(Boolean).join(", ")} />
@@ -169,10 +193,11 @@ export function SignupWizard({ data }: { data: ProfileData }) {
                   <Item k="Pharmacists" v={`${data.pharmacists.length} added`} warn={issues.issueIds.length > 0 && data.pharmacists.length === 0} />
                   <Item k="Services" v={`${data.services.length} listed`} />
                   <Item k="Consultations" v={issues.issueIds.length > 0 ? `${issues.issueIds.length} topics` : "Not offered"} />
+                  <Item k="Open" v={openDays(hours)} />
                 </dl>
                 <p className="mt-4 rounded-xl bg-ink-50 px-4 py-3 text-xs text-ink-500">
-                  Opening hours default to 9am–6pm, closed Sunday, and delivery and transfers are switched on. Change
-                  any of it, and add your logo and photos, from your account once you are approved.
+                  Delivery and transfers are switched on. Change that, and add your logo and photos, from your account
+                  once you are approved.
                 </p>
                 <Button size="lg" className="mt-6" loading={pending} loadingText="Submitting your profile…" onClick={submit}>Submit for review <Check /></Button>
               </StepCard>
@@ -200,6 +225,25 @@ function StepCard({ title, desc, children }: { title: string; desc: string; chil
       </CardContent>
     </Card>
   );
+}
+
+/** "Mon–Sat" where it runs together, otherwise the days themselves. */
+function openDays(hours: WeeklyHours): string {
+  const open = DAY_KEYS.filter((d) => hours[d] && !hours[d]!.closed);
+  if (open.length === 0) return "No days set";
+  if (open.length === 7) return "Every day";
+  type Day = (typeof DAY_KEYS)[number];
+  const runs: Day[][] = [];
+  for (const d of DAY_KEYS) {
+    if (!open.includes(d)) { runs.push([]); continue; }
+    const last = runs[runs.length - 1];
+    if (last && last.length > 0) last.push(d);
+    else runs.push([d]);
+  }
+  return runs
+    .filter((r) => r.length > 0)
+    .map((r) => (r.length > 1 ? `${DAY_LABELS[r[0]!]}–${DAY_LABELS[r[r.length - 1]!]}` : DAY_LABELS[r[0]!]))
+    .join(", ");
 }
 
 function Item({ k, v, warn }: { k: string; v: string; warn?: boolean }) {

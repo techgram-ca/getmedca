@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { History, Map, Menu, Package, Route, Settings, X } from "lucide-react";
+import { History, Map, Menu, Package, Route, Settings, X, Banknote } from "lucide-react";
 import { Logo, NavProgress, PullToRefresh, RefreshButton, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
 import { ShareLocation } from "@/components/share-location";
@@ -18,6 +18,7 @@ const TABS = [
   { href: "/", label: "Orders", icon: Package },
   { href: "/map", label: "Map", icon: Map },
   { href: "/route", label: "Route", icon: Route },
+  { href: "/collections", label: "Collections", icon: Banknote },
 ];
 
 const MENU = [

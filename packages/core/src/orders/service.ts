@@ -1,5 +1,6 @@
 import { createServiceClient, type ServiceClient } from "@getmed/db/service";
 import { dropFromPendingHandovers } from "./handover";
+import { recordCollections } from "../collections/service";
 import type { DeliveryZone, OrderInsert, OrderRow, OrderStatus } from "@getmed/db/types";
 import { AppError, ForbiddenError, InvalidTransitionError, NotFoundError } from "../errors";
 import { businessDay, formatCurrency, orderTypeLabel, shortId, startOfBusinessDay, statusLabel } from "../format";
@@ -1156,6 +1157,11 @@ export async function deliverOrder(
     },
     { onConflict: "order_id" },
   );
+  // The same answer again, as its own thing to track back to the counter.
+  // Written here rather than read off the proof later because the amount
+  // has to be frozen at the door: repricing the order afterwards must not
+  // change what this driver is recorded as holding.
+  await recordCollections(db, order, driverId, collection);
   // Both bill on the same completion; the surcharge records nothing unless the
   // order was marked cold and the pharmacy's fee is above zero.
   await Promise.all([chargeDelivery(db, updated), chargeRefrigeration(db, updated)]);
