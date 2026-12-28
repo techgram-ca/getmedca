@@ -6,6 +6,7 @@ import { timeAgo } from "@getmed/core/format";
 import { IN_FLIGHT_STATUSES, outstandingWork } from "@getmed/core/orders/state-machine";
 import { businessDay } from "@getmed/core/format";
 import { DriverLoad, type DriverLoad as Load } from "@/components/driver-load";
+import { outstandingByDriver } from "@getmed/core/collections";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,11 @@ export default async function DriversPage() {
   // Counted the same way the map's driver pins count: deliveries are
   // parcels, because each is its own door, and pickups are counters,
   // because five parcels at one shop is one stop to drive to.
+  // What each driver is still holding for a pharmacy. Dispatch sees this
+  // but cannot settle it: money in a car for a week is theirs to chase,
+  // and a query about it is for an admin to close.
+  const float = new Map((await outstandingByDriver({ db })).map((f) => [f.driverId, f]));
+
   const detail = new Map<string, Load & { stops: Set<string> }>();
   const of = (id: string) => {
     let d = detail.get(id);
@@ -112,6 +118,7 @@ export default async function DriversPage() {
                     delivered: detail.get(d.id)?.delivered ?? 0,
                     failed: detail.get(d.id)?.failed ?? 0,
                   }}
+                  float={float.get(d.id) ?? null}
                 />
               ) : null}
             </li>

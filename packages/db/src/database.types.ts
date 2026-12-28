@@ -446,6 +446,41 @@ export type OrderEventRow = {
 /** A request to move parcels from one driver's car to another's. */
 export type HandoverStatus = "pending" | "accepted" | "rejected" | "cancelled";
 
+export type CollectionKind = "cash" | "prescription";
+
+/** One thing a driver was asked to bring back from a door. */
+export type CollectionRow = {
+  id: string;
+  order_id: string;
+  pharmacy_id: string;
+  driver_id: string;
+  kind: CollectionKind;
+  /** Dollars owed at the door, copied at delivery. Null for a prescription. */
+  amount: number | null;
+  /** What the driver answered at the door. */
+  collected: boolean;
+  /** Why not, when they did not. */
+  note: string | null;
+  collected_at: string;
+  return_id: string | null;
+  received_at: string | null;
+  received_by: string | null;
+  disputed_at: string | null;
+  dispute_note: string | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution: string | null;
+  created_at: string;
+};
+
+/** One walk into one pharmacy with everything the driver is carrying for them. */
+export type CollectionReturnRow = {
+  id: string;
+  driver_id: string;
+  pharmacy_id: string;
+  submitted_at: string;
+};
+
 export type HandoverRow = {
   id: string;
   from_driver_id: string;
@@ -942,6 +977,14 @@ export type Database = {
       order_events: Tbl<OrderEventRow, Pick<OrderEventRow, "order_id" | "action" | "actor_role"> & Partial<OrderEventRow>>;
       handovers: Tbl<HandoverRow, Pick<HandoverRow, "from_driver_id" | "to_driver_id"> & Partial<HandoverRow>>;
       handover_items: Tbl<HandoverItemRow, Pick<HandoverItemRow, "handover_id" | "order_id"> & Partial<HandoverItemRow>>;
+      collections: Tbl<
+        CollectionRow,
+        Pick<CollectionRow, "order_id" | "pharmacy_id" | "driver_id" | "kind" | "collected"> & Partial<CollectionRow>
+      >;
+      collection_returns: Tbl<
+        CollectionReturnRow,
+        Pick<CollectionReturnRow, "driver_id" | "pharmacy_id"> & Partial<CollectionReturnRow>
+      >;
       proof_of_delivery: Tbl<ProofOfDeliveryRow, Pick<ProofOfDeliveryRow, "order_id" | "photo_path" | "signature_path"> & Partial<ProofOfDeliveryRow>>;
       order_charges: Tbl<OrderChargeRow, Pick<OrderChargeRow, "order_id" | "pharmacy_id" | "kind" | "amount"> & Partial<OrderChargeRow>>;
       pharmacy_invoices: Tbl<PharmacyInvoiceRow, Pick<PharmacyInvoiceRow, "pharmacy_id" | "period"> & Partial<PharmacyInvoiceRow>>;
