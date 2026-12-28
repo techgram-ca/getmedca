@@ -3,6 +3,7 @@ import type { CollectionKind, CollectionRow, OrderRow } from "@getmed/db/types";
 import { AppError, ForbiddenError } from "../errors";
 import { owesCash, type CollectionRecord } from "../orders/collection";
 import { collectionState, daysToAnswer, isOutstanding, type CollectionState } from "./state";
+import { dropFromPendingCollectionHandovers } from "./handover";
 
 type Ctx = { db?: ServiceClient };
 const dbOf = (ctx: Ctx) => ctx.db ?? createServiceClient();
@@ -14,9 +15,13 @@ export type CollectionView = {
   reference: string;
   pharmacyId: string;
   pharmacyName: string;
+  /** Who was handed it at the door. Never moves: a dispute turns on this. */
   driverId: string;
   driverName: string | null;
   driverPhone: string | null;
+  /** Who is carrying it now. Differs once a driver hands it to another. */
+  heldBy: string;
+  heldByName: string | null;
   patientName: string;
   kind: CollectionKind;
   amount: number | null;
@@ -59,6 +64,7 @@ export async function recordCollections(
     order_id: string;
     pharmacy_id: string;
     driver_id: string;
+    held_by: string;
     kind: CollectionKind;
     amount: number | null;
     collected: boolean;
@@ -72,6 +78,7 @@ export async function recordCollections(
       order_id: order.id,
       pharmacy_id: order.pharmacy_id,
       driver_id: driverId,
+      held_by: driverId,
       kind: "cash",
       amount: order.cash_to_collect,
       collected: answered.collected_cash,
@@ -83,6 +90,7 @@ export async function recordCollections(
       order_id: order.id,
       pharmacy_id: order.pharmacy_id,
       driver_id: driverId,
+      held_by: driverId,
       kind: "prescription",
       amount: null,
       collected: answered.collected_prescription,
@@ -101,11 +109,12 @@ type Joined = CollectionRow & {
   orders: { patient_name: string } | null;
   pharmacies: { name: string } | null;
   drivers: { name: string; phone: string | null } | null;
+  holder: { name: string } | null;
   collection_returns: { submitted_at: string } | null;
 };
 
 const SELECT =
-  "*, orders(patient_name), pharmacies(name), drivers(name, phone), collection_returns(submitted_at)";
+  "*, orders(patient_name), pharmacies(name), drivers!collections_driver_id_fkey(name, phone), holder:drivers!collections_held_by_fkey(name), collection_returns(submitted_at)";
 
 function toView(r: Joined, now: Date): CollectionView {
   const submitted = r.collection_returns?.submitted_at ?? null;
@@ -118,6 +127,8 @@ function toView(r: Joined, now: Date): CollectionView {
     driverId: r.driver_id,
     driverName: r.drivers?.name ?? null,
     driverPhone: r.drivers?.phone ?? null,
+    heldBy: r.held_by,
+    heldByName: r.holder?.name ?? null,
     patientName: r.orders?.patient_name ?? "Patient",
     kind: r.kind,
     amount: r.amount == null ? null : Number(r.amount),
@@ -140,13 +151,19 @@ function toView(r: Joined, now: Date): CollectionView {
   };
 }
 
-/** Everything one driver has ever been handed, newest first. */
+/**
+ * What this driver is carrying or has carried, newest first.
+ *
+ * Keyed on who holds it, not who collected it: once a driver hands money
+ * to another, it leaves the first one's screen and lands on the second's,
+ * which is the whole point of handing it over.
+ */
 export async function collectionsForDriver(driverId: string, ctx: Ctx = {}): Promise<CollectionView[]> {
   const db = dbOf(ctx);
   const { data } = await db
     .from("collections")
     .select(SELECT)
-    .eq("driver_id", driverId)
+    .eq("held_by", driverId)
     .order("collected_at", { ascending: false })
     .limit(500);
   const now = new Date();
@@ -194,14 +211,16 @@ export async function handBack(
     .from("collections")
     .update({ return_id: ret.id })
     .in("id", collectionIds)
-    .eq("driver_id", driverId)
+    .eq("held_by", driverId)
     .eq("pharmacy_id", pharmacyId)
     .eq("collected", true)
     .is("return_id", null)
     .is("received_at", null)
     .select("id");
 
-  const count = (moved ?? []).length;
+  const ids = (moved ?? []).map((m) => m.id);
+  await dropFromPendingCollectionHandovers(db, ids, { by: "driver" });
+  const count = ids.length;
   // An empty walk leaves no trace: every item was already settled by the
   // time this landed, and a return with nothing in it would show on the
   // pharmacy's screen as a thing to acknowledge.
@@ -235,7 +254,9 @@ export async function markReceived(
     .is("received_at", null)
     .is("disputed_at", null)
     .select("id");
-  return (data ?? []).length;
+  const ids = (data ?? []).map((d) => d.id);
+  await dropFromPendingCollectionHandovers(db, ids, { by: "pharmacy" });
+  return ids.length;
 }
 
 /** The pharmacy says they do not have it. Goes to an admin to settle. */
@@ -309,7 +330,7 @@ export async function outstandingByDriver(ctx: Ctx = {}): Promise<DriverFloat[]>
   const db = dbOf(ctx);
   const { data } = await db
     .from("collections")
-    .select("driver_id, kind, amount, collected_at, received_at, disputed_at, resolved_at, drivers(name), collection_returns(submitted_at)")
+    .select("held_by, kind, amount, collected_at, received_at, disputed_at, resolved_at, holder:drivers!collections_held_by_fkey(name), collection_returns(submitted_at)")
     .eq("collected", true)
     .is("resolved_at", null)
     .limit(2000);
@@ -328,9 +349,9 @@ export async function outstandingByDriver(ctx: Ctx = {}): Promise<DriverFloat[]>
       now,
     );
     if (!isOutstanding(state)) continue;
-    const seen = byDriver.get(r.driver_id) ?? {
-      driverId: r.driver_id,
-      driverName: r.drivers?.name ?? null,
+    const seen = byDriver.get(r.held_by) ?? {
+      driverId: r.held_by,
+      driverName: r.holder?.name ?? null,
       cash: 0,
       scripts: 0,
       oldestAt: null,
@@ -341,7 +362,7 @@ export async function outstandingByDriver(ctx: Ctx = {}): Promise<DriverFloat[]>
     else seen.scripts += 1;
     if (state === "disputed") seen.disputes += 1;
     if (!seen.oldestAt || r.collected_at < seen.oldestAt) seen.oldestAt = r.collected_at;
-    byDriver.set(r.driver_id, seen);
+    byDriver.set(r.held_by, seen);
   }
   for (const f of byDriver.values()) {
     f.ageDays = f.oldestAt ? Math.floor((now.getTime() - new Date(f.oldestAt).getTime()) / 86_400_000) : 0;
@@ -365,4 +386,55 @@ export async function openDisputes(ctx: Ctx = {}): Promise<CollectionView[]> {
 
 export function assertPharmacyOwns(row: { pharmacy_id: string }, pharmacyId: string): void {
   if (row.pharmacy_id !== pharmacyId) throw new ForbiddenError("That collection is not yours");
+}
+
+export type PharmacyFloat = {
+  pharmacyId: string;
+  pharmacyName: string;
+  cash: number;
+  scripts: number;
+  /** How many orders it came from, which is what a driver counts at a till. */
+  orders: number;
+};
+
+/**
+ * What one driver is carrying, per counter.
+ *
+ * For the reminder at pickup: a driver walking into a pharmacy is the one
+ * moment they can act on that pharmacy's money, and the only moment the
+ * app can know they are standing there.
+ */
+export async function heldByDriverPerPharmacy(driverId: string, ctx: Ctx = {}): Promise<PharmacyFloat[]> {
+  const db = dbOf(ctx);
+  const { data } = await db
+    .from("collections")
+    .select("pharmacy_id, order_id, kind, amount, pharmacies(name)")
+    .eq("held_by", driverId)
+    .eq("collected", true)
+    .is("return_id", null)
+    .is("received_at", null)
+    .limit(500);
+
+  const byPharmacy = new Map<string, PharmacyFloat & { orderIds: Set<string> }>();
+  for (const r of (data ?? []) as unknown as {
+    pharmacy_id: string;
+    order_id: string;
+    kind: CollectionKind;
+    amount: number | null;
+    pharmacies: { name: string } | null;
+  }[]) {
+    const seen = byPharmacy.get(r.pharmacy_id) ?? {
+      pharmacyId: r.pharmacy_id,
+      pharmacyName: r.pharmacies?.name ?? "Pharmacy",
+      cash: 0,
+      scripts: 0,
+      orders: 0,
+      orderIds: new Set<string>(),
+    };
+    if (r.kind === "cash") seen.cash += Number(r.amount ?? 0);
+    else seen.scripts += 1;
+    seen.orderIds.add(r.order_id);
+    byPharmacy.set(r.pharmacy_id, seen);
+  }
+  return [...byPharmacy.values()].map(({ orderIds, ...f }) => ({ ...f, orders: orderIds.size }));
 }

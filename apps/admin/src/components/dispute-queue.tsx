@@ -110,8 +110,11 @@ function Dispute({ item }: { item: CollectionView }) {
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs font-medium text-ink-600">
             <span className="flex items-center gap-1">
-              <Truck className="size-3" /> {item.driverName ?? "Driver"}
+              <Truck className="size-3" /> collected by {item.driverName ?? "a driver"}
             </span>
+            {item.heldBy !== item.driverId ? (
+              <span className="text-ink-500">· carried by {item.heldByName ?? "another driver"}</span>
+            ) : null}
             {item.driverPhone ? (
               <a href={`tel:${item.driverPhone}`} className="flex items-center gap-1 text-brand-700">
                 <Phone className="size-3" /> {item.driverPhone}

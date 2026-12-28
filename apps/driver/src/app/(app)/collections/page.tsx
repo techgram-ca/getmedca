@@ -1,5 +1,5 @@
 import { requireDriver } from "@getmed/core/auth";
-import { collectionsForDriver } from "@getmed/core/collections";
+import { collectionHandoversForDriver, collectionsForDriver } from "@getmed/core/collections";
 import { CollectionsView } from "@/components/collections-view";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +11,26 @@ export const dynamic = "force-dynamic";
  * pocket on Thursday, and a screen that forgot it at midnight would be
  * the surest way to lose track of it.
  */
-export default async function CollectionsPage() {
-  const { driver } = await requireDriver();
-  const all = await collectionsForDriver(driver.id);
-  return <CollectionsView items={all} />;
+export default async function CollectionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ pharmacy?: string; kind?: string }>;
+}) {
+  const { driver, db } = await requireDriver();
+  const { pharmacy, kind } = await searchParams;
+  const [all, handovers, { data: others }] = await Promise.all([
+    collectionsForDriver(driver.id, { db }),
+    collectionHandoversForDriver(driver.id, { db }),
+    db.from("drivers").select("id, name").eq("active", true).neq("id", driver.id).order("name"),
+  ]);
+  return (
+    <CollectionsView
+      items={all}
+      incoming={handovers.incoming}
+      outgoing={handovers.outgoing}
+      drivers={others ?? []}
+      pharmacyFilter={pharmacy ?? ""}
+      kindFilter={kind === "cash" || kind === "prescription" ? kind : ""}
+    />
+  );
 }

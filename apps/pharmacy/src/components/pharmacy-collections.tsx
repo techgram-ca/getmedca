@@ -159,6 +159,12 @@ function Item({ item, answerable }: { item: CollectionView; answerable?: boolean
             <span className="flex items-center gap-1">
               <Truck className="size-3" /> {item.driverName ?? "Driver"}
             </span>
+            {/* Two drivers, when one handed it to another. The pharmacy is
+                owed both names: one took it at the door, the other is the
+                one walking in with it. */}
+            {item.heldBy !== item.driverId && item.state !== "accepted" && item.state !== "resolved" ? (
+              <span className="text-ink-500">now with {item.heldByName ?? "another driver"}</span>
+            ) : null}
             {item.driverPhone ? (
               <a href={`tel:${item.driverPhone}`} className="flex items-center gap-1 text-brand-700">
                 <Phone className="size-3" /> {item.driverPhone}

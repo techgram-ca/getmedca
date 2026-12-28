@@ -454,6 +454,7 @@ export type CollectionRow = {
   order_id: string;
   pharmacy_id: string;
   driver_id: string;
+  held_by: string;
   kind: CollectionKind;
   /** Dollars owed at the door, copied at delivery. Null for a prescription. */
   amount: number | null;
@@ -474,6 +475,21 @@ export type CollectionRow = {
 };
 
 /** One walk into one pharmacy with everything the driver is carrying for them. */
+export type CollectionHandoverRow = {
+  id: string;
+  from_driver_id: string;
+  to_driver_id: string;
+  status: "pending" | "accepted" | "rejected" | "cancelled";
+  reason: string | null;
+  created_at: string;
+  responded_at: string | null;
+};
+export type CollectionHandoverItemRow = {
+  id: string;
+  handover_id: string;
+  collection_id: string;
+  created_at: string;
+};
 export type CollectionReturnRow = {
   id: string;
   driver_id: string;
@@ -980,6 +996,14 @@ export type Database = {
       collections: Tbl<
         CollectionRow,
         Pick<CollectionRow, "order_id" | "pharmacy_id" | "driver_id" | "kind" | "collected"> & Partial<CollectionRow>
+      >;
+      collection_handovers: Tbl<
+        CollectionHandoverRow,
+        Pick<CollectionHandoverRow, "from_driver_id" | "to_driver_id"> & Partial<CollectionHandoverRow>
+      >;
+      collection_handover_items: Tbl<
+        CollectionHandoverItemRow,
+        Pick<CollectionHandoverItemRow, "handover_id" | "collection_id"> & Partial<CollectionHandoverItemRow>
       >;
       collection_returns: Tbl<
         CollectionReturnRow,

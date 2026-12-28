@@ -1,6 +1,7 @@
 import { requireDriver } from "@getmed/core/auth";
 import { businessDay } from "@getmed/core/format";
 import { handoversForDriver } from "@getmed/core/orders";
+import { heldByDriverPerPharmacy } from "@getmed/core/collections";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 import { OrdersByPharmacy, type PharmacyGroup, type DriverOrder } from "@/components/orders-by-pharmacy";
 
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function OrdersPage() {
   const { driver, db } = await requireDriver();
-  const [{ data }, handovers, { data: others }] = await Promise.all([
+  const [{ data }, handovers, { data: others }, held] = await Promise.all([
     db
       .from("orders_dispatch")
       .select("*")
@@ -30,6 +31,7 @@ export default async function OrdersPage() {
       .eq("active", true)
       .neq("id", driver.id)
       .order("name"),
+    heldByDriverPerPharmacy(driver.id, { db }),
   ]);
 
   const orders = data ?? [];
@@ -97,6 +99,7 @@ export default async function OrdersPage() {
       // driver told to "call dispatch" with no number to tap is being told
       // nothing. Unset, the cards say to call and show no button.
       dispatchPhone={process.env.NEXT_PUBLIC_DISPATCH_PHONE ?? null}
+      held={held}
     />
   );
 }
