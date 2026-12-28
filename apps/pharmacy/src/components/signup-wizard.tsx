@@ -32,9 +32,10 @@ export function SignupWizard({ data }: { data: ProfileData }) {
   const [s1, setS1] = useState({ name: p.name ?? "", addressLine: p.address_line ?? "", city: p.city ?? "", postalCode: p.postal_code ?? "", lat: null as number | null, lng: null as number | null, phone: nationalDigits(p.phone), email: p.email ?? "" });
   const [addressText, setAddressText] = useState([p.address_line, p.city, p.postal_code].filter(Boolean).join(", "));
   const [issues, setIssues] = useState({ issueIds: data.selectedIssueIds, issuePrices: data.issuePrices });
-  // Seeded from the defaults, not from an empty row: the column starts as
-  // {}, which the editor would render as seven closed days, and a pharmacy
-  // clicking straight through would go live shut all week.
+  // loadProfile already swaps an empty column for the defaults, so this is
+  // the backstop rather than the main path — kept because the failure it
+  // guards against is a pharmacy going live shut all week. The column
+  // starts as {}, and the editor renders that as seven closed days.
   const [hours, setHours] = useState<WeeklyHours>(
     p.hours && Object.keys(p.hours).length > 0 ? p.hours : SIGNUP_DEFAULT_HOURS,
   );

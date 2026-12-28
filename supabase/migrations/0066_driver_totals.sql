@@ -19,7 +19,13 @@
 -- belongs to that month, not to the next one in UTC.
 -- ---------------------------------------------------------------------
 
-create view public.driver_delivery_totals as
+-- Invoker rights, like every other internal view here. Left unset, Postgres
+-- defaults to the view owner's rights, which reads `orders` straight past
+-- its row-level security — the behaviour reserved for the three deliberately
+-- public views. Dispatch reads this with the service role either way.
+create view public.driver_delivery_totals
+with (security_invoker = true)
+as
 select
   o.assigned_driver_id as driver_id,
   count(*) filter (where o.status = 'delivered') as delivered_all_time,
