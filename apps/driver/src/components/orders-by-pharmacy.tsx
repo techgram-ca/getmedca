@@ -6,8 +6,9 @@ import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { CounterHours, counterStatus } from "@getmed/ui/components/counter-hours";
 import { formatDateOnly } from "@getmed/core/format";
 import { pharmacyStatus } from "@getmed/core/hours";
-import { CalendarClock, Check, ChevronRight, MapPin, Navigation, Package, Phone, Store, Truck } from "lucide-react";
+import { Banknote, CalendarClock, Check, ChevronRight, MapPin, Navigation, Package, Phone, Store, Truck } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
+import type { PharmacyFloat } from "@getmed/core/collections";
 import {
   Alert, Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, HandlingBadges, SlideRail,
   cn, handlingItems, slideItem, toast,
@@ -99,6 +100,7 @@ export function OrdersByPharmacy({
   drivers,
   dispatchPhone,
   today,
+  held,
 }: {
   delivering: DriverOrder[];
   groups: PharmacyGroup[];
@@ -108,12 +110,15 @@ export function OrdersByPharmacy({
   dispatchPhone: string | null;
   /** Decided on the server, where the time zone is known. */
   today: string;
+  /** What this driver is still carrying back, per counter. */
+  held: PharmacyFloat[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   // Shown straight after collecting: the numbers to write on the bags.
   const [justPicked, setJustPicked] = useState<PickedParcel[] | null>(null);
+  const [pickedAt, setPickedAt] = useState<string | null>(null);
   // Which parcels in the car the driver is about to set off with. A driver
   // leaving a counter with six bags starts six deliveries, not one.
   const [selected, setSelected] = useState<string[]>([]);
@@ -181,6 +186,7 @@ export function OrdersByPharmacy({
         return;
       }
       const byId = new Map(g.orders.map((o) => [o.id, o]));
+      setPickedAt(g.pharmacyId);
       setJustPicked(
         r.picked.map((p) => {
           const o = byId.get(p.orderId);
@@ -510,11 +516,61 @@ export function OrdersByPharmacy({
             ))}
           </ul>
           <HandlingNotes parcels={justPicked ?? []} />
-          <Button className="mt-4 w-full" onClick={() => setJustPicked(null)}>
+          {/* The one moment this driver can act on this counter's money: they
+              are standing at it. Below the bag numbers rather than in a
+              dialog of its own, because a second box to dismiss is a box
+              that gets dismissed. */}
+          <CounterFloat float={held.find((f) => f.pharmacyId === pickedAt) ?? null} onDone={() => setJustPicked(null)} />
+          <Button className="mt-3 w-full" variant={held.some((f) => f.pharmacyId === pickedAt) ? "outline" : "primary"} onClick={() => setJustPicked(null)}>
             <Check /> Got it
           </Button>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * What this driver is still carrying for the counter they just collected
+ * from.
+ *
+ * Deliberately after the pickup, never before it: a driver with a queue
+ * behind them needs the parcels marked collected, and a question in front
+ * of that is a question answered carelessly. Nothing here blocks anything
+ * — both ways out close the box.
+ */
+function CounterFloat({ float, onDone }: { float: PharmacyFloat | null; onDone: () => void }) {
+  const router = useRouter();
+  if (!float || (float.cash === 0 && float.scripts === 0)) return null;
+
+  const what = [
+    float.cash > 0 ? formatCurrency(float.cash) : null,
+    float.scripts > 0 ? `${float.scripts} prescription${float.scripts === 1 ? "" : "s"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+
+  return (
+    <div className="mt-4 rounded-xl border border-warning-500/50 bg-warning-50 p-3">
+      <p className="flex items-start gap-2 text-sm font-medium text-amber-900">
+        <Banknote className="mt-0.5 size-4 shrink-0" />
+        <span>
+          You are also carrying {what} for this pharmacy, from {float.orders}{" "}
+          {float.orders === 1 ? "order" : "orders"}. Hand it over while you are here.
+        </span>
+      </p>
+      <Button
+        className="mt-2.5 w-full"
+        size="sm"
+        onClick={() => {
+          onDone();
+          // Straight to that counter's own list, filtered, so the driver
+          // lands on the things in their hand and not a page to search.
+          router.push(`/collections?pharmacy=${float.pharmacyId}`);
+        }}
+      >
+        Mark what I returned
+      </Button>
     </div>
   );
 }
