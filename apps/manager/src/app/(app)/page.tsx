@@ -1,5 +1,5 @@
 import { requireManager } from "@getmed/core/auth";
-import { businessDay } from "@getmed/core/format";
+import { businessDay, shiftDay, startOfBusinessDay } from "@getmed/core/format";
 import { dayStats, groupForDispatch } from "@getmed/core/orders/dispatch";
 import { TaskBoard } from "@/components/task-board";
 import { toStop } from "@/lib/board";
@@ -38,6 +38,7 @@ export default async function BoardPage({
     backlog,
     { data: onRoad },
     { data: raised },
+    { data: charges },
   ] =
     await Promise.all([
       db.from("orders_dispatch").select("*").eq("status", "ready_for_delivery").eq("dispatch_day", selected),
@@ -66,6 +67,16 @@ export default async function BoardPage({
         .from("orders_dispatch")
         .select("pharmacy_id, status, picked_up_at, assigned_driver_id")
         .eq("dispatch_day", selected),
+      // Revenue comes from the billing table, which is what the pharmacy's
+      // invoice bills from. Bounded by when the charge was written, in
+      // Toronto: a trip that failed on this day earned its share on this
+      // day, whatever becomes of the order afterwards.
+      db
+        .from("order_charges")
+        .select("amount")
+        .gte("created_at", startOfBusinessDay(selected).toISOString())
+        .lt("created_at", startOfBusinessDay(shiftDay(selected, 1)).toISOString())
+        .limit(5000),
     ]);
 
   const older = backlog.data ?? [];
@@ -92,7 +103,8 @@ export default async function BoardPage({
     })),
     (finished ?? [])
       .filter((r) => r.status === "delivered")
-      .map((r) => ({ fee: r.delivery_fee_charged, driverId: r.assigned_driver_id })),
+      .map((r) => ({ driverId: r.assigned_driver_id })),
+    (charges ?? []).map((c) => ({ amount: c.amount })),
   );
 
   // Where a dispatcher opening the app should land: whatever actually needs

@@ -131,7 +131,18 @@ export type DayRow = {
   driverId: string | null;
 };
 
-export type DeliveredRow = { fee: number | null; driverId: string | null };
+export type DeliveredRow = { driverId: string | null };
+
+/**
+ * One billable event, as `order_charges` records it.
+ *
+ * Revenue is summed from these rather than from the fee on the order,
+ * which is what the invoice does and the only way the numbers agree. An
+ * order that failed on Monday and was redelivered on Tuesday earned money
+ * on both days: the quoted fee on the order can only land on one of them,
+ * and says nothing about the share a failed trip bills.
+ */
+export type ChargeRow = { amount: number | null };
 
 export type DayStats = {
   pickupsDone: number;
@@ -161,7 +172,7 @@ export type DayStats = {
  * was asked for; done and money are the day it landed. So done can run past
  * raised, which is why neither is shown as a share of the other.
  */
-export function dayStats(raised: DayRow[], delivered: DeliveredRow[]): DayStats {
+export function dayStats(raised: DayRow[], delivered: DeliveredRow[], charges: ChargeRow[]): DayStats {
   const real = raised.filter((r) => RECEIPT_STATUSES.includes(r.status));
 
   const counters = new Map<string, boolean>();
@@ -181,7 +192,10 @@ export function dayStats(raised: DayRow[], delivered: DeliveredRow[]): DayStats 
     pickupsPending: counters.size - done,
     deliveriesRaised: real.length,
     deliveriesDone: delivered.length,
-    money: delivered.reduce((sum, r) => sum + (r.fee ?? 0), 0),
+    // Every kind of charge: a delivery, the share a failed trip bills, and
+    // the cold-chain surcharge. All three are on the pharmacy's invoice, so
+    // all three are the day's takings.
+    money: charges.reduce((sum, c) => sum + (c.amount ?? 0), 0),
     drivers: hands.size,
   };
 }
