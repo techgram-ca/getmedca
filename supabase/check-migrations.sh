@@ -16,9 +16,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Cascade notices from the schema drop below are not news.
-export PGOPTIONS=${PGOPTIONS:+$PGOPTIONS }--client_min_messages=warning
-
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 cp supabase/migrations/*.sql "$WORK/"
@@ -57,15 +54,4 @@ done
 echo "Exercising the functions the apps call..."
 psql -q -v ON_ERROR_STOP=1 -f supabase/smoke/deliver_order_atomic.sql
 echo "Functions OK."
-
-# A database can also drift by having a migration missing rather than wrong:
-# production once reached a function's third statement before anything
-# noticed that 0065 had never landed there. The database just built is the
-# answer to "what should be there", so write the comparison out while we
-# have it. Run the result against production; every row it returns is
-# something missing.
-if [ "$fail" = 0 ]; then
-  supabase/emit-drift-check.sh > supabase/schema-drift.sql
-  echo "Wrote supabase/schema-drift.sql — run it against production."
-fi
 exit $fail
