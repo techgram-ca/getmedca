@@ -1,147 +1,189 @@
-import { Badge, Card, EmptyState } from "@getmed/ui";
-import { Banknote, FileText, Clock, TriangleAlert, Check } from "lucide-react";
-import { formatCurrency, timeAgo } from "@getmed/core/format";
-import type { CollectionView } from "@getmed/core/collections";
+"use client";
+
+import { Badge, Card, EmptyState, cn } from "@getmed/ui";
+import { Banknote, FileText, ArrowRight } from "lucide-react";
+import { formatCurrency, formatDate } from "@getmed/core/format";
+import type { BoardItem, BoardStatus } from "@getmed/core/collections";
+import { useUrlParam, setUrlParam } from "@/lib/url-state";
 
 /**
- * Where the money and the paperwork are, for a desk that cannot move any
- * of it.
+ * Every collection a pharmacy asked for, and where it has got to.
  *
- * Dispatch settles nothing here. A driver hands back, a pharmacy confirms,
- * an admin resolves a query — but dispatch is who gets rung up and asked
- * where a payment got to, so the whole board is worth showing even though
- * every row is read-only.
+ * Read-only: a driver collects, a pharmacy confirms, an admin settles a
+ * query. Dispatch does none of those and is still who gets rung up and
+ * asked, so it sees all of it — including the ones nobody has been to yet,
+ * which is the half the collections table cannot answer on its own.
  */
 
-/** Cash and scripts in one phrase, pluralised, skipping whichever is zero. */
-function carrying(cash: number, scripts: number): string {
-  const parts: string[] = [];
-  if (cash > 0) parts.push(formatCurrency(cash));
-  if (scripts > 0) parts.push(`${scripts} ${scripts === 1 ? "prescription" : "prescriptions"}`);
-  return parts.join(" and ") || "nothing";
-}
+const LABELS: Record<BoardStatus, string> = {
+  requested: "Pharmacy requested",
+  no_answer: "Delivered, no answer",
+  not_collected: "Could not collect",
+  with_driver: "With driver",
+  waiting: "With pharmacy",
+  disputed: "Queried",
+  settled: "Settled",
+};
 
-function Total({ items }: { items: CollectionView[] }) {
-  const cash = items.filter((i) => i.kind === "cash").reduce((s, i) => s + (i.amount ?? 0), 0);
-  const scripts = items.filter((i) => i.kind === "prescription").length;
-  return <span className="text-ink-600">{carrying(cash, scripts)}</span>;
-}
+const TONES: Record<BoardStatus, "brand" | "warning" | "danger" | "neutral" | "info"> = {
+  requested: "info",
+  no_answer: "warning",
+  not_collected: "warning",
+  with_driver: "warning",
+  waiting: "brand",
+  disputed: "danger",
+  settled: "neutral",
+};
 
-function Row({ item }: { item: CollectionView }) {
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <li className="flex items-start justify-between gap-3 border-t border-ink-100 py-2 first:border-t-0">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-ink-800">
-          {item.kind === "cash" ? (
-            <Banknote className="mr-1 inline size-4 text-ink-400" />
-          ) : (
-            <FileText className="mr-1 inline size-4 text-ink-400" />
-          )}
-          {item.kind === "cash" ? formatCurrency(item.amount ?? 0) : "Prescription"}
-        </p>
-        <p className="truncate text-xs text-ink-500">
-          {item.pharmacyName} · {item.patientName} · {item.reference}
-        </p>
-        {item.disputeNote ? <p className="mt-1 text-xs text-danger-700">“{item.disputeNote}”</p> : null}
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-xs text-ink-500">{item.heldByName ?? "Unassigned"}</p>
-        <p className="text-xs text-ink-400">{timeAgo(item.collectedAt)}</p>
-        {/* The countdown, not the age: dispatch is asked when a pharmacy
-            has to answer by, and the age does not say. */}
-        {item.state === "waiting" ? (
-          <p className="text-xs font-medium text-brand-700">
-            {item.daysLeft > 0
-              ? `${item.daysLeft} ${item.daysLeft === 1 ? "day" : "days"} left`
-              : "due today"}
-          </p>
-        ) : null}
-      </div>
-    </li>
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "rounded-full border px-3 py-1 text-xs font-medium transition-soft",
+        on ? "border-brand-600 bg-brand-50 text-brand-700" : "border-ink-200 text-ink-600 hover:bg-ink-50",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
-function Group({
-  title,
-  hint,
-  tone,
-  icon: Icon,
-  items,
-}: {
-  title: string;
-  hint: string;
-  tone: "brand" | "warning" | "danger" | "neutral";
-  icon: typeof Banknote;
-  items: CollectionView[];
-}) {
-  if (!items.length) return null;
+function Line({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="flex gap-2 text-xs">
+      <dt className="w-20 shrink-0 text-ink-400">{k}</dt>
+      <dd className="min-w-0 flex-1 text-ink-700">{v}</dd>
+    </div>
+  );
+}
+
+function Item({ item }: { item: BoardItem }) {
+  const cash = item.kind === "cash";
+  // Who took it at the door and who has it now are the same until the cash
+  // changes cars. When they differ, both matter: a query turns on who was
+  // handed it, and a chase turns on who is carrying it.
+  const moved = item.collectedByName && item.driverName && item.collectedByName !== item.driverName;
+
   return (
     <Card className="p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-800">
-          <Icon className="size-4" />
-          {title}
-        </h2>
-        <Badge tone={tone}>{items.length}</Badge>
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+          {cash ? <Banknote className="size-4 text-ink-400" /> : <FileText className="size-4 text-ink-400" />}
+          {cash ? formatCurrency(item.amount ?? 0) : "Prescription"}
+        </h3>
+        <Badge tone={TONES[item.status]}>
+          {LABELS[item.status]}
+          {item.status === "waiting" ? ` · ${item.daysLeft > 0 ? `${item.daysLeft}d left` : "due today"}` : ""}
+        </Badge>
       </div>
-      <p className="mt-1 text-xs text-ink-500">{hint}</p>
-      <p className="mt-2 text-sm font-medium">
-        <Total items={items} />
-      </p>
-      <ul className="mt-2">
-        {items.map((i) => (
-          <Row key={i.id} item={i} />
-        ))}
-      </ul>
+
+      <dl className="mt-3 space-y-1">
+        <Line k="Pharmacy" v={item.pharmacyName} />
+        <Line k="Patient" v={item.patientName} />
+        <Line k="Address" v={item.address} />
+        <Line k="Requested" v={formatDate(item.requestedAt, { dateStyle: "medium" })} />
+        {item.deliveredAt ? (
+          <Line k="Delivered" v={formatDate(item.deliveredAt, { dateStyle: "medium", timeStyle: "short" })} />
+        ) : null}
+        <Line
+          k={moved ? "Carrying" : "Driver"}
+          v={
+            item.driverName ? (
+              moved ? (
+                <span className="inline-flex items-center gap-1">
+                  {item.collectedByName} <ArrowRight className="size-3 text-ink-400" /> {item.driverName}
+                </span>
+              ) : (
+                item.driverName
+              )
+            ) : (
+              <span className="text-ink-400">Not assigned yet</span>
+            )
+          }
+        />
+        {item.handovers.length > 1 ? (
+          <Line
+            k="Handovers"
+            v={item.handovers.map((h) => `${h.from ?? "—"} → ${h.to ?? "—"}`).join(", ")}
+          />
+        ) : null}
+        {item.note ? <Line k="Driver note" v={<span className="italic">“{item.note}”</span>} /> : null}
+        {item.disputeNote ? (
+          <Line k="Query" v={<span className="italic text-danger-700">“{item.disputeNote}”</span>} />
+        ) : null}
+        <Line k="Order" v={<span className="font-mono text-ink-500">{item.reference}</span>} />
+      </dl>
     </Card>
   );
 }
 
-export function CollectionsBoard({ items }: { items: CollectionView[] }) {
-  const inCar = items.filter((i) => i.state === "with_driver");
-  const waiting = items.filter((i) => i.state === "waiting");
-  const disputed = items.filter((i) => i.state === "disputed");
-  const settled = items.filter((i) => i.state === "accepted");
+export function CollectionsBoard({ items }: { items: BoardItem[] }) {
+  // An absent parameter reads as empty on the client, so the default lives
+  // here rather than in the hook's server fallback — passing "all" as that
+  // fallback only works until hydration, and then every card disappears.
+  const kind = useUrlParam("kind", "") || "all";
+  const driver = useUrlParam("driver", "") || "all";
+  // The default is not worth a query string: clear it instead of writing it.
+  const setFilter = (key: string, v: string) => setUrlParam(key, v === "all" ? "" : v);
 
-  if (!items.length) {
-    return (
-      <EmptyState
-        title="Nothing outstanding"
-        description="Cash and prescriptions collected at the door show up here until the pharmacy has them back."
-      />
-    );
-  }
+  // Either name matches: filtering by a driver should find what they took
+  // at the door as well as what they are carrying for somebody else.
+  const drivers = [...new Map(
+    items.flatMap((i) => [
+      i.driverId && i.driverName ? ([i.driverId, i.driverName] as const) : null,
+      i.collectedById && i.collectedByName ? ([i.collectedById, i.collectedByName] as const) : null,
+    ].filter(Boolean) as (readonly [string, string])[]),
+  )].sort((a, b) => a[1].localeCompare(b[1]));
+
+  const shown = items.filter(
+    (i) =>
+      (kind === "all" || i.kind === kind) &&
+      (driver === "all" || i.driverId === driver || i.collectedById === driver),
+  );
 
   return (
     <div className="space-y-3">
-      <Group
-        title="In the car"
-        hint="Collected at a door and not yet handed back."
-        tone="warning"
-        icon={Banknote}
-        items={inCar}
-      />
-      <Group
-        title="With the pharmacy"
-        hint="Handed back and waiting for the counter to confirm. Accepted on its own after three days."
-        tone="brand"
-        icon={Clock}
-        items={waiting}
-      />
-      <Group
-        title="Queried"
-        hint="The pharmacy disagrees. An admin settles these — they do not clear on their own."
-        tone="danger"
-        icon={TriangleAlert}
-        items={disputed}
-      />
-      <Group
-        title="Settled"
-        hint="Confirmed by the counter, or accepted after three days with no objection."
-        tone="neutral"
-        icon={Check}
-        items={settled}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip on={kind === "all"} onClick={() => setFilter("kind", "all")}>
+          All {items.length}
+        </Chip>
+        <Chip on={kind === "cash"} onClick={() => setFilter("kind", "cash")}>
+          Cash {items.filter((i) => i.kind === "cash").length}
+        </Chip>
+        <Chip on={kind === "prescription"} onClick={() => setFilter("kind", "prescription")}>
+          Prescriptions {items.filter((i) => i.kind === "prescription").length}
+        </Chip>
+        {drivers.length > 0 ? (
+          <select
+            value={driver}
+            onChange={(e) => setFilter("driver", e.target.value)}
+            className="ml-auto rounded-lg border border-ink-200 bg-white px-2 py-1 text-xs text-ink-700"
+            aria-label="Filter by driver"
+          >
+            <option value="all">All drivers</option>
+            {drivers.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </div>
+
+      {shown.length === 0 ? (
+        <EmptyState
+          title={items.length === 0 ? "Nothing to collect" : "Nothing matches that filter"}
+          description={
+            items.length === 0
+              ? "Cash and prescriptions a pharmacy asks for show up here from the moment the order is raised."
+              : "Try another driver, or clear the filter."
+          }
+        />
+      ) : (
+        shown.map((i) => <Item key={i.id} item={i} />)
+      )}
     </div>
   );
 }
