@@ -12,6 +12,6 @@ export const dynamic = "force-dynamic";
  */
 export default async function CollectionsPage() {
   await requireManager();
-  const items = await collectionBoard();
-  return <CollectionsBoard items={items} />;
+  const { items, readAt } = await collectionBoard();
+  return <CollectionsBoard items={items} readAt={readAt} />;
 }

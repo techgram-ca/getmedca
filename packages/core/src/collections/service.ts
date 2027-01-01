@@ -183,18 +183,6 @@ export async function collectionsForDriver(driverId: string, ctx: Ctx = {}): Pro
   return ((data ?? []) as unknown as Joined[]).map((r) => toView(r, now));
 }
 
-/** Everything one pharmacy is owed or has been given, newest first. */
-export async function collectionsForPharmacy(pharmacyId: string, ctx: Ctx = {}): Promise<CollectionView[]> {
-  const db = dbOf(ctx);
-  const { data } = await db
-    .from("collections")
-    .select(SELECT)
-    .eq("pharmacy_id", pharmacyId)
-    .order("collected_at", { ascending: false })
-    .limit(500);
-  const now = new Date();
-  return ((data ?? []) as unknown as Joined[]).map((r) => toView(r, now));
-}
 
 /**
  * The driver walks into the pharmacy and hands over what they are carrying.

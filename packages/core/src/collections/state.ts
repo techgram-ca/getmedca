@@ -80,3 +80,21 @@ export function isOpen(state: CollectionState): boolean {
 export function isOutstanding(state: CollectionState): boolean {
   return state === "with_driver" || state === "waiting" || state === "disputed";
 }
+
+/**
+ * How long is left, in the coarsest units that still mean something.
+ *
+ * "2 days left" is no use to a pharmacy deciding whether to ring someone
+ * this afternoon, and minutes are noise three days out, so the unit
+ * follows the size of what remains. Null once the window has closed.
+ */
+export function timeLeft(deadline: string, now: Date = new Date()): string | null {
+  const ms = new Date(deadline).getTime() - now.getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const mins = Math.floor(ms / 60_000);
+  const hours = Math.floor(mins / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `${days}d ${hours % 24}h`;
+  if (hours > 0) return `${hours}h ${mins % 60}m`;
+  return `${Math.max(1, mins)}m`;
+}

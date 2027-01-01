@@ -1,6 +1,6 @@
 import { requireManager } from "@getmed/core/auth";
 import { businessDay, shiftDay, startOfBusinessDay } from "@getmed/core/format";
-import { dayStats, groupForDispatch } from "@getmed/core/orders/dispatch";
+import { initialDispatchTab, dayStats, groupForDispatch } from "@getmed/core/orders/dispatch";
 import { TaskBoard } from "@/components/task-board";
 import { toStop } from "@/lib/board";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
@@ -107,24 +107,26 @@ export default async function BoardPage({
     (charges ?? []).map((c) => ({ amount: c.amount })),
   );
 
-  // Where a dispatcher opening the app should land: whatever actually needs
-  // them. Parcels with nobody on them first, then the round in progress,
-  // then the day's record. A chosen tab in the URL always wins over this.
-  const fallback: "unassigned" | "assigned" | "completed" =
-    (outstanding ?? []).length > 0
-      ? "unassigned"
-      : (working ?? []).length > 0 || (onRoad ?? []).length > 0
-        ? "assigned"
-        : (finished ?? []).length > 0
-          ? "completed"
-          : "unassigned";
+  // Where a dispatcher opening the app should land. The rule is in core
+  // with its own tests: it has to agree with what each tab will actually
+  // render, and it did not — see initialDispatchTab.
+  const today = businessDay();
+  const fallback = initialDispatchTab(
+    {
+      unassigned: (outstanding ?? []).length,
+      assigned: (working ?? []).length,
+      onRoad: (onRoad ?? []).length,
+      completed: (finished ?? []).length,
+    },
+    selected === today,
+  );
 
   return (
     <TaskBoard
       day={selected}
       stats={stats}
       initialTab={tab === "assigned" || tab === "completed" || tab === "unassigned" ? tab : fallback}
-      today={businessDay()}
+      today={today}
       unassigned={groupForDispatch((outstanding ?? []).map(toStop), "pharmacy")}
       assigned={groupForDispatch((working ?? []).map(toStop), "pharmacy-and-driver")}
       completed={groupForDispatch((finished ?? []).map(toStop), "pharmacy-and-driver")}

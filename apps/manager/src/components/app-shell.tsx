@@ -22,11 +22,14 @@ const TABS = [
 export function AppShell({
   managerName,
   loadedAt,
+  openCollections = 0,
   children,
 }: {
   managerName: string;
   /** When the server last built this page, for the staleness clock. */
   loadedAt: number;
+  /** How many collections are still open, for the badge on the bar. */
+  openCollections?: number;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -111,8 +114,16 @@ export function AppShell({
                   active ? "text-brand-700" : "text-ink-500",
                 )}
               >
-                <span className={cn("rounded-full px-5 py-1", active && "bg-brand-50")}>
+                <span className={cn("relative rounded-full px-5 py-1", active && "bg-brand-50")}>
                   <t.icon className="size-5" />
+                  {/* The count sits on the icon rather than in the label so
+                      that a two-digit number cannot widen the tab and push
+                      the row onto a second line. */}
+                  {t.href === "/collections" && openCollections > 0 ? (
+                    <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-brand-600 px-1 text-[10px] font-semibold leading-4 text-white">
+                      {openCollections > 99 ? "99+" : openCollections}
+                    </span>
+                  ) : null}
                 </span>
                 {t.label}
               </Link>

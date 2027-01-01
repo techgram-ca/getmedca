@@ -1,245 +1,210 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Banknote, Check, Clock, FileText, Phone, TriangleAlert, Truck } from "lucide-react";
-import type { CollectionView } from "@getmed/core/collections";
-import { formatCurrency, formatDate, timeAgo } from "@getmed/core/format";
-import { Badge, Button, EmptyState, Textarea, cn, toast } from "@getmed/ui";
+import { ArrowRight, Banknote, FileText } from "lucide-react";
+// The pure modules, not the barrel: that one can reach a database, and
+// importing it from a client component drags `net` and `tls` into the
+// browser bundle.
+import {
+  BOARD_STATUS_LABELS,
+  BOARD_STATUS_TONES,
+  BOARD_STATUS_WAITING_ON,
+  type BoardItem,
+} from "@getmed/core/collections/card";
+import { timeLeft } from "@getmed/core/collections/state";
+import { formatCurrency, formatDate, statusLabel } from "@getmed/core/format";
+import { Badge, Button, Card, EmptyState, Textarea, cn, toast } from "@getmed/ui";
 import { disputeAction, markReceivedAction } from "@/lib/actions/collections";
-
-const sum = (items: CollectionView[]) =>
-  items.filter((i) => i.kind === "cash").reduce((t, i) => t + (i.amount ?? 0), 0);
+import { useUrlParam, setUrlParam } from "@/lib/url-state";
 
 /**
- * Four questions in the order a pharmacy asks them.
+ * What the driver took on this pharmacy's behalf, and where it is now.
  *
- * Waiting on you comes first because it is the only one with a clock on
- * it. Still with the driver is next, because it is the one that quietly
- * goes wrong — and a pharmacy who already has the money in their hand can
- * say so from here without waiting for the driver's paperwork to catch up.
+ * The same two tabs and the same words dispatch sees, so that a phone call
+ * between the two is about the thing itself rather than about which screen
+ * is right. What differs is that a pharmacy can act: confirm they have it,
+ * or query it.
  */
-export function PharmacyCollections({ items }: { items: CollectionView[] }) {
-  const waiting = items.filter((i) => i.state === "waiting");
-  const withDriver = items.filter((i) => i.state === "with_driver");
-  const missed = items.filter((i) => i.state === "not_collected");
-  const queried = items.filter((i) => i.state === "disputed");
-  // Settled means settled. A query is still open, and filing it here was
-  // the quickest way to make a pharmacy think it had been dealt with.
-  const closed = items.filter((i) => i.state === "accepted" || i.state === "resolved");
 
-  if (items.length === 0) {
-    return (
-      <EmptyState
-        title="Nothing has been collected yet"
-        description="When you ask a driver to bring back cash or an original prescription, it is tracked here until you have it."
-      />
-    );
-  }
-
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <div className="space-y-5">
-      <Group
-        title="Waiting on you"
-        caption="The driver says they handed these over. Confirm or query them — after three days they are taken as confirmed."
-        items={waiting}
-        tone="warning"
-        answerable
-      />
-      <Group
-        title="Still with the driver"
-        caption="Collected at the door and not handed back yet. If you already have it, say so and the driver's copy closes too."
-        items={withDriver}
-        answerable
-      />
-      <Group
-        title="Queried"
-        caption="You said these never reached you. GetMed is looking into each one and will write back here."
-        items={queried}
-        tone="danger"
-      />
-      <Group
-        title="Could not be collected"
-        caption="The driver could not get these at the door. The reason is their own words — the patient is yours to chase."
-        items={missed}
-        tone="danger"
-        count
-      />
-      {/* Grows for ever, so only the recent end of it is on the page. */}
-      <Group title="Settled" caption="Everything already accounted for." items={closed.slice(0, 20)} muted />
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "rounded-full border px-3 py-1 text-xs font-medium transition-soft",
+        on ? "border-brand-600 bg-brand-50 text-brand-700" : "border-ink-200 text-ink-600 hover:bg-ink-50",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Line({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="flex gap-2 text-xs">
+      <dt className="w-20 shrink-0 text-ink-400">{k}</dt>
+      <dd className="min-w-0 flex-1 text-ink-700">{v}</dd>
     </div>
   );
 }
 
-function Group({
-  title,
-  caption,
-  items,
-  tone,
-  answerable,
-  muted,
-  count,
-}: {
-  title: string;
-  caption: string;
-  items: CollectionView[];
-  tone?: "warning" | "danger";
-  answerable?: boolean;
-  muted?: boolean;
-  /** Show how many rather than how much: money that never arrived is not
-   *  money anybody is holding, and a total beside it reads like a debt. */
-  count?: boolean;
-}) {
-  if (items.length === 0) return null;
-  const cash = count ? 0 : sum(items);
-  return (
-    <section className="surface overflow-hidden">
-      <div
-        className={cn(
-          "border-b px-4 py-3",
-          tone === "warning" ? "border-warning-500/30 bg-warning-50/50" : tone === "danger" ? "border-danger-500/30 bg-danger-50/40" : "border-ink-100",
-        )}
-      >
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className={cn("font-semibold", muted ? "text-ink-600" : "text-ink-950")}>{title}</h2>
-          <span className="shrink-0 text-sm font-bold tabular-nums text-ink-700">
-            {cash > 0 ? formatCurrency(cash) : `${items.length}`}
-          </span>
-        </div>
-        <p className="mt-0.5 text-xs text-ink-500">{caption}</p>
-      </div>
-      <ul className="divide-y divide-ink-100">
-        {items.map((i) => (
-          <li key={i.id} className="px-4 py-3">
-            <Item item={i} answerable={answerable} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function Item({ item, answerable }: { item: CollectionView; answerable?: boolean }) {
+function Item({ item, readAt }: { item: BoardItem; readAt: string }) {
   const [pending, start] = useTransition();
   const [querying, setQuerying] = useState(false);
   const [note, setNote] = useState("");
-  const Icon = item.kind === "cash" ? Banknote : FileText;
+  const cash = item.kind === "cash";
+  const moved = item.collectedByName && item.driverName && item.collectedByName !== item.driverName;
+  const left = item.openUntil ? timeLeft(item.openUntil, new Date(readAt)) : null;
+  const waitingOn = BOARD_STATUS_WAITING_ON[item.status];
+  // Only a real collections row can be confirmed or queried; a card for
+  // something nobody has collected yet has no row behind it to act on.
+  const actionable = !item.id.includes(":") && (item.status === "returned" || item.status === "with_driver");
 
-  const confirm = () =>
+  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string) =>
     start(async () => {
-      const r = await markReceivedAction([item.id]);
-      if (!r.ok) toast.error(r.error);
-      else toast.success("Marked as received");
-    });
-
-  const query = () =>
-    start(async () => {
-      const r = await disputeAction(item.id, note);
-      if (!r.ok) toast.error(r.error);
-      else {
-        setQuerying(false);
-        toast.success("Raised with GetMed. They will be in touch.");
-      }
+      const r = await fn();
+      if (r.ok) { toast.success(ok); setQuerying(false); setNote(""); }
+      else toast.error(r.error ?? "Something went wrong");
     });
 
   return (
-    <div>
-      <div className="flex items-start gap-2.5">
-        <Icon className={cn("mt-0.5 size-4 shrink-0", item.kind === "cash" ? "text-green-700" : "text-ink-400")} />
-        <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-950">
-            <span>{item.kind === "cash" ? formatCurrency(item.amount ?? 0) : "Original prescription"}</span>
-            <StateTag item={item} />
-          </p>
-          <p className="mt-0.5 text-xs text-ink-500">
-            {item.patientName} · {item.reference} · collected {timeAgo(item.collectedAt)}
-          </p>
-          {/* Named, with a number: a pharmacy chasing this rings the driver,
-              not us. */}
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-ink-600">
-            <span className="flex items-center gap-1">
-              <Truck className="size-3" /> {item.driverName ?? "Driver"}
-            </span>
-            {/* Two drivers, when one handed it to another. The pharmacy is
-                owed both names: one took it at the door, the other is the
-                one walking in with it. */}
-            {item.heldBy !== item.driverId && item.state !== "accepted" && item.state !== "resolved" ? (
-              <span className="text-ink-500">now with {item.heldByName ?? "another driver"}</span>
-            ) : null}
-            {item.driverPhone ? (
-              <a href={`tel:${item.driverPhone}`} className="flex items-center gap-1 text-brand-700">
-                <Phone className="size-3" /> {item.driverPhone}
-              </a>
-            ) : null}
-          </p>
-          {item.state === "not_collected" && item.note ? (
-            <p className="mt-1 text-xs italic text-ink-600">&ldquo;{item.note}&rdquo;</p>
-          ) : null}
-          {item.state === "disputed" ? (
-            <p className="mt-1 text-xs font-medium text-red-700">
-              Queried{item.disputeNote ? `: ${item.disputeNote}` : ""} — GetMed is looking into it.
-            </p>
-          ) : null}
-          {item.state === "resolved" ? (
-            <p className="mt-1 text-xs text-ink-600">Settled: {item.resolution}</p>
-          ) : null}
-          {item.state === "accepted" && item.returnSubmittedAt ? (
-            <p className="mt-1 text-xs text-ink-500">Handed back {formatDate(item.returnSubmittedAt)}</p>
-          ) : null}
+    <Card className="p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+          {cash ? <Banknote className="size-4 text-ink-400" /> : <FileText className="size-4 text-ink-400" />}
+          {cash ? formatCurrency(item.amount ?? 0) : "Prescription"}
+        </h3>
+        <div className="text-right">
+          <Badge tone={BOARD_STATUS_TONES[item.status]}>
+            {item.status === "with_driver" && item.driverName
+              ? `With ${item.driverName}`
+              : BOARD_STATUS_LABELS[item.status]}
+          </Badge>
+          {left && waitingOn ? <p className="mt-1 text-[11px] text-ink-500">{left} {waitingOn}</p> : null}
         </div>
       </div>
 
-      {answerable ? (
+      <dl className="mt-3 space-y-1">
+        <Line k="Patient" v={item.patientName} />
+        <Line k="Address" v={item.address} />
+        <Line
+          k="Order"
+          v={
+            <span className="inline-flex flex-wrap items-center gap-x-2">
+              <span className="font-mono text-ink-500">{item.reference}</span>
+              {/* The order's own status already says "Delivered" or
+                  "Delivery failed", so the trip only adds its time. */}
+              <span className={item.deliveryOutcome === "failed" ? "text-danger-600" : undefined}>
+                · {statusLabel(item.orderStatus)}
+                {item.deliveryAt
+                  ? ` ${formatDate(item.deliveryAt, { dateStyle: "medium", timeStyle: "short" })}`
+                  : ""}
+              </span>
+            </span>
+          }
+        />
+        <Line k="Requested" v={formatDate(item.requestedAt, { dateStyle: "medium", timeStyle: "short" })} />
+        <Line
+          k={moved ? "Carrying" : "Driver"}
+          v={
+            item.driverName ? (
+              moved ? (
+                <span className="inline-flex items-center gap-1">
+                  {item.collectedByName} <ArrowRight className="size-3 text-ink-400" /> {item.driverName}
+                </span>
+              ) : item.driverName
+            ) : <span className="text-ink-400">Not assigned yet</span>
+          }
+        />
+        {item.settledAt ? (
+          <Line k="Settled" v={formatDate(item.settledAt, { dateStyle: "medium", timeStyle: "short" })} />
+        ) : null}
+      </dl>
+
+      {item.note ? (
+        <p className="mt-3 rounded-lg bg-ink-50 p-2.5 text-xs italic text-ink-700">“{item.note}”</p>
+      ) : null}
+      {item.disputeNote ? (
+        <p className="mt-2 rounded-lg bg-danger-50 p-2.5 text-xs italic text-danger-700">“{item.disputeNote}”</p>
+      ) : null}
+
+      {actionable ? (
         querying ? (
-          <div className="mt-2 pl-6">
-            <Textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={2}
-              placeholder="What is wrong? The driver and GetMed will both see this."
-            />
-            <div className="mt-2 flex gap-2">
-              <Button size="sm" variant="danger" onClick={query} disabled={pending}>
-                Send to GetMed
+          <div className="mt-3 space-y-2">
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2}
+              placeholder="What is wrong with it?" maxLength={300} />
+            <div className="flex gap-2">
+              <Button size="sm" variant="danger" loading={pending} disabled={!note.trim()}
+                onClick={() => run(() => disputeAction(item.id, note.trim()), "Query raised")}>
+                Raise query
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setQuerying(false)} disabled={pending}>
-                Cancel
-              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setQuerying(false)} disabled={pending}>Cancel</Button>
             </div>
           </div>
         ) : (
-          <div className="mt-2 flex gap-2 pl-6">
-            <Button size="sm" onClick={confirm} disabled={pending}>
-              <Check /> I have this
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" loading={pending}
+              onClick={() => run(() => markReceivedAction([item.id]), "Marked as received")}>
+              We have it
             </Button>
-            {item.state === "waiting" ? (
-              <Button size="sm" variant="outline" onClick={() => setQuerying(true)} disabled={pending}>
-                I do not
-              </Button>
-            ) : null}
+            <Button size="sm" variant="ghost" onClick={() => setQuerying(true)} disabled={pending}>Query</Button>
           </div>
         )
       ) : null}
-    </div>
+    </Card>
   );
 }
 
-function StateTag({ item }: { item: CollectionView }) {
-  if (item.state === "waiting") {
-    return (
-      <Badge tone="warning">
-        <Clock className="size-3" /> {item.daysLeft} {item.daysLeft === 1 ? "day" : "days"} to answer
-      </Badge>
-    );
-  }
-  if (item.state === "with_driver") return <Badge tone="neutral">With the driver</Badge>;
-  if (item.state === "accepted") return <Badge tone="success">You have this</Badge>;
-  if (item.state === "disputed") {
-    return (
-      <Badge tone="danger">
-        <TriangleAlert className="size-3" /> Queried
-      </Badge>
-    );
-  }
-  if (item.state === "resolved") return <Badge tone="neutral">Settled</Badge>;
-  return <Badge tone="danger">Not collected</Badge>;
+export function PharmacyCollections({ items, readAt }: { items: BoardItem[]; readAt: string }) {
+  const tab = useUrlParam("tab", "") || "open";
+  const kind = useUrlParam("kind", "") || "all";
+  const setFilter = (key: string, v: string) => setUrlParam(key, v === "all" ? "" : v);
+
+  const matchesTab = (i: BoardItem, t: string) => (t === "open" ? i.settledAt === null : i.settledAt !== null);
+  const pool = items.filter((i) => matchesTab(i, tab));
+  const shown = pool.filter((i) => kind === "all" || i.kind === kind);
+
+  return (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="Collections" className="flex border-b border-ink-200">
+        {(["open", "settled"] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t}
+            onClick={() => setUrlParam("tab", t === "open" ? "" : t)}
+            className={cn(
+              "-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize transition-soft",
+              tab === t ? "border-brand-600 text-brand-700" : "border-transparent text-ink-500 hover:text-ink-700",
+            )}>
+            {t} {items.filter((i) => matchesTab(i, t)).length}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip on={kind === "all"} onClick={() => setFilter("kind", "all")}>All {pool.length}</Chip>
+        <Chip on={kind === "cash"} onClick={() => setFilter("kind", "cash")}>
+          Cash {pool.filter((i) => i.kind === "cash").length}
+        </Chip>
+        <Chip on={kind === "prescription"} onClick={() => setFilter("kind", "prescription")}>
+          Prescriptions {pool.filter((i) => i.kind === "prescription").length}
+        </Chip>
+      </div>
+
+      {shown.length === 0 ? (
+        <EmptyState
+          title={pool.length === 0 ? (tab === "open" ? "Nothing outstanding" : "Nothing settled yet") : "Nothing matches that filter"}
+          description={
+            pool.length === 0
+              ? tab === "open"
+                ? "Cash and prescriptions you ask a driver to bring back show up here from the moment you raise the order."
+                : "Collections move here once you confirm them, or three days after the driver hands them back."
+              : "Try the other filter."
+          }
+        />
+      ) : (
+        shown.map((i) => <Item key={i.id} item={i} readAt={readAt} />)
+      )}
+    </div>
+  );
 }
