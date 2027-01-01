@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { CollectionHandoverSummary, CollectionView } from "@getmed/core/collections";
+import { isOutstanding } from "@getmed/core/collections/state";
 import { formatCurrency, timeAgo } from "@getmed/core/format";
 import { Badge, Button, Dialog, DialogContent, EmptyState, Textarea, cn, toast } from "@getmed/ui";
 import {
@@ -47,6 +48,7 @@ export function CollectionsView({
   incoming,
   outgoing,
   drivers,
+  tabFilter,
   pharmacyFilter,
   kindFilter,
 }: {
@@ -54,9 +56,13 @@ export function CollectionsView({
   incoming: CollectionHandoverSummary[];
   outgoing: CollectionHandoverSummary[];
   drivers: { id: string; name: string }[];
+  tabFilter: string;
   pharmacyFilter: string;
   kindFilter: string;
 }) {
+  // A default passed as the server value vanishes at hydration, because the
+  // client reads an absent param as "". It has to be applied to the result.
+  const tab = useUrlParam("tab", tabFilter) || "open";
   const pharmacy = useUrlParam("pharmacy", pharmacyFilter);
   const kind = useUrlParam("kind", kindFilter);
 
@@ -68,7 +74,6 @@ export function CollectionsView({
     [outgoing],
   );
 
-  const holding = items.filter((i) => i.state === "with_driver" && !offered.has(i.id));
   const counters = useMemo(() => {
     const seen = new Map<string, string>();
     for (const i of items) if (!seen.has(i.pharmacyId)) seen.set(i.pharmacyId, i.pharmacyName);
@@ -78,106 +83,169 @@ export function CollectionsView({
   const matches = (i: CollectionView) =>
     (!pharmacy || i.pharmacyId === pharmacy) && (!kind || i.kind === kind);
 
-  const shown = holding.filter(matches);
-  const settled = items.filter((i) => i.state !== "with_driver" && i.state !== "not_collected").filter(matches);
-  const missed = items.filter((i) => i.state === "not_collected").filter(matches);
+  // Open and settled mean here what they mean on the dispatcher's board and
+  // the pharmacy's: open is anything a pharmacy saying yes or no to would
+  // still change. `isOutstanding` is that rule, and it lives in core so the
+  // three screens cannot drift apart. Something never collected is nobody's
+  // to return, so it settles the moment it is recorded.
+  const open = items.filter((i) => isOutstanding(i.state));
+  const done = items.filter((i) => !isOutstanding(i.state));
+  const openCount = open.filter(matches).length;
+  const doneCount = done.filter(matches).length;
+
+  const onOpen = tab === "open";
+  const holding = open.filter((i) => i.state === "with_driver" && !offered.has(i.id)).filter(matches);
+  const waiting = open.filter((i) => i.state === "waiting").filter(matches);
+  const queried = open.filter((i) => i.state === "disputed").filter(matches);
+  const accepted = done.filter((i) => i.state !== "not_collected").filter(matches);
+  const missed = done.filter((i) => i.state === "not_collected").filter(matches);
 
   const groups = new Map<string, CollectionView[]>();
-  for (const i of shown) groups.set(i.pharmacyId, [...(groups.get(i.pharmacyId) ?? []), i]);
+  for (const i of holding) groups.set(i.pharmacyId, [...(groups.get(i.pharmacyId) ?? []), i]);
 
   const filtering = !!pharmacy || !!kind;
+  const nothing = onOpen
+    ? groups.size === 0 && waiting.length === 0 && queried.length === 0
+    : accepted.length === 0 && missed.length === 0;
 
   return (
     <div className="space-y-4">
+      {/* Handovers sit above the tabs: somebody is waiting on an answer,
+          and it must not be hidden behind a tab this driver is not on. */}
       {incoming.map((h) => (
         <Incoming key={h.id} handover={h} />
       ))}
 
-      {holding.length > 0 ? (
+      <div role="tablist" aria-label="Collections" className="flex gap-1 rounded-xl bg-ink-100 p-1">
+        {([["open", "Open", openCount], ["settled", "Settled", doneCount]] as const).map(([id, label, n]) => (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            aria-selected={tab === id}
+            onClick={() => setUrlParam("tab", id === "open" ? "" : id)}
+            className={cn(
+              "flex-1 rounded-lg px-3 py-1.5 text-sm font-medium",
+              tab === id ? "bg-white text-ink-950 shadow-sm" : "text-ink-600",
+            )}
+          >
+            {label} {n}
+          </button>
+        ))}
+      </div>
+
+      {onOpen && holding.length > 0 ? (
         <p className="flex items-start gap-2 rounded-xl border border-warning-500/40 bg-warning-50 px-3 py-2.5 text-sm font-medium text-amber-900">
           <Banknote className="mt-0.5 size-4 shrink-0" />
           <span>
-            You are carrying {carrying(holding)} for {groups.size || counters.length}{" "}
-            {(groups.size || counters.length) === 1 ? "pharmacy" : "pharmacies"}.
+            You are carrying {carrying(holding)} for {groups.size}{" "}
+            {groups.size === 1 ? "pharmacy" : "pharmacies"}.
           </span>
         </p>
       ) : null}
 
-      {/* Filters earn their place the moment a driver is standing at one
-          till with four counters' money in the car. */}
-      {counters.length > 1 || items.length > 4 ? (
-        <div className="flex flex-wrap gap-1.5">
-          <Chip on={!pharmacy && !kind} onClick={() => { setUrlParam("pharmacy", ""); setUrlParam("kind", ""); }}>
-            All
-          </Chip>
-          {counters.map(([id, name]) => (
-            <Chip key={id} on={pharmacy === id} onClick={() => setUrlParam("pharmacy", pharmacy === id ? "" : id)}>
-              {name}
-            </Chip>
-          ))}
-          <Chip on={kind === "cash"} onClick={() => setUrlParam("kind", kind === "cash" ? "" : "cash")}>
-            <Banknote className="size-3" /> Cash
-          </Chip>
-          <Chip
-            on={kind === "prescription"}
-            onClick={() => setUrlParam("kind", kind === "prescription" ? "" : "prescription")}
-          >
-            <FileText className="size-3" /> Prescriptions
-          </Chip>
-        </div>
-      ) : null}
+      {/* Cash and prescriptions always, because a driver standing at a till
+          wants one or the other. The counters only once there are several. */}
+      <div className="flex flex-wrap gap-1.5">
+        <Chip on={!pharmacy && !kind} onClick={() => { setUrlParam("pharmacy", ""); setUrlParam("kind", ""); }}>
+          All
+        </Chip>
+        <Chip on={kind === "cash"} onClick={() => setUrlParam("kind", kind === "cash" ? "" : "cash")}>
+          <Banknote className="size-3" /> Cash
+        </Chip>
+        <Chip
+          on={kind === "prescription"}
+          onClick={() => setUrlParam("kind", kind === "prescription" ? "" : "prescription")}
+        >
+          <FileText className="size-3" /> Prescriptions
+        </Chip>
+        {counters.length > 1
+          ? counters.map(([id, name]) => (
+              <Chip key={id} on={pharmacy === id} onClick={() => setUrlParam("pharmacy", pharmacy === id ? "" : id)}>
+                {name}
+              </Chip>
+            ))
+          : null}
+      </div>
 
-      {outgoing.map((h) => (
-        <Outgoing key={h.id} handover={h} />
-      ))}
+      {onOpen ? outgoing.map((h) => <Outgoing key={h.id} handover={h} />) : null}
 
-      {groups.size === 0 && settled.length === 0 && missed.length === 0 ? (
+      {nothing ? (
         <EmptyState
-          title={filtering ? "Nothing matches that" : "Nothing to bring back"}
+          title={filtering ? "Nothing matches that" : onOpen ? "Nothing to bring back" : "Nothing settled yet"}
           description={
             filtering
-              ? "Clear the filters to see everything you are carrying."
-              : "Cash and prescriptions you collect at a door show up here until the pharmacy has them."
+              ? "Clear the filters to see everything."
+              : onOpen
+                ? "Cash and prescriptions you collect at a door show up here until the pharmacy has them."
+                : "Once a pharmacy confirms what you handed back, it moves here."
           }
         />
       ) : null}
 
-      {[...groups.entries()].map(([pharmacyId, group]) => (
-        <Counter key={pharmacyId} pharmacyId={pharmacyId} items={group} drivers={drivers} />
-      ))}
+      {onOpen ? (
+        <>
+          {[...groups.entries()].map(([pharmacyId, group]) => (
+            <Counter key={pharmacyId} pharmacyId={pharmacyId} items={group} drivers={drivers} />
+          ))}
 
-      {missed.length > 0 ? (
-        <section className="surface overflow-hidden">
-          <h2 className="border-b border-ink-100 px-4 py-3 text-sm font-semibold text-ink-950">Could not collect</h2>
-          <ul className="divide-y divide-ink-100">
-            {missed.map((i) => (
-              <li key={i.id} className="px-4 py-3">
-                <Row item={i} />
-                {i.note ? <p className="mt-1 pl-6 text-xs italic text-ink-500">{i.note}</p> : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+          {waiting.length > 0 ? (
+            <Section title="Handed back, waiting on the pharmacy">
+              {waiting.map((i) => (
+                <li key={i.id} className="px-4 py-3">
+                  <Row item={i} showPharmacy />
+                </li>
+              ))}
+            </Section>
+          ) : null}
 
-      {settled.length > 0 ? (
-        <section className="surface overflow-hidden">
-          <h2 className="border-b border-ink-100 px-4 py-3 text-sm font-semibold text-ink-950">Handed back</h2>
-          <ul className="divide-y divide-ink-100">
-            {settled.slice(0, 30).map((i) => (
-              <li key={i.id} className="px-4 py-3">
-                <Row item={i} showPharmacy />
-                {i.state === "disputed" ? (
+          {queried.length > 0 ? (
+            <Section title="Queried">
+              {queried.map((i) => (
+                <li key={i.id} className="px-4 py-3">
+                  <Row item={i} showPharmacy />
                   <p className="mt-1 pl-6 text-xs font-medium text-red-700">
                     {i.pharmacyName} says they did not get this{i.disputeNote ? `: ${i.disputeNote}` : ""}
                   </p>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+                </li>
+              ))}
+            </Section>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {accepted.length > 0 ? (
+            <Section title="With the pharmacy">
+              {accepted.slice(0, 50).map((i) => (
+                <li key={i.id} className="px-4 py-3">
+                  <Row item={i} showPharmacy />
+                </li>
+              ))}
+            </Section>
+          ) : null}
+
+          {missed.length > 0 ? (
+            <Section title="Could not collect">
+              {missed.map((i) => (
+                <li key={i.id} className="px-4 py-3">
+                  <Row item={i} showPharmacy />
+                  {i.note ? <p className="mt-1 pl-6 text-xs italic text-ink-500">{i.note}</p> : null}
+                </li>
+              ))}
+            </Section>
+          ) : null}
+        </>
+      )}
     </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="surface overflow-hidden">
+      <h2 className="border-b border-ink-100 px-4 py-3 text-sm font-semibold text-ink-950">{title}</h2>
+      <ul className="divide-y divide-ink-100">{children}</ul>
+    </section>
   );
 }
 
@@ -248,7 +316,7 @@ function Counter({
             something gets missed. */}
         <Button className="w-full" onClick={send} disabled={pending || done}>
           {done ? <Check /> : null}
-          {done ? "Handed back" : pending ? "Sending…" : `Hand back to ${items[0]?.pharmacyName}`}
+          {done ? "Handed back" : pending ? "Sending…" : "Hand back to pharmacy"}
         </Button>
         {/* Spelled out rather than an icon beside it: a driver who cannot
             find this drives another counter's money home. */}
