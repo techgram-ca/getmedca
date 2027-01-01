@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useTransition } from "react";
-import { ClipboardList, Map, Settings, Truck } from "lucide-react";
+import { Banknote, ClipboardList, Map, Settings, Truck } from "lucide-react";
 import { NavProgress, PullToRefresh, RefreshButton, cn } from "@getmed/ui";
 
 const TABS = [
   { href: "/", label: "Tasks", icon: ClipboardList },
   { href: "/map", label: "Map", icon: Map },
   { href: "/drivers", label: "Drivers", icon: Truck },
+  { href: "/collections", label: "Collections", icon: Banknote },
 ];
 
 /**

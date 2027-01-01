@@ -384,6 +384,27 @@ export async function openDisputes(ctx: Ctx = {}): Promise<CollectionView[]> {
   return ((data ?? []) as unknown as Joined[]).map((r) => toView(r, now));
 }
 
+/**
+ * Every collection still in play, for dispatch to read and nothing more.
+ *
+ * Dispatch settles none of this — a driver hands back, a pharmacy confirms,
+ * an admin resolves a query — but it is the desk that gets asked where a
+ * payment got to, so it needs the whole board rather than a total. Resolved
+ * rows are left out: they are history, and the list is the live position.
+ */
+export async function openCollections(ctx: Ctx = {}): Promise<CollectionView[]> {
+  const db = dbOf(ctx);
+  const { data } = await db
+    .from("collections")
+    .select(SELECT)
+    .eq("collected", true)
+    .is("resolved_at", null)
+    .order("collected_at", { ascending: false })
+    .limit(1000);
+  const now = new Date();
+  return ((data ?? []) as unknown as Joined[]).map((r) => toView(r, now));
+}
+
 export function assertPharmacyOwns(row: { pharmacy_id: string }, pharmacyId: string): void {
   if (row.pharmacy_id !== pharmacyId) throw new ForbiddenError("That collection is not yours");
 }
