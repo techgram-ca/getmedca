@@ -327,47 +327,51 @@ function Counter({
         {items.map((i) => (
           <li key={i.id} className="px-4 py-3">
             <Row item={i} />
-            <div className="mt-2 flex gap-1.5">
-              <Button
-                size="sm"
-                variant={many ? "outline" : "primary"}
-                className="flex-1"
-                disabled={pending}
-                onClick={() => send([i], i.id)}
-              >
-                {busy === i.id ? "Sending…" : "Hand back"}
-              </Button>
-              {drivers.length > 0 ? (
-                <Button size="sm" variant="ghost" disabled={pending} onClick={() => setOffer([i])}>
-                  <ArrowLeftRight /> Another driver
+            {/* Only where there is a choice to make. One thing in the card
+                means the button below it already does this, and two ways to
+                do the same thing is a thing to read rather than a thing to
+                use. */}
+            {many ? (
+              <div className="mt-2 flex gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="flex-1"
+                  disabled={pending}
+                  onClick={() => send([i], i.id)}
+                >
+                  {busy === i.id ? "Sending…" : "Hand back"}
                 </Button>
-              ) : null}
-            </div>
+                {drivers.length > 0 ? (
+                  <Button size="sm" variant="ghost" disabled={pending} onClick={() => setOffer([i])}>
+                    <ArrowLeftRight /> Another driver
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>
-      {/* Only once there is more than one: "Hand back all 1" below a row
-          that already says Hand back is a second way to do the same thing. */}
-      {many ? (
-        <div className="border-t border-ink-100 p-3">
-          <Button className="w-full" disabled={pending} onClick={() => send(items, "all")}>
-            {busy === "all" ? "Sending…" : `Hand back all ${items.length}`}
+      {/* Always the main action, whether it covers one thing or four. */}
+      <div className="border-t border-ink-100 p-3">
+        <Button className="w-full" disabled={pending} onClick={() => send(items, "all")}>
+          {busy === "all" ? "Sending…" : many ? `Hand back all ${items.length}` : "Hand back to pharmacy"}
+        </Button>
+        {/* Spelled out rather than an icon beside it: a driver who cannot
+            find this drives another counter's money home. */}
+        {drivers.length > 0 ? (
+          <Button
+            className="mt-1.5 w-full"
+            variant="ghost"
+            size="sm"
+            disabled={pending}
+            onClick={() => setOffer(items)}
+          >
+            <ArrowLeftRight />{" "}
+            {many ? `Hand all ${items.length} to another driver` : "Hand it to another driver"}
           </Button>
-          {/* Spelled out rather than an icon beside it: a driver who cannot
-              find this drives another counter's money home. */}
-          {drivers.length > 0 ? (
-            <Button
-              className="mt-1.5 w-full"
-              variant="ghost"
-              size="sm"
-              disabled={pending}
-              onClick={() => setOffer(items)}
-            >
-              <ArrowLeftRight /> Hand all {items.length} to another driver
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {/* Keyed on what is being offered, so the dialog starts from the row
           that opened it rather than from whatever opened it last. */}
       {offer ? (
