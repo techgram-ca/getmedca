@@ -32,3 +32,58 @@ test("an outcome always wins over the delivery timestamp", () => {
   // A row exists, so the question was answered whatever the order says.
   assert.equal(boardStatus("with_driver", null), "with_driver");
 });
+
+// ---------------------------------------------------------------------
+// When a collection stopped being open
+// ---------------------------------------------------------------------
+
+import { settledAt } from "./board.ts";
+
+const open = { resolvedAt: null, receivedAt: null, returnSubmittedAt: null };
+
+test("still with the driver has no settlement date", () => {
+  assert.equal(settledAt(open), null);
+});
+
+test("handed back but still inside the three days is not settled", () => {
+  const submitted = "2026-12-30T17:00:00.000Z";
+  assert.equal(settledAt({ ...open, returnSubmittedAt: submitted }, new Date("2026-12-31T17:00:00Z")), null);
+});
+
+test("nobody objected for three days, so the clock settles it", () => {
+  // No timestamp exists for this anywhere: it has to be derived, the same
+  // way the status is, or the Settled tab cannot date it.
+  const submitted = "2026-12-30T17:00:00.000Z";
+  assert.equal(
+    settledAt({ ...open, returnSubmittedAt: submitted }, new Date("2027-01-03T09:00:00Z")),
+    "2027-01-02T17:00:00.000Z",
+  );
+});
+
+test("a pharmacy confirming beats the clock", () => {
+  assert.equal(
+    settledAt(
+      { resolvedAt: null, receivedAt: "2026-12-31T10:00:00.000Z", returnSubmittedAt: "2026-12-30T17:00:00.000Z" },
+      new Date("2027-01-05T00:00:00Z"),
+    ),
+    "2026-12-31T10:00:00.000Z",
+  );
+});
+
+test("an admin settling a query beats everything", () => {
+  assert.equal(
+    settledAt(
+      { resolvedAt: "2027-01-04T12:00:00.000Z", receivedAt: "2026-12-31T10:00:00.000Z", returnSubmittedAt: "2026-12-30T17:00:00.000Z" },
+      new Date("2027-01-05T00:00:00Z"),
+    ),
+    "2027-01-04T12:00:00.000Z",
+  );
+});
+
+test("the settlement date does not drift as time passes", () => {
+  // It is the moment the three days ran out, not the moment somebody looked.
+  const submitted = "2026-12-30T17:00:00.000Z";
+  const a = settledAt({ ...open, returnSubmittedAt: submitted }, new Date("2027-01-03T09:00:00Z"));
+  const b = settledAt({ ...open, returnSubmittedAt: submitted }, new Date("2027-06-01T09:00:00Z"));
+  assert.equal(a, b);
+});

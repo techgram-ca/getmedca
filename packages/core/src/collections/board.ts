@@ -2,7 +2,7 @@ import type { ServiceClient } from "@getmed/db/service";
 import { createServiceClient } from "@getmed/db/service";
 import type { CollectionKind } from "@getmed/db/types";
 import { owesCash } from "../orders/collection";
-import { collectionState, daysToAnswer, type CollectionState } from "./state";
+import { autoAcceptsAt, collectionState, daysToAnswer, type CollectionState } from "./state";
 
 type Ctx = { db?: ServiceClient };
 const dbOf = (ctx: Ctx) => ctx.db ?? createServiceClient();
@@ -49,6 +49,30 @@ export function boardStatus(
   return outcome;
 }
 
+/**
+ * When a collection stopped being anyone's problem.
+ *
+ * Three different things end one, and only two of them leave a timestamp.
+ * A pharmacy confirming writes received_at; an admin settling a query
+ * writes resolved_at; and an item nobody objected to for three days is
+ * accepted by the clock alone, which writes nothing at all — so its date
+ * has to be worked out the same way the status is.
+ *
+ * Null while the thing is still open, which is what the Open tab keys on.
+ */
+export function settledAt(
+  r: { resolvedAt: string | null; receivedAt: string | null; returnSubmittedAt: string | null },
+  now: Date = new Date(),
+): string | null {
+  if (r.resolvedAt) return r.resolvedAt;
+  if (r.receivedAt) return r.receivedAt;
+  if (r.returnSubmittedAt) {
+    const auto = autoAcceptsAt(r.returnSubmittedAt);
+    if (now.getTime() >= auto.getTime()) return auto.toISOString();
+  }
+  return null;
+}
+
 export type HandoverStep = { from: string | null; to: string | null; at: string };
 
 export type BoardItem = {
@@ -78,6 +102,8 @@ export type BoardItem = {
   disputeNote: string | null;
   /** Days the pharmacy has left to answer. Only meaningful while waiting. */
   daysLeft: number;
+  /** When it stopped being open. Null while it still is. */
+  settledAt: string | null;
   handovers: HandoverStep[];
 };
 
@@ -169,6 +195,13 @@ export async function collectionBoard(ctx: Ctx = {}): Promise<BoardItem[]> {
         requestedAt: o.created_at,
         deliveredAt: o.delivered_at,
         disputeNote: r?.dispute_note ?? null,
+        settledAt: r
+          ? settledAt({
+              resolvedAt: r.resolved_at,
+              receivedAt: r.received_at,
+              returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
+            })
+          : null,
         handovers: r ? (handovers.get(r.id) ?? []) : [],
       };
 

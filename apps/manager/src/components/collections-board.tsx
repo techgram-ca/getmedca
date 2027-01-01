@@ -2,7 +2,7 @@
 
 import { Badge, Card, EmptyState, cn } from "@getmed/ui";
 import { Banknote, FileText, ArrowRight } from "lucide-react";
-import { formatCurrency, formatDate } from "@getmed/core/format";
+import { businessDay, formatCurrency, formatDate } from "@getmed/core/format";
 import type { BoardItem, BoardStatus } from "@getmed/core/collections";
 import { useUrlParam, setUrlParam } from "@/lib/url-state";
 
@@ -87,6 +87,9 @@ function Item({ item }: { item: BoardItem }) {
         {item.deliveredAt ? (
           <Line k="Delivered" v={formatDate(item.deliveredAt, { dateStyle: "medium", timeStyle: "short" })} />
         ) : null}
+        {item.settledAt ? (
+          <Line k="Settled" v={formatDate(item.settledAt, { dateStyle: "medium", timeStyle: "short" })} />
+        ) : null}
         <Line
           k={moved ? "Carrying" : "Driver"}
           v={
@@ -119,25 +122,48 @@ function Item({ item }: { item: BoardItem }) {
   );
 }
 
+/** The day, in Toronto, that a date input wants. */
+const dayInput = (d: Date) => businessDay(d);
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+
 export function CollectionsBoard({ items }: { items: BoardItem[] }) {
   // An absent parameter reads as empty on the client, so the default lives
   // here rather than in the hook's server fallback — passing "all" as that
   // fallback only works until hydration, and then every card disappears.
+  const tab = useUrlParam("tab", "") || "open";
   const kind = useUrlParam("kind", "") || "all";
   const driver = useUrlParam("driver", "") || "all";
+  // Read once at the top: whether a date was actually chosen decides both
+  // the window and whether the reset is worth offering, and a hook cannot
+  // be called inside the branch that needs the answer.
+  const rawFrom = useUrlParam("from", "");
+  const rawTo = useUrlParam("to", "");
+  const from = rawFrom || dayInput(daysAgo(30));
+  const to = rawTo || dayInput(new Date());
   // The default is not worth a query string: clear it instead of writing it.
   const setFilter = (key: string, v: string) => setUrlParam(key, v === "all" ? "" : v);
+
+  // Open is everything still in play, whenever it was raised. Settled is
+  // dated by when it stopped being open — not when it was delivered, which
+  // can be a week earlier and would put it in the wrong window.
+  const matchesTab = (i: BoardItem, t: string) => {
+    if (t === "open") return i.status !== "settled";
+    if (i.status !== "settled" || !i.settledAt) return false;
+    const day = businessDay(new Date(i.settledAt));
+    return day >= from && day <= to;
+  };
+  const pool = items.filter((i) => matchesTab(i, tab));
 
   // Either name matches: filtering by a driver should find what they took
   // at the door as well as what they are carrying for somebody else.
   const drivers = [...new Map(
-    items.flatMap((i) => [
+    pool.flatMap((i) => [
       i.driverId && i.driverName ? ([i.driverId, i.driverName] as const) : null,
       i.collectedById && i.collectedByName ? ([i.collectedById, i.collectedByName] as const) : null,
     ].filter(Boolean) as (readonly [string, string])[]),
   )].sort((a, b) => a[1].localeCompare(b[1]));
 
-  const shown = items.filter(
+  const shown = pool.filter(
     (i) =>
       (kind === "all" || i.kind === kind) &&
       (driver === "all" || i.driverId === driver || i.collectedById === driver),
@@ -145,15 +171,69 @@ export function CollectionsBoard({ items }: { items: BoardItem[] }) {
 
   return (
     <div className="space-y-3">
+      <div role="tablist" aria-label="Collections" className="flex border-b border-ink-200">
+        {(["open", "settled"] as const).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setUrlParam("tab", t === "open" ? "" : t)}
+            className={cn(
+              "-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize transition-soft",
+              tab === t ? "border-brand-600 text-brand-700" : "border-transparent text-ink-500 hover:text-ink-700",
+            )}
+          >
+            {t} {items.filter((i) => matchesTab(i, t)).length}
+          </button>
+        ))}
+      </div>
+
+      {tab === "settled" ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
+          <label className="flex items-center gap-1">
+            From
+            <input
+              type="date"
+              value={from}
+              max={to}
+              onChange={(e) => setUrlParam("from", e.target.value)}
+              className="rounded-lg border border-ink-200 bg-white px-2 py-1"
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            To
+            <input
+              type="date"
+              value={to}
+              min={from}
+              onChange={(e) => setUrlParam("to", e.target.value)}
+              className="rounded-lg border border-ink-200 bg-white px-2 py-1"
+            />
+          </label>
+          {rawFrom || rawTo ? (
+            <button
+              type="button"
+              onClick={() => {
+                setUrlParam("from", "");
+                setUrlParam("to", "");
+              }}
+              className="text-brand-700 underline"
+            >
+              Last 30 days
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
         <Chip on={kind === "all"} onClick={() => setFilter("kind", "all")}>
-          All {items.length}
+          All {pool.length}
         </Chip>
         <Chip on={kind === "cash"} onClick={() => setFilter("kind", "cash")}>
-          Cash {items.filter((i) => i.kind === "cash").length}
+          Cash {pool.filter((i) => i.kind === "cash").length}
         </Chip>
         <Chip on={kind === "prescription"} onClick={() => setFilter("kind", "prescription")}>
-          Prescriptions {items.filter((i) => i.kind === "prescription").length}
+          Prescriptions {pool.filter((i) => i.kind === "prescription").length}
         </Chip>
         {drivers.length > 0 ? (
           <select
@@ -174,10 +254,18 @@ export function CollectionsBoard({ items }: { items: BoardItem[] }) {
 
       {shown.length === 0 ? (
         <EmptyState
-          title={items.length === 0 ? "Nothing to collect" : "Nothing matches that filter"}
+          title={
+            pool.length === 0
+              ? tab === "open"
+                ? "Nothing outstanding"
+                : "Nothing settled in that window"
+              : "Nothing matches that filter"
+          }
           description={
-            items.length === 0
-              ? "Cash and prescriptions a pharmacy asks for show up here from the moment the order is raised."
+            pool.length === 0
+              ? tab === "open"
+                ? "Cash and prescriptions a pharmacy asks for show up here from the moment the order is raised."
+                : "Widen the dates to find older settlements."
               : "Try another driver, or clear the filter."
           }
         />
