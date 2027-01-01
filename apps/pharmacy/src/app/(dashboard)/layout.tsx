@@ -6,6 +6,7 @@ import { getPlatformSettings } from "@getmed/core/settings";
 import { Alert, NoAccess } from "@getmed/ui";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { RealtimeOrders } from "@/components/realtime-orders";
+import { openCollectionCount } from "@getmed/core/collections";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +32,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
     getPlatformSettings(db),
   ]);
 
+  // A number, not the board: the nav is on every page.
+  const openCollections = await openCollectionCount(pharmacy.id);
   return (
-    <DashboardShell pharmacyName={pharmacy.name ?? "Your pharmacy"} status={pharmacy.status}>
+    <DashboardShell
+      pharmacyName={pharmacy.name ?? "Your pharmacy"}
+      status={pharmacy.status}
+      openCollections={openCollections}
+    >
       <RealtimeOrders pharmacyId={pharmacy.id} sound={full?.notify_sound ?? true} slaMinutes={settings.sla_minutes} />
       {pharmacy.status === "pending" ? (
         <Alert tone="info" title="Your profile is under review" className="mb-6">

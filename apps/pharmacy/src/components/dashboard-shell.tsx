@@ -18,7 +18,18 @@ const NAV = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function DashboardShell({ pharmacyName, status, children }: { pharmacyName: string; status: string; children: React.ReactNode }) {
+export function DashboardShell({
+  pharmacyName,
+  status,
+  openCollections = 0,
+  children,
+}: {
+  pharmacyName: string;
+  status: string;
+  /** How many collections still need this pharmacy, for the nav badge. */
+  openCollections?: number;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const nav = (
@@ -36,6 +47,16 @@ export function DashboardShell({ pharmacyName, status, children }: { pharmacyNam
             )}
           >
             <n.icon className="size-4" /> {n.label}
+            {n.href === "/collections" && openCollections > 0 ? (
+              <span
+                className={cn(
+                  "ml-auto min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5",
+                  active ? "bg-white/20 text-white" : "bg-brand-100 text-brand-700",
+                )}
+              >
+                {openCollections > 99 ? "99+" : openCollections}
+              </span>
+            ) : null}
           </Link>
         );
       })}

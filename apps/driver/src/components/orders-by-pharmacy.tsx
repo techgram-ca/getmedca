@@ -592,9 +592,9 @@ function slotsFor(orders: DriverOrder[]) {
   return {
     notes: orders.some((o) => o.notes),
     driverNotes: orders.some((o) => o.driverNotes),
-    handling: orders.some(
-      (o) => o.handling.refrigeration || o.handling.narcotics || o.handling.cash || o.handling.prescription,
-    ),
+    // Asked of the badges rather than by listing the fields again: the
+    // dispatcher's copy of this list fell behind them and dropped a tag.
+    handling: orders.some((o) => handlingItems(toHandling(o.handling)).length > 0),
   };
 }
 

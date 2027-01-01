@@ -7,13 +7,13 @@
     ".": "./src/index.ts",
     "./orders": "./src/orders/index.ts",
     "./orders/state-machine": "./src/orders/state-machine.ts",
-  "./orders/dispatch": "./src/orders/dispatch.ts",
-  "./orders/collection": "./src/orders/collection.ts",
+    "./orders/dispatch": "./src/orders/dispatch.ts",
+    "./orders/collection": "./src/orders/collection.ts",
     "./collections": "./src/collections/index.ts",
     "./collections/state": "./src/collections/state.ts",
     "./drivers": "./src/drivers/index.ts",
     "./patients": "./src/patients/index.ts",
-  "./routing": "./src/routing/index.ts",
+    "./routing": "./src/routing/index.ts",
     "./notifications": "./src/notifications/index.ts",
     "./geo": "./src/geo/index.ts",
     "./otp": "./src/otp/index.ts",
@@ -31,8 +31,9 @@
     "./storage": "./src/storage.ts",
     "./hours": "./src/hours.ts",
     "./format": "./src/format.ts",
-  "./analytics": "./src/analytics.ts",
-    "./errors": "./src/errors.ts"
+    "./analytics": "./src/analytics.ts",
+    "./errors": "./src/errors.ts",
+    "./collections/card": "./src/collections/card.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

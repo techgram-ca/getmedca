@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ForbiddenError, UnauthorizedError } from "@getmed/core/errors";
 import { logout } from "@/lib/actions/auth";
 import { requireManager } from "@getmed/core/auth";
+import { openCollectionCount } from "@getmed/core/collections";
 import { NoAccess, PushOptIn } from "@getmed/ui";
 import { AppShell } from "@/components/app-shell";
 import { LiveDispatch } from "@/components/live-dispatch";
@@ -24,6 +25,9 @@ export default async function ManagerLayout({ children }: { children: React.Reac
     if (err instanceof ForbiddenError) return <NoAccess message={err.message} signOut={logout} />;
     throw err;
   }
+  // A number, not the board: the nav is on every page, and the board
+  // pulls names, addresses and handover history a badge does not need.
+  const openCollections = await openCollectionCount();
   return (
     <AppShell
       managerName={ctx.manager.name}
@@ -32,6 +36,7 @@ export default async function ManagerLayout({ children }: { children: React.Reac
       // built, and that is exactly what the staleness clock is measuring.
       // eslint-disable-next-line react-hooks/purity
       loadedAt={Date.now()}
+      openCollections={openCollections}
     >
       {/* In the shell, not on the board: a dispatcher who has not turned
           notifications on is the one person this app is useless to when

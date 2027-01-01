@@ -11,7 +11,7 @@ import { pharmacyStatus } from "@getmed/core/hours";
 // and drags fs/net/tls into the browser bundle.
 import { formatCurrency, formatDateOnly, shiftDay } from "@getmed/core/format";
 import { unassignedCount, type DayStats, type DispatchTask } from "@getmed/core/orders/dispatch";
-import { Badge, Button, EmptyState, HandlingBadges, Select, SlideRail, cn, slideItem, toast } from "@getmed/ui";
+import { Badge, Button, EmptyState, HandlingBadges, Select, SlideRail, cn, handlingItems, slideItem, toast } from "@getmed/ui";
 import { assignDeliveries, moveDelivery, unassignDeliveries } from "@/lib/actions/dispatch";
 import { OnRoadCard, type OnRoadDelivery } from "@/components/on-road-card";
 import { setUrlParam, useUrlParam } from "@/lib/url-state";
@@ -126,7 +126,12 @@ export function TaskBoard({
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
 
-  const goToDay = (next: string) => router.push(`/?day=${next}&tab=${tab}`);
+  // Deliberately without the tab. Carrying it meant a dispatcher who was
+  // on Unassigned for today — where it is the right tab — arrived at
+  // yesterday on an Unassigned tab with nothing in it, because an explicit
+  // tab in the URL beats the landing rule and yesterday has nothing left
+  // to assign. Each day picks the tab that suits what is on it.
+  const goToDay = (next: string) => router.push(`/?day=${next}`);
   const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
   const isToday = day === today;
 
@@ -274,7 +279,11 @@ function TaskCard({
   // stays short.
   const anyNotes = task.stops.some((s) => s.notes);
   const anyDriverNotes = task.stops.some((s) => s.driverNotes);
-  const anyHandling = task.stops.some((s) => s.handling.refrigeration || s.handling.narcotics || s.handling.cash);
+  // Asked of the badges themselves rather than by listing the fields
+  // again. The list was written out here and then fell behind: collecting
+  // a prescription was added to the badges and not to this, so an order
+  // that needed only that reserved no room and showed no tag at all.
+  const anyHandling = task.stops.some((s) => handlingItems(toHandling(s.handling)).length > 0);
 
   // Assigned but not yet in a van: the only ones that can come back.
   const takeBackable = task.stops.filter((s) => s.driver && s.status === "assigned");
@@ -628,23 +637,21 @@ function DriverPicker({
 }
 
 /** The board's handling shape, in the words every other screen uses. */
-function Handling({
-  handling,
-}: {
-  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
-}) {
-  return (
-    <HandlingBadges
-      compact
-      className="mt-2"
-      handling={{
-        requiresRefrigeration: handling.refrigeration,
-        hasNarcotics: handling.narcotics,
-        cashToCollect: cashTag(handling.cash),
-        collectPrescription: handling.prescription,
-      }}
-    />
-  );
+type StopHandling = { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
+
+/** The board's shape, in the words the badges use. One place, so that
+ *  what decides whether to show them and what they show cannot differ. */
+function toHandling(h: StopHandling) {
+  return {
+    requiresRefrigeration: h.refrigeration,
+    hasNarcotics: h.narcotics,
+    cashToCollect: cashTag(h.cash),
+    collectPrescription: h.prescription,
+  };
+}
+
+function Handling({ handling }: { handling: StopHandling }) {
+  return <HandlingBadges compact className="mt-2" handling={toHandling(handling)} />;
 }
 
 function StatusChip({ status }: { status: string }) {
