@@ -94,7 +94,13 @@ export function CollectionsView({
   const doneCount = done.filter(matches).length;
 
   const onOpen = tab === "open";
-  const holding = open.filter((i) => i.state === "with_driver" && !offered.has(i.id)).filter(matches);
+  // What is actually in the car, before any filter. The line below reports
+  // this rather than the filtered list: narrowing to prescriptions does not
+  // make the cash go away, and a driver who filtered to one counter and saw
+  // the total drop would have every reason to think something had been lost.
+  const carried = open.filter((i) => i.state === "with_driver" && !offered.has(i.id));
+  const carriedCounters = new Set(carried.map((i) => i.pharmacyId)).size;
+  const holding = carried.filter(matches);
   const waiting = open.filter((i) => i.state === "waiting").filter(matches);
   const queried = open.filter((i) => i.state === "disputed").filter(matches);
   const accepted = done.filter((i) => i.state !== "not_collected").filter(matches);
@@ -134,12 +140,12 @@ export function CollectionsView({
         ))}
       </div>
 
-      {onOpen && holding.length > 0 ? (
+      {onOpen && carried.length > 0 ? (
         <p className="flex items-start gap-2 rounded-xl border border-warning-500/40 bg-warning-50 px-3 py-2.5 text-sm font-medium text-amber-900">
           <Banknote className="mt-0.5 size-4 shrink-0" />
           <span>
-            You are carrying {carrying(holding)} for {groups.size}{" "}
-            {groups.size === 1 ? "pharmacy" : "pharmacies"}.
+            You are carrying {carrying(carried)} for {carriedCounters}{" "}
+            {carriedCounters === 1 ? "pharmacy" : "pharmacies"}.
           </span>
         </p>
       ) : null}

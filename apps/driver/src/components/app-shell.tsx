@@ -29,11 +29,14 @@ const MENU = [
 export function AppShell({
   driverName,
   loadedAt,
+  openCollections = 0,
   children,
 }: {
   driverName: string;
   /** When the server last built this page, for the staleness clock. */
   loadedAt: number;
+  /** Still in the car, for the badge on the bar. */
+  openCollections?: number;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -159,8 +162,15 @@ export function AppShell({
                   active ? "text-brand-700" : "text-ink-500",
                 )}
               >
-                <span className={cn("rounded-full px-5 py-1", active && "bg-brand-50")}>
+                <span className={cn("relative rounded-full px-5 py-1", active && "bg-brand-50")}>
                   <t.icon className="size-5" />
+                  {/* A driver with money in the car should not have to open
+                      the tab to find that out. */}
+                  {t.href === "/collections" && openCollections > 0 ? (
+                    <span className="absolute right-2.5 -top-0.5 min-w-4 rounded-full bg-brand-600 px-1 text-[10px] font-semibold leading-4 text-white">
+                      {openCollections > 99 ? "99+" : openCollections}
+                    </span>
+                  ) : null}
                 </span>
                 {t.label}
               </Link>

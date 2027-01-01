@@ -439,3 +439,46 @@ export async function heldByDriverPerPharmacy(driverId: string, ctx: Ctx = {}): 
   }
   return [...byPharmacy.values()].map(({ orderIds, ...f }) => ({ ...f, orders: orderIds.size }));
 }
+
+/**
+ * How many things this driver still has to see the back of.
+ *
+ * For the badge on the bottom bar, so a driver who has not opened the tab
+ * still knows there is money in the car. Counts what `isOutstanding` calls
+ * outstanding, which is the same rule the tab itself splits on — anything
+ * a pharmacy saying yes or no to would still change.
+ *
+ * Its own lean query rather than counting what the screen loaded: the
+ * shell renders on every page, and pulling five hundred rows with their
+ * joins to label one badge would make every screen wait on it.
+ */
+export async function openCollectionCountForDriver(driverId: string, ctx: Ctx = {}): Promise<number> {
+  const db = dbOf(ctx);
+  const { data } = await db
+    .from("collections")
+    .select("collected, received_at, disputed_at, resolved_at, collection_returns(submitted_at)")
+    .eq("held_by", driverId)
+    .limit(1000);
+  const now = new Date();
+  type Lean = {
+    collected: boolean;
+    received_at: string | null;
+    disputed_at: string | null;
+    resolved_at: string | null;
+    collection_returns: { submitted_at: string } | null;
+  };
+  return ((data ?? []) as unknown as Lean[]).filter((r) =>
+    isOutstanding(
+      collectionState(
+        {
+          collected: r.collected,
+          returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
+          receivedAt: r.received_at,
+          disputedAt: r.disputed_at,
+          resolvedAt: r.resolved_at,
+        },
+        now,
+      ),
+    ),
+  ).length;
+}
