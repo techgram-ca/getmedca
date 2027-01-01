@@ -1,28 +1,17 @@
 import { requireManager } from "@getmed/core/auth";
-import { Logo } from "@getmed/ui";
-import { openCollections } from "@getmed/core/collections";
+import { collectionBoard } from "@getmed/core/collections";
 import { CollectionsBoard } from "@/components/collections-board";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Where the money and the paperwork are.
+ * Where every collection has got to, from the pharmacy asking onwards.
  *
- * Read-only on purpose: a driver hands back, a pharmacy confirms, an admin
- * settles a query. Dispatch does none of those, but is who gets rung up and
- * asked, so it sees the whole board.
+ * Read-only: a driver collects, a pharmacy confirms, an admin settles a
+ * query. Dispatch does none of those and is still who gets asked.
  */
 export default async function CollectionsPage() {
   await requireManager();
-  const items = await openCollections();
-
-  return (
-    <div className="space-y-4">
-      <header className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-ink-900">Collections</h1>
-        <Logo className="h-6" />
-      </header>
-      <CollectionsBoard items={items} />
-    </div>
-  );
+  const items = await collectionBoard();
+  return <CollectionsBoard items={items} />;
 }
