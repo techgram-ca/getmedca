@@ -1139,6 +1139,17 @@ export async function deliverOrder(
   const updated = await transition(db, order, "deliver", "driver", driverId, {
     delivered_at: new Date().toISOString(),
   });
+  // Billed first, immediately after the status, and before anything that
+  // can fail. There is no transaction around this function: the status is
+  // already committed by the line above, so every step between it and the
+  // billing is a step in which a delivered order can end up never charged.
+  // That is not hypothetical — an order with a collection on it went out
+  // unbilled because the step that recorded the collection threw and took
+  // the billing down with it. Nothing below may come before this again.
+  //
+  // Both bill on the same completion; the surcharge records nothing unless
+  // the order was marked cold and the pharmacy's fee is above zero.
+  await Promise.all([chargeDelivery(db, updated), chargeRefrigeration(db, updated)]);
   // Resolved against the order, not the client: a driver cannot record a
   // collection this delivery never asked for, and an unanswered question
   // stays null rather than becoming a no.
@@ -1162,9 +1173,6 @@ export async function deliverOrder(
   // has to be frozen at the door: repricing the order afterwards must not
   // change what this driver is recorded as holding.
   await recordCollections(db, order, driverId, collection);
-  // Both bill on the same completion; the surcharge records nothing unless the
-  // order was marked cold and the pharmacy's fee is above zero.
-  await Promise.all([chargeDelivery(db, updated), chargeRefrigeration(db, updated)]);
   const pharmacy = await loadPharmacy(db, order.pharmacy_id);
   await Promise.all([
     notify(db, "order.status", { phone: order.patient_phone }, {
