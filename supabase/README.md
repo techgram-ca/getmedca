@@ -188,6 +188,14 @@ the moment the feature is used. That is what `0071_deliver_order_zone_cast.sql`
 repairs, and the harness is written so that removing it leaves the migrations
 applying cleanly and `smoke/` the thing that goes red.
 
+A successful run also writes `schema-drift.sql`, a query to run against a
+live database: it compares that database against the one just built and
+returns a row for everything missing. This exists because production was
+found to be missing `0065` entirely while holding every migration after it,
+which no amount of reading the repository would have shown — `0072` is the
+guarded repair, and the drift query is how the gap was found and confirmed
+closed.
+
 `smoke/deliver_order_atomic.sql` is the pattern to copy: it runs every shape a
 real delivery takes through `deliver_order_atomic`, asserts that each one
 landed a status, a proof and a charge, and checks that a second tap is still
