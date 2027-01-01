@@ -94,7 +94,13 @@ export function CollectionsView({
   const doneCount = done.filter(matches).length;
 
   const onOpen = tab === "open";
-  const holding = open.filter((i) => i.state === "with_driver" && !offered.has(i.id)).filter(matches);
+  // What is actually in the car, before any filter. The line below reports
+  // this rather than the filtered list: narrowing to prescriptions does not
+  // make the cash go away, and a driver who filtered to one counter and saw
+  // the total drop would have every reason to think something had been lost.
+  const carried = open.filter((i) => i.state === "with_driver" && !offered.has(i.id));
+  const carriedCounters = new Set(carried.map((i) => i.pharmacyId)).size;
+  const holding = carried.filter(matches);
   const waiting = open.filter((i) => i.state === "waiting").filter(matches);
   const queried = open.filter((i) => i.state === "disputed").filter(matches);
   const accepted = done.filter((i) => i.state !== "not_collected").filter(matches);
@@ -134,12 +140,12 @@ export function CollectionsView({
         ))}
       </div>
 
-      {onOpen && holding.length > 0 ? (
+      {onOpen && carried.length > 0 ? (
         <p className="flex items-start gap-2 rounded-xl border border-warning-500/40 bg-warning-50 px-3 py-2.5 text-sm font-medium text-amber-900">
           <Banknote className="mt-0.5 size-4 shrink-0" />
           <span>
-            You are carrying {carrying(holding)} for {groups.size}{" "}
-            {groups.size === 1 ? "pharmacy" : "pharmacies"}.
+            You are carrying {carrying(carried)} for {carriedCounters}{" "}
+            {carriedCounters === 1 ? "pharmacy" : "pharmacies"}.
           </span>
         </p>
       ) : null}
@@ -275,21 +281,35 @@ function Counter({
   drivers: { id: string; name: string }[];
 }) {
   const [pending, start] = useTransition();
-  const [done, setDone] = useState(false);
-  const [offering, setOffering] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [offer, setOffer] = useState<CollectionView[] | null>(null);
   const router = useRouter();
   const cash = money(items);
   const scripts = items.filter((i) => i.kind === "prescription").length;
+  const many = items.length > 1;
 
-  const send = () =>
+  // Every row goes back on its own, because a counter does not always take
+  // the lot: a pharmacist signs for the cash, finds one script is for a
+  // patient they have already rung about, and sends the rest back to the
+  // car. A driver who could only hand over everything or nothing would
+  // have to walk out still holding what was accepted.
+  //
+  // Handing it all over is still one tap, still the common case, and still
+  // the button that looks like the answer.
+  const send = (chosen: CollectionView[], tag: string) =>
     start(async () => {
-      const r = await handBackAction(pharmacyId, items.map((i) => i.id));
+      setBusy(tag);
+      const r = await handBackAction(pharmacyId, chosen.map((i) => i.id));
+      setBusy(null);
       if (!r.ok) {
         toast.error(r.error);
         return;
       }
-      setDone(true);
-      toast.success("Handed back. The pharmacy has three days to confirm.");
+      toast.success(
+        chosen.length === 1
+          ? "Handed back. The pharmacy has three days to confirm."
+          : `${chosen.length} handed back. The pharmacy has three days to confirm.`,
+      );
       router.refresh();
     });
 
@@ -307,37 +327,58 @@ function Counter({
         {items.map((i) => (
           <li key={i.id} className="px-4 py-3">
             <Row item={i} />
+            <div className="mt-2 flex gap-1.5">
+              <Button
+                size="sm"
+                variant={many ? "outline" : "primary"}
+                className="flex-1"
+                disabled={pending}
+                onClick={() => send([i], i.id)}
+              >
+                {busy === i.id ? "Sending…" : "Hand back"}
+              </Button>
+              {drivers.length > 0 ? (
+                <Button size="sm" variant="ghost" disabled={pending} onClick={() => setOffer([i])}>
+                  <ArrowLeftRight /> Another driver
+                </Button>
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>
-      <div className="p-3">
-        {/* One button for the whole counter: a driver hands the lot over in
-            one go, and ticking parcels off one by one at the till is how
-            something gets missed. */}
-        <Button className="w-full" onClick={send} disabled={pending || done}>
-          {done ? <Check /> : null}
-          {done ? "Handed back" : pending ? "Sending…" : "Hand back to pharmacy"}
-        </Button>
-        {/* Spelled out rather than an icon beside it: a driver who cannot
-            find this drives another counter's money home. */}
-        {drivers.length > 0 ? (
-          <Button
-            className="mt-1.5 w-full"
-            variant="ghost"
-            size="sm"
-            onClick={() => setOffering(true)}
-            disabled={pending || done}
-          >
-            <ArrowLeftRight /> Hand it to another driver instead
+      {/* Only once there is more than one: "Hand back all 1" below a row
+          that already says Hand back is a second way to do the same thing. */}
+      {many ? (
+        <div className="border-t border-ink-100 p-3">
+          <Button className="w-full" disabled={pending} onClick={() => send(items, "all")}>
+            {busy === "all" ? "Sending…" : `Hand back all ${items.length}`}
           </Button>
-        ) : null}
-      </div>
-      <OfferDialog
-        open={offering}
-        onClose={() => setOffering(false)}
-        items={items}
-        drivers={drivers}
-      />
+          {/* Spelled out rather than an icon beside it: a driver who cannot
+              find this drives another counter's money home. */}
+          {drivers.length > 0 ? (
+            <Button
+              className="mt-1.5 w-full"
+              variant="ghost"
+              size="sm"
+              disabled={pending}
+              onClick={() => setOffer(items)}
+            >
+              <ArrowLeftRight /> Hand all {items.length} to another driver
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {/* Keyed on what is being offered, so the dialog starts from the row
+          that opened it rather than from whatever opened it last. */}
+      {offer ? (
+        <OfferDialog
+          key={offer.map((i) => i.id).join(",")}
+          open
+          onClose={() => setOffer(null)}
+          items={offer}
+          drivers={drivers}
+        />
+      ) : null}
     </section>
   );
 }
@@ -358,6 +399,7 @@ function OfferDialog({
   const [to, setTo] = useState("");
   const [picked, setPicked] = useState<string[]>(items.map((i) => i.id));
   const router = useRouter();
+  const one = items.length === 1;
 
   const offer = () =>
     start(async () => {
@@ -371,34 +413,41 @@ function OfferDialog({
       router.refresh();
     });
 
+  const label = (i: CollectionView) => (
+    <span className="min-w-0 flex-1 truncate">
+      <span className="font-medium">{i.kind === "cash" ? formatCurrency(i.amount ?? 0) : "Prescription"}</span>
+      <span className="text-ink-500"> · {i.patientName}</span>
+    </span>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={`Hand ${items[0]?.pharmacyName} over to another driver`} className="max-w-sm">
         <p className="text-sm text-ink-600">
           It stays yours — and stays on your screen — until they take it.
         </p>
-        <ul className="mt-3 space-y-1.5">
-          {items.map((i) => (
-            <li key={i.id}>
-              <label className="flex items-center gap-2.5 rounded-xl border border-ink-200 p-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  className="size-4"
-                  checked={picked.includes(i.id)}
-                  onChange={(e) =>
-                    setPicked((p) => (e.target.checked ? [...p, i.id] : p.filter((x) => x !== i.id)))
-                  }
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  <span className="font-medium">
-                    {i.kind === "cash" ? formatCurrency(i.amount ?? 0) : "Prescription"}
-                  </span>
-                  <span className="text-ink-500"> · {i.patientName}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+        {/* One thing needs no list to choose from: it is already chosen. */}
+        {one && items[0] ? (
+          <div className="mt-3 flex rounded-xl border border-ink-200 p-2.5 text-sm">{label(items[0])}</div>
+        ) : (
+          <ul className="mt-3 space-y-1.5">
+            {items.map((i) => (
+              <li key={i.id}>
+                <label className="flex items-center gap-2.5 rounded-xl border border-ink-200 p-2.5 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    checked={picked.includes(i.id)}
+                    onChange={(e) =>
+                      setPicked((p) => (e.target.checked ? [...p, i.id] : p.filter((x) => x !== i.id)))
+                    }
+                  />
+                  {label(i)}
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="mt-3">
           <label className="block text-xs font-medium text-ink-600" htmlFor="offer-to">
             Hand it to
@@ -418,7 +467,7 @@ function OfferDialog({
           </select>
         </div>
         <Button className="mt-4 w-full" onClick={offer} disabled={pending || !to || picked.length === 0}>
-          {pending ? "Offering…" : `Offer ${picked.length} to them`}
+          {pending ? "Offering…" : one ? "Offer it to them" : `Offer ${picked.length} to them`}
         </Button>
       </DialogContent>
     </Dialog>
