@@ -199,3 +199,38 @@ export function dayStats(raised: DayRow[], delivered: DeliveredRow[], charges: C
     drivers: hands.size,
   };
 }
+
+export type DispatchTab = "unassigned" | "assigned" | "completed";
+
+export type TabCounts = {
+  /** Ready on this day with nobody on them. */
+  unassigned: number;
+  /** In flight on this day. */
+  assigned: number;
+  /** In a van right now, whatever day they were raised on. */
+  onRoad: number;
+  /** Finished on this day, delivered or failed. */
+  completed: number;
+};
+
+/**
+ * Which tab a dispatcher should land on: whatever actually needs them.
+ *
+ * Parcels with nobody on them first, then the round in progress, then the
+ * day's record. A tab chosen in the URL always wins over this.
+ *
+ * On-road only counts on today. It is deliberately not filtered by the
+ * date above it — a parcel from Tuesday still in a van is out NOW — but
+ * the card that shows it only renders on today, so letting it steer any
+ * other day sends a dispatcher to an Assigned tab with nothing on it at
+ * all: no assigned rows for that day, and no on-road card either.
+ *
+ * With nothing on any of them the answer is the day's record rather than
+ * the queue. An empty Unassigned claims every ready delivery has a
+ * driver, which on a day that had no deliveries is not true of anything.
+ */
+export function initialDispatchTab(c: TabCounts, isToday: boolean): DispatchTab {
+  if (c.unassigned > 0) return "unassigned";
+  if (c.assigned > 0 || (isToday && c.onRoad > 0)) return "assigned";
+  return "completed";
+}

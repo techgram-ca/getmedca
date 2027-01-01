@@ -126,7 +126,12 @@ export function TaskBoard({
   const lists: Record<Tab, DispatchTask[]> = { unassigned, assigned, completed };
   const tasks = lists[tab];
 
-  const goToDay = (next: string) => router.push(`/?day=${next}&tab=${tab}`);
+  // Deliberately without the tab. Carrying it meant a dispatcher who was
+  // on Unassigned for today — where it is the right tab — arrived at
+  // yesterday on an Unassigned tab with nothing in it, because an explicit
+  // tab in the URL beats the landing rule and yesterday has nothing left
+  // to assign. Each day picks the tab that suits what is on it.
+  const goToDay = (next: string) => router.push(`/?day=${next}`);
   const stepDay = (delta: number) => goToDay(shiftDay(day, delta));
   const isToday = day === today;
 
