@@ -22,6 +22,7 @@ export function toStop(r: OrderDispatchRow): DispatchStop & { pharmacy: Dispatch
       refrigeration: r.requires_refrigeration,
       narcotics: r.has_narcotics,
       cash: r.cash_to_collect,
+      prescription: r.collect_prescription,
     },
     bagNumber: r.bag_number,
     driver: r.assigned_driver_id && r.driver_name ? { id: r.assigned_driver_id, name: r.driver_name } : null,

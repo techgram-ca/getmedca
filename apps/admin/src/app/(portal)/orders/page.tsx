@@ -3,6 +3,7 @@ import { dayBounds, defaultDateWindow, formatCurrency } from "@getmed/core/forma
 import { PageHeader } from "@getmed/ui";
 import { AdminOrdersTable, type AdminOrderRow } from "@/components/orders-table";
 import { adminOrderList, withNames } from "@/lib/queries";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     handling: {
       requiresRefrigeration: o.requires_refrigeration,
       hasNarcotics: o.has_narcotics,
-      cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+      cashToCollect: cashTag(o.cash_to_collect),
       collectPrescription: o.collect_prescription,
     },
   }));

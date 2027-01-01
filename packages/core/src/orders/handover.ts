@@ -5,6 +5,7 @@ import { businessDay, formatCurrency, shortId, startOfBusinessDay } from "../for
 import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
 import { logOrderEvent } from "./events";
 import { IN_CAR_STATUSES } from "./state-machine";
+import { cashTag } from "./collection";
 
 /**
  * Parcels moving from one driver's car to another's, with the other
@@ -104,7 +105,7 @@ async function hydrate(db: ServiceClient, rows: HandoverRow[]): Promise<Handover
           handling: {
             requiresRefrigeration: !!o?.requires_refrigeration,
             hasNarcotics: !!o?.has_narcotics,
-            cashToCollect: o?.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+            cashToCollect: cashTag(o?.cash_to_collect),
             collectPrescription: !!o?.collect_prescription,
           },
         };

@@ -21,7 +21,7 @@ const stop = (
   status: "ready_for_delivery",
   lat: 43.8,
   lng: -79.7,
-  handling: { refrigeration: false, narcotics: false, cash: null },
+  handling: { refrigeration: false, narcotics: false, cash: null, prescription: false },
   bagNumber: null,
   driver: null,
   readyAt: "2026-12-12T09:00:00Z",

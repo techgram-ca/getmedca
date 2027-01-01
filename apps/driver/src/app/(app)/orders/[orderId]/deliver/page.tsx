@@ -5,6 +5,7 @@ import { formatCurrency, shortId } from "@getmed/core/format";
 import { Button } from "@getmed/ui";
 import { BackLink } from "@/components/back-link";
 import { ProofOfDelivery } from "@/components/proof-of-delivery";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export default async function DeliverPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -45,7 +46,7 @@ export default async function DeliverPage({ params }: { params: Promise<{ orderI
         handling={{
           requiresRefrigeration: o.requires_refrigeration,
           hasNarcotics: o.has_narcotics,
-          cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+          cashToCollect: cashTag(o.cash_to_collect),
           collectPrescription: o.collect_prescription,
         }}
       />

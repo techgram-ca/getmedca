@@ -12,6 +12,7 @@ import { OrderActions } from "@/components/order-actions";
 import { RetryDelivery } from "@/components/retry-delivery";
 import { SlaCountdown } from "@/components/sla-countdown";
 import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -43,7 +44,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
         handling={{
           requiresRefrigeration: o.requires_refrigeration,
           hasNarcotics: o.has_narcotics,
-          cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+          cashToCollect: cashTag(o.cash_to_collect),
           collectPrescription: o.collect_prescription,
         }}
       />{o.source === "manual" ? <Badge tone="accent">Manual</Badge> : null}</span>}
@@ -140,7 +141,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
                     price={{
                       remote: o.delivery_type === REMOTE_ZONE,
                       distance: o.delivery_distance_m != null ? formatDistance(Number(o.delivery_distance_m)) : null,
-                      fee: o.delivery_fee_charged != null ? formatCurrency(Number(o.delivery_fee_charged)) : null,
+                      fee: cashTag(o.delivery_fee_charged),
                       quote:
                         o.delivery_quote_min != null && o.delivery_quote_max != null
                           ? { min: formatCurrency(Number(o.delivery_quote_min)), max: formatCurrency(Number(o.delivery_quote_max)) }

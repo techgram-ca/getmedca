@@ -9,6 +9,7 @@ import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
 import { PickupButton } from "@/components/pickup-button";
 import { StartDeliveryButton } from "@/components/start-delivery-button";
 import { directionsUrl, staticMap } from "@/lib/maps";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export default async function DriverOrderPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -21,7 +22,7 @@ export default async function DriverOrderPage({ params }: { params: Promise<{ or
   const handling = {
     requiresRefrigeration: o.requires_refrigeration,
     hasNarcotics: o.has_narcotics,
-    cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+    cashToCollect: cashTag(o.cash_to_collect),
     collectPrescription: o.collect_prescription,
   };
 

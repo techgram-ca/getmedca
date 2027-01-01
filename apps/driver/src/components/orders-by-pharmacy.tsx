@@ -24,6 +24,7 @@ import {
 } from "@/components/handover-cards";
 import { pickUpAll, startDeliveriesAction } from "@/lib/actions/route";
 import { directionsUrl } from "@/lib/maps";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export type DriverOrder = {
   id: string;
@@ -655,7 +656,7 @@ export function toHandling(h: DriverOrder["handling"]) {
   return {
     requiresRefrigeration: h.refrigeration,
     hasNarcotics: h.narcotics,
-    cashToCollect: h.cash != null ? formatCurrency(Number(h.cash)) : null,
+    cashToCollect: cashTag(h.cash),
     collectPrescription: h.prescription,
   };
 }

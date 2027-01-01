@@ -1,13 +1,13 @@
 import { createServiceClient, type ServiceClient } from "@getmed/db/service";
 import { dropFromPendingHandovers } from "./handover";
-import { recordCollections } from "../collections/service";
+import { collectionRowsFor, recordCollections } from "../collections/service";
 import type { DeliveryZone, OrderInsert, OrderRow, OrderStatus } from "@getmed/db/types";
 import { AppError, ForbiddenError, InvalidTransitionError, NotFoundError } from "../errors";
 import { businessDay, formatCurrency, orderTypeLabel, shortId, startOfBusinessDay, statusLabel } from "../format";
 import { inngest, orderCreated, orderResponded } from "../inngest/client";
 import { resolveCollection, type CollectionAnswers } from "./collection";
-import { logOrderEvent } from "./events";
-import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration, repriceOrderCharges } from "./charges";
+import { actorNameFor, logOrderEvent } from "./events";
+import { chargeDelivery, chargeFailedDelivery, chargeRefrigeration, deliveryChargesFor, repriceOrderCharges } from "./charges";
 import { ensureOrderRoute } from "./distance";
 import { adminTarget, notify } from "../notifications/dispatch";
 import { pushToAdmins, pushToDriver, pushToManagers } from "../notifications/push";
@@ -16,6 +16,20 @@ import { savePatient } from "../patients";
 import { REMOTE_ZONE, loadPricingContext, resolvePricing, resolveZone, round2, zoneLabel, zonePatch, type FixedZone } from "../pricing";
 import { isLaunched, getPlatformSettings } from "../settings";
 import { ESCALATION_STATUSES, IN_CAR_STATUSES, IN_FLIGHT_STATUSES, TRANSITIONS, canTransition, cancellationEscalates, type Actor, type OrderAction } from "./state-machine";
+
+/**
+ * The amount to store, with zero stored as nothing.
+ *
+ * A pharmacy that ticks "collect cash" and then types 0 means there is
+ * nothing to collect, not that there is a collection of zero. Stored as a
+ * 0 it satisfies every `!= null` test downstream, which is how "Collect
+ * $0.00" reached a driver's card, and how an order with no real collection
+ * still took the collection path on delivery.
+ */
+function cashToStore(cash: number | null | undefined): number | null {
+  if (cash == null || !Number.isFinite(cash) || cash <= 0) return null;
+  return round2(cash);
+}
 
 type Ctx = { db?: ServiceClient };
 
@@ -355,7 +369,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
       has_narcotics: input.hasNarcotics ?? false,
       collect_prescription: input.collectPrescription ?? false,
       patient_id: patientId,
-      cash_to_collect: input.cashToCollect ?? null,
+      cash_to_collect: cashToStore(input.cashToCollect),
       transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
       transfer_from_phone: input.transferFromPhone || null,
       transfer_prescription_number: input.transferPrescriptionNumber || null,
@@ -385,7 +399,7 @@ export async function createStaffOrder(userId: string, input: StaffOrderInput, c
   const handlingNote = [
     input.requiresRefrigeration ? "cold chain" : null,
     input.hasNarcotics ? "narcotics" : null,
-    input.cashToCollect ? "cash to collect" : null,
+    cashToStore(input.cashToCollect) ? "cash to collect" : null,
   ].filter(Boolean).join(" · ");
   await Promise.all([
     notify(db, "order.status", { phone: data.patient_phone }, {
@@ -507,7 +521,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
       has_narcotics: input.hasNarcotics ?? false,
       collect_prescription: input.collectPrescription ?? false,
       patient_id: patientId,
-      cash_to_collect: input.cashToCollect ?? null,
+      cash_to_collect: cashToStore(input.cashToCollect),
       transfer_from_pharmacy_name: input.transferFromPharmacyName || null,
       transfer_from_phone: input.transferFromPhone || null,
       transfer_prescription_number: input.transferPrescriptionNumber || null,
@@ -537,7 +551,7 @@ export async function createManualOrder(pharmacyId: string, userId: string, inpu
   const handlingNote = [
     input.requiresRefrigeration ? "cold chain" : null,
     input.hasNarcotics ? "narcotics" : null,
-    input.cashToCollect ? "cash to collect" : null,
+    cashToStore(input.cashToCollect) ? "cash to collect" : null,
   ].filter(Boolean).join(" · ");
   await Promise.all([
     pushToAdmins(db, {
@@ -634,7 +648,7 @@ export async function markReady(orderId: string, pharmacyId: string, handling: H
     ready_at: new Date().toISOString(),
     requires_refrigeration: handling.requiresRefrigeration,
     has_narcotics: handling.hasNarcotics,
-    cash_to_collect: handling.cashToCollect == null ? null : round2(handling.cashToCollect),
+    cash_to_collect: cashToStore(handling.cashToCollect),
   });
   const pharmacy = await loadPharmacy(db, pharmacyId);
   // Nothing else moves until an admin assigns a driver, so this is the one
@@ -1136,9 +1150,14 @@ export async function deliverOrder(
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
   assertDriverAssigned(order, driverId);
-  const updated = await transition(db, order, "deliver", "driver", driverId, {
-    delivered_at: new Date().toISOString(),
-  });
+  // The state machine stays here. The statement below enforces the same
+  // rule again as a compare-and-set, but which actions are legal for which
+  // actor is this module's to say, and a second copy of it in plpgsql
+  // would be a second thing to keep right.
+  if (!canTransition("deliver", order.status, "driver")) {
+    throw new InvalidTransitionError(order.status, TRANSITIONS.deliver.to);
+  }
+
   // Resolved against the order, not the client: a driver cannot record a
   // collection this delivery never asked for, and an unanswered question
   // stays null rather than becoming a no.
@@ -1146,27 +1165,51 @@ export async function deliverOrder(
     { cash: order.cash_to_collect, prescription: order.collect_prescription },
     proof.collection ?? {},
   );
-  await db.from("proof_of_delivery").upsert(
-    {
-      order_id: orderId,
-      photo_path: proof.photoPath,
-      signature_path: proof.signaturePath,
-      note: proof.note?.trim() || null,
-      driver_id: driverId,
-      ...collection,
-    },
-    { onConflict: "order_id" },
-  );
-  // The same answer again, as its own thing to track back to the counter.
-  // Written here rather than read off the proof later because the amount
-  // has to be frozen at the door: repricing the order afterwards must not
-  // change what this driver is recorded as holding.
-  await recordCollections(db, order, driverId, collection);
-  // Both bill on the same completion; the surcharge records nothing unless the
-  // order was marked cold and the pharmacy's fee is above zero.
-  await Promise.all([chargeDelivery(db, updated), chargeRefrigeration(db, updated)]);
+  // Everything worked out before anything is written, because the write is
+  // one statement and cannot stop halfway to ask.
+  const [charges, actorName] = await Promise.all([
+    deliveryChargesFor(db, order),
+    actorNameFor(db, "driver", driverId),
+  ]);
+  const collectionRows = collectionRowsFor(order, collection);
+
+  // The whole delivery — status, event, proof, collections, charges — in a
+  // single transaction. It used to be five round trips with the status
+  // committed on the first, so a failure in any of the other four left an
+  // order delivered and something missing. Once that was the billing, and
+  // the money was only found by reconciling a day's takings by hand.
+  const { data, error } = await db.rpc("deliver_order_atomic", {
+    p_order_id: orderId,
+    p_expected_status: order.status,
+    p_driver_id: driverId,
+    p_delivered_at: new Date().toISOString(),
+    p_actor_name: actorName,
+    p_photo_path: proof.photoPath,
+    p_signature_path: proof.signaturePath,
+    p_note: proof.note?.trim() || null,
+    p_collected_cash: collection.collected_cash,
+    p_collected_cash_note: collection.collected_cash_note,
+    p_collected_prescription: collection.collected_prescription,
+    p_collected_prescription_note: collection.collected_prescription_note,
+    p_collections: collectionRows,
+    p_charges: charges,
+  });
+  if (error) {
+    // The one failure the statement raises by hand: somebody else moved the
+    // order first. Everything else is a real fault and goes up as it is.
+    if (error.message?.includes("is no longer")) {
+      throw new InvalidTransitionError(order.status, "delivered");
+    }
+    throw error;
+  }
+  const updated = data as unknown as OrderRow;
+
+  // Outside the transaction, deliberately. A message that cannot be
+  // unsent does not belong in something that can roll back, and a
+  // notification failing must never undo a delivery that happened.
   const pharmacy = await loadPharmacy(db, order.pharmacy_id);
   await Promise.all([
+    notifyDispatch(db, updated, "delivered", driverId),
     notify(db, "order.status", { phone: order.patient_phone }, {
       orderId: shortId(orderId),
       status: "delivered",
