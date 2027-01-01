@@ -38,16 +38,21 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
   return (
     <div>
       <PageHeader
-        title={<span className="flex items-center gap-3"><span className="font-mono">{shortId(o.id)}</span><StatusBadge status={o.status} />
-      <HandlingBadges
-        className="mb-4"
-        handling={{
-          requiresRefrigeration: o.requires_refrigeration,
-          hasNarcotics: o.has_narcotics,
-          cashToCollect: cashTag(o.cash_to_collect),
-          collectPrescription: o.collect_prescription,
-        }}
-      />{o.source === "manual" ? <Badge tone="accent">Manual</Badge> : null}</span>}
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-mono">{shortId(o.id)}</span>
+            <StatusBadge status={o.status} />
+            <HandlingBadges
+              handling={{
+                requiresRefrigeration: o.requires_refrigeration,
+                hasNarcotics: o.has_narcotics,
+                cashToCollect: cashTag(o.cash_to_collect),
+                collectPrescription: o.collect_prescription,
+              }}
+            />
+            {o.source === "manual" ? <Badge tone="accent">Manual</Badge> : null}
+          </span>
+        }
         description={`${orderTypeLabel(o.order_type)} · ${o.source === "manual" ? "entered by your pharmacy" : "submitted online"} ${formatDate(o.phone_verified_at)}`}
         actions={o.status === "pending" ? <SlaCountdown since={o.phone_verified_at ?? o.created_at} minutes={o.sla_minutes ?? settings.sla_minutes} /> : null}
       />

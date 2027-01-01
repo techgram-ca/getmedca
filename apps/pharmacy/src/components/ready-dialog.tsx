@@ -4,6 +4,7 @@ import { useState } from "react";
 import { PackageCheck, Snowflake } from "lucide-react";
 import { formatCurrency } from "@getmed/core/format";
 import { Alert, Button, Checkbox, Dialog, DialogContent, Field, Input } from "@getmed/ui";
+import { sanitizeCashInput } from "@getmed/core/validation";
 
 export type Handling = { requiresRefrigeration: boolean; hasNarcotics: boolean; cashToCollect: number | null };
 
@@ -93,14 +94,16 @@ export function ReadyDialog({
                 <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-ink-500">$</span>
                 <Input
                   id="cash-amount"
-                  type="number"
-                  min={0}
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
                   autoFocus
                   className="pl-7"
                   invalid={!amountValid}
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => {
+                    const next = sanitizeCashInput(e.target.value);
+                    if (next !== null) setAmount(next);
+                  }}
                 />
               </div>
             </Field>
