@@ -14,10 +14,10 @@ export const dynamic = "force-dynamic";
 export default async function CollectionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ pharmacy?: string; kind?: string }>;
+  searchParams: Promise<{ tab?: string; pharmacy?: string; kind?: string }>;
 }) {
   const { driver, db } = await requireDriver();
-  const { pharmacy, kind } = await searchParams;
+  const { tab, pharmacy, kind } = await searchParams;
   const [all, handovers, { data: others }] = await Promise.all([
     collectionsForDriver(driver.id, { db }),
     collectionHandoversForDriver(driver.id, { db }),
@@ -29,6 +29,7 @@ export default async function CollectionsPage({
       incoming={handovers.incoming}
       outgoing={handovers.outgoing}
       drivers={others ?? []}
+      tabFilter={tab === "settled" ? "settled" : ""}
       pharmacyFilter={pharmacy ?? ""}
       kindFilter={kind === "cash" || kind === "prescription" ? kind : ""}
     />

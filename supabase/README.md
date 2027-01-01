@@ -171,6 +171,36 @@ follows, and `supabase db push` tracks them by name.
 
 After any schema change, regenerate the TypeScript types with `pnpm db:types`.
 
+## Checking a migration before it ships — `check-migrations.sh`
+
+`pnpm db:check` applies every file in `migrations/` in order to an empty
+Postgres and then runs `smoke/`. Point it at any throwaway database:
+
+```bash
+PGHOST=/tmp/pgsock PGPORT=5445 PGUSER=postgres pnpm db:check
+```
+
+Applying the migrations is the easy half and proves almost nothing about a
+function. plpgsql resolves the types inside a statement the first time that
+statement runs, not when the function is created, so a function can cast to
+a type that does not exist, apply without complaint, and fail for every user
+the moment the feature is used. That is what `0071_deliver_order_zone_cast.sql`
+repairs, and the harness is written so that removing it leaves the migrations
+applying cleanly and `smoke/` the thing that goes red.
+
+`smoke/deliver_order_atomic.sql` is the pattern to copy: it runs every shape a
+real delivery takes through `deliver_order_atomic`, asserts that each one
+landed a status, a proof and a charge, and checks that a second tap is still
+refused. It runs inside a transaction it rolls back, so it leaves nothing
+behind. Any function the apps call belongs in `smoke/`, and a branch that runs
+on every request needs a case most of all.
+
+PostGIS is stubbed out with plain text columns and no-op `st_*` functions,
+because nothing it provides bears on whether a function's types resolve, and
+it will not load everywhere. Every `create table` applies verbatim — the point
+of the harness is that the schema is the real one.
+
+
 `migrations/0003_delivery_distance.sql` adds `public.order_route_points`, a helper the app calls
 through the service-role client to read an order's pharmacy and delivery coordinates for routing.
 The actual route (distance, duration, toll status) is fetched from the Mapbox Directions API at
