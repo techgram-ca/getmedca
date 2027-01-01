@@ -3,6 +3,7 @@ import { businessDay } from "@getmed/core/format";
 import { formatCurrency } from "@getmed/core/format";
 import { DispatchMap, type DriverPin, type MapPoint } from "@/components/dispatch-map";
 import { IN_FLIGHT_STATUSES, outstandingWork } from "@getmed/core/orders/state-machine";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export const dynamic = "force-dynamic";
 
@@ -99,7 +100,8 @@ export default async function MapPage({
         handling: {
           requiresRefrigeration: r.requires_refrigeration,
           hasNarcotics: r.has_narcotics,
-          cashToCollect: r.cash_to_collect != null ? formatCurrency(Number(r.cash_to_collect)) : null,
+          cashToCollect: cashTag(r.cash_to_collect),
+          collectPrescription: r.collect_prescription,
         },
       });
     }

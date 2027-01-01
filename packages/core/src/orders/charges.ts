@@ -29,6 +29,47 @@ async function record(db: ServiceClient, order: OrderRow, kind: OrderChargeKind,
   if (error) throw error;
 }
 
+/** A charge as the delivery statement writes it. */
+export type ChargeInput = {
+  kind: OrderChargeKind;
+  amount: number;
+  delivery_type: string | null;
+  attempt: number;
+};
+
+/**
+ * What a completed delivery bills, worked out and nothing written.
+ *
+ * The pricing stays here rather than moving into the statement that
+ * commits the delivery: a copy of it in plpgsql would drift from this
+ * one, and a silently wrong price is worse than a slow one.
+ *
+ * A surcharge of zero records nothing, as chargeRefrigeration has always
+ * done — the handling is still on the order and still reaches the driver,
+ * it just does not bill.
+ */
+export async function deliveryChargesFor(db: ServiceClient, order: OrderRow): Promise<ChargeInput[]> {
+  const rows: ChargeInput[] = [];
+  rows.push({
+    kind: "delivery",
+    amount: round2(Number(order.delivery_fee_charged ?? 0)),
+    delivery_type: order.delivery_type,
+    attempt: order.delivery_attempt,
+  });
+  if (order.requires_refrigeration) {
+    const ctx = await loadPricingContext(db, order.pharmacy_id);
+    if (ctx.refrigerationFee > 0) {
+      rows.push({
+        kind: "refrigeration",
+        amount: round2(ctx.refrigerationFee),
+        delivery_type: order.delivery_type,
+        attempt: order.delivery_attempt,
+      });
+    }
+  }
+  return rows;
+}
+
 /** Full quoted fee, billed when the driver completes the delivery. */
 export async function chargeDelivery(db: ServiceClient, order: OrderRow): Promise<number> {
   const amount = Number(order.delivery_fee_charged ?? 0);

@@ -21,6 +21,7 @@ import { Alert, Badge, Button, HandlingBadges, toast } from "@getmed/ui";
 import { reorderStops } from "@/lib/actions/route";
 import { ClearRouteButton, RoutePlanner, type PlanItemProps } from "@/components/route-planner";
 import { directionsUrl } from "@/lib/maps";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export type RouteStopProps = {
   id: string;
@@ -417,7 +418,7 @@ function SortableStop({ stop, position }: { stop: RouteStopProps; position: numb
             handling={{
               requiresRefrigeration: stop.handling.refrigeration,
               hasNarcotics: stop.handling.narcotics,
-              cashToCollect: stop.handling.cash != null ? formatCurrency(Number(stop.handling.cash)) : null,
+              cashToCollect: cashTag(stop.handling.cash),
               collectPrescription: stop.handling.prescription,
             }}
           />
