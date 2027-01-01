@@ -6,6 +6,7 @@ import { Info } from "lucide-react";
 import { AddressAutocomplete, Alert, Button, Field, Input, PhoneInput, Select, Switch, Textarea, toast, type AddressValue } from "@getmed/ui";
 import { BackLink } from "@/components/back-link";
 import { createOrderForPharmacy } from "@/lib/actions/orders";
+import { sanitizeCashInput } from "@getmed/core/validation";
 
 type Pharmacy = { id: string; name: string | null; city: string | null };
 
@@ -146,7 +147,17 @@ export function NewOrderForm({ pharmacies }: { pharmacies: Pharmacy[] }) {
             </label>
           </div>
           <Field label="Cash to collect" htmlFor="cash" optional className="mt-3">
-            <Input id="cash" type="number" inputMode="decimal" min={0} step="0.01" value={cash} onChange={(e) => setCash(e.target.value)} placeholder="Nothing to collect" />
+            <Input
+              id="cash"
+              type="text"
+              inputMode="decimal"
+              value={cash}
+              onChange={(e) => {
+                const next = sanitizeCashInput(e.target.value);
+                if (next !== null) setCash(next);
+              }}
+              placeholder="Nothing to collect"
+            />
           </Field>
         </div>
 

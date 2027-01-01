@@ -10,6 +10,7 @@ import { createManualOrdersAction } from "@/lib/actions/orders";
 import { DeliveryQuote } from "./delivery-quote";
 import { PatientPicker } from "./patient-picker";
 import { useAddressQuotes } from "@/lib/use-address-quotes";
+import { sanitizeCashInput } from "@getmed/core/validation";
 
 /** The earliest day the date picker offers. */
 const today = businessDay();
@@ -359,15 +360,17 @@ function HandlingFields({
             <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-500">$</span>
             <Input
               id={`cash-${idSuffix}`}
-              type="number"
-              min={0}
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               placeholder="None"
               aria-label="Cash to collect"
               className="h-9 pl-5 text-sm"
               invalid={!!error}
               value={row.cashToCollect}
-              onChange={(e) => onChange({ cashToCollect: e.target.value })}
+              onChange={(e) => {
+                const next = sanitizeCashInput(e.target.value);
+                if (next !== null) onChange({ cashToCollect: next });
+              }}
             />
           </span>
         </label>

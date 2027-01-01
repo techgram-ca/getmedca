@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { businessDay, shiftDay } from "../format";
+import { CASH_MAX } from "./cash";
 import { addressSchema, optionalNumberField, phoneSchema } from "./common";
 
 /** How far ahead a pharmacy may book. Beyond this it is not a delivery yet. */
@@ -45,7 +46,7 @@ export const manualOrderRowSchema = z.object({
   /** The driver brings the paper prescription back from the patient. */
   collectPrescription: z.boolean().optional().default(false),
   /** Blank means nothing is collected, which is not the same as collecting $0. */
-  cashToCollect: optionalNumberField(z.number().min(0, "Enter zero or more").max(100000), "Enter the amount to collect").optional(),
+  cashToCollect: optionalNumberField(z.number().min(0, "Enter zero or more").max(CASH_MAX, "That is too much to collect at a door"), "Enter the amount to collect").optional(),
 });
 export type ManualOrderRow = z.infer<typeof manualOrderRowSchema>;
 

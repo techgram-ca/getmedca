@@ -2,6 +2,7 @@ import { createServiceClient, type ServiceClient } from "@getmed/db/service";
 import { dropFromPendingHandovers } from "./handover";
 import { collectionRowsFor, recordCollections } from "../collections/service";
 import type { DeliveryZone, OrderInsert, OrderRow, OrderStatus } from "@getmed/db/types";
+import { CASH_MAX } from "../validation/cash";
 import { AppError, ForbiddenError, InvalidTransitionError, NotFoundError } from "../errors";
 import { businessDay, formatCurrency, orderTypeLabel, shortId, startOfBusinessDay, statusLabel } from "../format";
 import { inngest, orderCreated, orderResponded } from "../inngest/client";
@@ -641,7 +642,10 @@ export async function markReady(orderId: string, pharmacyId: string, handling: H
   const db = dbOf(ctx);
   const order = await loadOrder(db, orderId);
   assertPharmacyOwns(order, pharmacyId);
-  if (handling.cashToCollect != null && (!Number.isFinite(handling.cashToCollect) || handling.cashToCollect < 0)) {
+  if (
+    handling.cashToCollect != null &&
+    (!Number.isFinite(handling.cashToCollect) || handling.cashToCollect < 0 || handling.cashToCollect > CASH_MAX)
+  ) {
     throw new AppError("Enter the amount to collect, or clear it if nothing is owed");
   }
   const updated = await transition(db, order, "mark_ready", "pharmacy", pharmacyId, {
