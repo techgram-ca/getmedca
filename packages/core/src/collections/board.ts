@@ -2,7 +2,8 @@ import type { ServiceClient } from "@getmed/db/service";
 import { createServiceClient } from "@getmed/db/service";
 import type { CollectionKind } from "@getmed/db/types";
 import { owesCash } from "../orders/collection";
-import { autoAcceptsAt, collectionState, daysToAnswer, type CollectionState } from "./state";
+export * from "./card";
+import { deriveCard, type BoardItem, type DoorAnswer, type HandoverStep } from "./card";
 
 type Ctx = { db?: ServiceClient };
 const dbOf = (ctx: Ctx) => ctx.db ?? createServiceClient();
@@ -19,94 +20,6 @@ const dbOf = (ctx: Ctx) => ctx.db ?? createServiceClient();
  * of what was asked, and the collections row, when there is one, is the
  * outcome.
  */
-export type BoardStatus =
-  /** The pharmacy asked. Nobody has been to the door yet. */
-  | "requested"
-  /** Delivered, but the driver never answered the question. */
-  | "no_answer"
-  /** The driver went and could not collect it. The reason is the whole story. */
-  | "not_collected"
-  | "with_driver"
-  | "waiting"
-  | "disputed"
-  | "settled";
-
-/**
- * What a card says, from whether anyone has answered and what they said.
- *
- * Split out and pure because the difference between "nobody has been yet"
- * and "somebody went and never answered" is the whole value of the board
- * to a dispatcher, and it is decided by two nullable fields that are easy
- * to get the wrong way round.
- */
-export function boardStatus(
-  outcome: CollectionState | null,
-  deliveredAt: string | null,
-): BoardStatus {
-  if (!outcome) return deliveredAt ? "no_answer" : "requested";
-  if (outcome === "not_collected") return "not_collected";
-  if (outcome === "accepted" || outcome === "resolved") return "settled";
-  return outcome;
-}
-
-/**
- * When a collection stopped being anyone's problem.
- *
- * Three different things end one, and only two of them leave a timestamp.
- * A pharmacy confirming writes received_at; an admin settling a query
- * writes resolved_at; and an item nobody objected to for three days is
- * accepted by the clock alone, which writes nothing at all — so its date
- * has to be worked out the same way the status is.
- *
- * Null while the thing is still open, which is what the Open tab keys on.
- */
-export function settledAt(
-  r: { resolvedAt: string | null; receivedAt: string | null; returnSubmittedAt: string | null },
-  now: Date = new Date(),
-): string | null {
-  if (r.resolvedAt) return r.resolvedAt;
-  if (r.receivedAt) return r.receivedAt;
-  if (r.returnSubmittedAt) {
-    const auto = autoAcceptsAt(r.returnSubmittedAt);
-    if (now.getTime() >= auto.getTime()) return auto.toISOString();
-  }
-  return null;
-}
-
-export type HandoverStep = { from: string | null; to: string | null; at: string };
-
-export type BoardItem = {
-  /** One order can owe cash and a prescription; each is its own card. */
-  id: string;
-  orderId: string;
-  reference: string;
-  kind: CollectionKind;
-  amount: number | null;
-  status: BoardStatus;
-  pharmacyId: string;
-  pharmacyName: string;
-  patientName: string;
-  address: string;
-  /** When the pharmacy asked, which is the order being raised. */
-  requestedAt: string;
-  deliveredAt: string | null;
-  /** Who is carrying it now, or who is due to. */
-  driverId: string | null;
-  driverName: string | null;
-  /** Who took it at the door, when that is somebody else. Never moves. */
-  collectedById: string | null;
-  collectedByName: string | null;
-  /** What the driver typed at the door: the reason it was not collected,
-   *  or whatever they noted about handing it over. */
-  note: string | null;
-  disputeNote: string | null;
-  /** Days the pharmacy has left to answer. Only meaningful while waiting. */
-  daysLeft: number;
-  /** When it stopped being open. Null while it still is. */
-  settledAt: string | null;
-  handovers: HandoverStep[];
-};
-
 type OrderRowish = {
   id: string;
   pharmacy_id: string;
@@ -119,9 +32,16 @@ type OrderRowish = {
   status: string;
   created_at: string;
   delivered_at: string | null;
+  failed_at: string | null;
   assigned_driver_id: string | null;
   pharmacies: { name: string } | null;
   drivers: { name: string } | null;
+  proof_of_delivery: {
+    collected_cash: boolean | null;
+    collected_cash_note: string | null;
+    collected_prescription: boolean | null;
+    collected_prescription_note: string | null;
+  } | null;
 };
 
 const address = (o: OrderRowish) =>
@@ -130,25 +50,46 @@ const address = (o: OrderRowish) =>
 /** Orders that never reached a door owe nothing back. */
 const DEAD = new Set(["cancelled", "rejected", "timed_out"]);
 
-export async function collectionBoard(ctx: Ctx = {}): Promise<BoardItem[]> {
+/**
+ * The cards, and the instant they were worked out against.
+ *
+ * The countdowns come back as deadlines rather than as remaining time, so
+ * a page has to say what "now" was to turn one into "2d 3h". Reporting it
+ * here keeps that instant the one the statuses were decided at, and keeps
+ * the clock out of the components, which must not read it while rendering.
+ */
+export type Board = { items: BoardItem[]; readAt: string };
+
+export async function collectionBoard(ctx: Ctx = {}, pharmacyId: string | null = null): Promise<Board> {
   const db = dbOf(ctx);
+  const readAt = new Date();
 
   // What was asked for. A zero is not a collection — the same rule owesCash
   // has always applied — so an order where a pharmacy typed 0 makes no card.
-  const { data: orders, error } = await db
+  let q = db
     .from("orders")
     .select(
       "id, pharmacy_id, patient_name, delivery_address_line, delivery_city, delivery_postal_code," +
-        " cash_to_collect, collect_prescription, status, created_at, delivered_at, assigned_driver_id," +
-        " pharmacies(name), drivers!orders_assigned_driver_id_fkey(name)",
+        " cash_to_collect, collect_prescription, status, created_at, delivered_at, failed_at, assigned_driver_id," +
+        " pharmacies(name), drivers!orders_assigned_driver_id_fkey(name)," +
+        // The driver's answers are written here in the same breath as the
+        // collections row. Reading both means a card can still say what
+        // happened at the door when the row is missing, which is how every
+        // delivery from before the write became atomic looks.
+        " proof_of_delivery(collected_cash, collected_cash_note, collected_prescription, collected_prescription_note)",
     )
     .or("cash_to_collect.gt.0,collect_prescription.is.true")
     .order("created_at", { ascending: false })
     .limit(1000);
+  // Narrowed in the query, not afterwards: filtering a thousand rows from
+  // every pharmacy down to one pharmacy's own would drop theirs entirely
+  // once the network is busy enough to fill that limit without them.
+  if (pharmacyId) q = q.eq("pharmacy_id", pharmacyId);
+  const { data: orders, error } = await q;
   if (error) throw error;
 
   const live = ((orders ?? []) as unknown as OrderRowish[]).filter((o) => !DEAD.has(o.status));
-  if (live.length === 0) return [];
+  if (live.length === 0) return { items: [], readAt: readAt.toISOString() };
 
   // The outcome, where a driver has answered. Every row, not only the
   // collected ones: "went and could not get it" is a result dispatch needs.
@@ -178,75 +119,149 @@ export async function collectionBoard(ctx: Ctx = {}): Promise<BoardItem[]> {
 
   const items: BoardItem[] = [];
   for (const o of live) {
+    const outcomeOf = o.status === "failed" ? "failed" : o.status === "delivered" ? "delivered" : null;
     for (const kind of ["cash", "prescription"] as const) {
       const wanted = kind === "cash" ? owesCash({ cash: o.cash_to_collect }) : o.collect_prescription;
       if (!wanted) continue;
       const r = outcome.get(`${o.id}:${kind}`);
-      const base = {
+
+      // What the driver said, from the collections row where there is one
+      // and from the proof of delivery where there is not.
+      const proof = o.proof_of_delivery;
+      const said = kind === "cash" ? proof?.collected_cash : proof?.collected_prescription;
+      const saidNote = kind === "cash" ? proof?.collected_cash_note : proof?.collected_prescription_note;
+      const answer: DoorAnswer | null = r
+        ? {
+            collected: r.collected,
+            returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
+            receivedAt: r.received_at,
+            disputedAt: r.disputed_at,
+            resolvedAt: r.resolved_at,
+          }
+        : said == null
+          ? null
+          : { collected: said, returnSubmittedAt: null, receivedAt: null, disputedAt: null, resolvedAt: null };
+
+      const phase = deriveCard(
+        { status: o.status, deliveredAt: o.delivered_at, failedAt: o.failed_at },
+        answer,
+        readAt,
+      );
+
+      items.push({
         id: r?.id ?? `${o.id}:${kind}`,
         orderId: o.id,
         reference: o.id.slice(0, 8),
         kind,
-        amount: kind === "cash" ? o.cash_to_collect : null,
+        // The amount the driver was handed is frozen on the row; the order's
+        // own figure can be repriced afterwards and must not rewrite history.
+        amount: kind === "cash" ? (r?.amount ?? o.cash_to_collect) : null,
+        status: phase.status,
+        orderStatus: o.status,
         pharmacyId: o.pharmacy_id,
         pharmacyName: o.pharmacies?.name ?? "—",
         patientName: o.patient_name,
         address: address(o),
         requestedAt: o.created_at,
-        deliveredAt: o.delivered_at,
+        deliveryAt: o.delivered_at ?? o.failed_at,
+        deliveryOutcome: outcomeOf,
+        driverId: r?.held_by ?? o.assigned_driver_id,
+        driverName: r?.holder?.name ?? o.drivers?.name ?? null,
+        collectedById: r?.driver_id ?? null,
+        collectedByName: r?.taker?.name ?? null,
+        note: r?.note ?? saidNote ?? null,
         disputeNote: r?.dispute_note ?? null,
-        settledAt: r
-          ? settledAt({
-              resolvedAt: r.resolved_at,
-              receivedAt: r.received_at,
-              returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
-            })
-          : null,
+        openUntil: phase.openUntil,
+        settledAt: phase.settledAt,
         handovers: r ? (handovers.get(r.id) ?? []) : [],
-      };
-
-      if (!r) {
-        // Nobody has answered. Either the round has not got there yet, or it
-        // did and the question went unanswered — which is worth saying out
-        // loud rather than leaving the card looking merely pending.
-        items.push({
-          ...base,
-          status: boardStatus(null, o.delivered_at),
-          driverId: o.assigned_driver_id,
-          driverName: o.drivers?.name ?? null,
-          collectedById: null,
-          collectedByName: null,
-          note: null,
-          daysLeft: 0,
-        });
-        continue;
-      }
-
-      const state = collectionState({
-        collected: r.collected,
-        returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
-        receivedAt: r.received_at,
-        disputedAt: r.disputed_at,
-        resolvedAt: r.resolved_at,
-      });
-      const status = boardStatus(state, o.delivered_at);
-
-      items.push({
-        ...base,
-        // The amount the driver was handed is frozen on the row; the order's
-        // own figure can be repriced afterwards and must not rewrite history.
-        amount: kind === "cash" ? (r.amount ?? o.cash_to_collect) : null,
-        status,
-        driverId: r.held_by,
-        driverName: r.holder?.name ?? null,
-        collectedById: r.driver_id,
-        collectedByName: r.taker?.name ?? null,
-        note: r.note,
-        daysLeft: r.collection_returns?.submitted_at ? daysToAnswer(r.collection_returns.submitted_at) : 0,
       });
     }
   }
-  return items;
+  return { items, readAt: readAt.toISOString() };
+}
+
+/** The same board, narrowed to one pharmacy's own collections. */
+export async function collectionBoardForPharmacy(pharmacyId: string, ctx: Ctx = {}): Promise<Board> {
+  return collectionBoard(ctx, pharmacyId);
+}
+
+/**
+ * How many collections are still open, for the badge on the nav.
+ *
+ * Its own query rather than a count of collectionBoard(), because the nav
+ * is on every page and the board pulls names, addresses and handover
+ * history that a number does not need. Same rules though — it calls the
+ * same deriveCard — so the badge can never disagree with the tab it
+ * points at.
+ */
+export async function openCollectionCount(pharmacyId: string | null = null, ctx: Ctx = {}): Promise<number> {
+  const db = dbOf(ctx);
+  const readAt = new Date();
+
+  let q = db
+    .from("orders")
+    .select(
+      "id, status, cash_to_collect, collect_prescription, delivered_at, failed_at," +
+        " proof_of_delivery(collected_cash, collected_prescription)",
+    )
+    .or("cash_to_collect.gt.0,collect_prescription.is.true")
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (pharmacyId) q = q.eq("pharmacy_id", pharmacyId);
+  const { data: orders, error } = await q;
+  if (error) throw error;
+
+  type Lean = {
+    id: string; status: string; cash_to_collect: number | null; collect_prescription: boolean;
+    delivered_at: string | null; failed_at: string | null;
+    proof_of_delivery: { collected_cash: boolean | null; collected_prescription: boolean | null } | null;
+  };
+  const live = ((orders ?? []) as unknown as Lean[]).filter((o) => !DEAD.has(o.status));
+  if (live.length === 0) return 0;
+
+  const { data: rows } = await db
+    .from("collections")
+    .select("order_id, kind, collected, received_at, disputed_at, resolved_at, collection_returns(submitted_at)")
+    .in("order_id", live.map((o) => o.id))
+    .limit(2000);
+
+  type LeanRow = {
+    order_id: string; kind: CollectionKind; collected: boolean;
+    received_at: string | null; disputed_at: string | null; resolved_at: string | null;
+    collection_returns: { submitted_at: string } | null;
+  };
+  const outcome = new Map<string, LeanRow>();
+  for (const r of (rows ?? []) as unknown as LeanRow[]) outcome.set(`${r.order_id}:${r.kind}`, r);
+
+  let open = 0;
+  for (const o of live) {
+    for (const kind of ["cash", "prescription"] as const) {
+      const wanted = kind === "cash" ? owesCash({ cash: o.cash_to_collect }) : o.collect_prescription;
+      if (!wanted) continue;
+      const r = outcome.get(`${o.id}:${kind}`);
+      const said = kind === "cash"
+        ? o.proof_of_delivery?.collected_cash
+        : o.proof_of_delivery?.collected_prescription;
+      const answer: DoorAnswer | null = r
+        ? {
+            collected: r.collected,
+            returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
+            receivedAt: r.received_at,
+            disputedAt: r.disputed_at,
+            resolvedAt: r.resolved_at,
+          }
+        : said == null
+          ? null
+          : { collected: said, returnSubmittedAt: null, receivedAt: null, disputedAt: null, resolvedAt: null };
+      const phase = deriveCard(
+        { status: o.status, deliveredAt: o.delivered_at, failedAt: o.failed_at },
+        answer,
+        readAt,
+      );
+      if (phase.settledAt === null) open += 1;
+    }
+  }
+  return open;
 }
 
 /** Who has carried each item, for the cards where that is more than one person. */
