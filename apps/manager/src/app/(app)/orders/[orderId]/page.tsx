@@ -10,6 +10,7 @@ import {
 } from "@getmed/ui";
 import { BackLink } from "@/components/back-link";
 import { HandoverPanel } from "@/components/handover-panel";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export const dynamic = "force-dynamic";
 
@@ -79,7 +80,7 @@ export default async function ManagerOrderDetail({
           handling={{
             requiresRefrigeration: o.requires_refrigeration,
             hasNarcotics: o.has_narcotics,
-            cashToCollect: o.cash_to_collect != null ? formatCurrency(Number(o.cash_to_collect)) : null,
+            cashToCollect: cashTag(o.cash_to_collect),
             collectPrescription: o.collect_prescription,
           }}
         />

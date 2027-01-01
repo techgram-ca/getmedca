@@ -54,31 +54,32 @@ const clean = (s: string | null | undefined): string | null => {
  * carried in the same car and will be handed over in the same breath, but
  * from here they settle on their own.
  */
-export async function recordCollections(
-  db: ServiceClient,
-  order: Pick<OrderRow, "id" | "pharmacy_id" | "cash_to_collect" | "collect_prescription">,
-  driverId: string,
-  answered: CollectionRecord,
-): Promise<void> {
-  const rows: {
-    order_id: string;
-    pharmacy_id: string;
-    driver_id: string;
-    held_by: string;
-    kind: CollectionKind;
-    amount: number | null;
-    collected: boolean;
-    note: string | null;
-  }[] = [];
+/** One row per thing the driver came away with, as the database stores them. */
+export type CollectionRowInput = {
+  kind: CollectionKind;
+  amount: number | null;
+  collected: boolean;
+  note: string | null;
+};
 
+/**
+ * What this delivery owes the counter, worked out and nothing written.
+ *
+ * Split out from the write so the delivery can hand these to the one
+ * statement that commits the whole delivery at once. Zero is not a
+ * collection: owesCash has always said so, and an order carrying a zero
+ * used to build a row here that asked a driver to account for money
+ * nobody was owed.
+ */
+export function collectionRowsFor(
+  order: Pick<OrderRow, "cash_to_collect" | "collect_prescription">,
+  answered: CollectionRecord,
+): CollectionRowInput[] {
+  const rows: CollectionRowInput[] = [];
   // Null is "never asked", which is not a no: an order that owed nothing
   // leaves nothing to track, and must not show up as a missed collection.
   if (owesCash({ cash: order.cash_to_collect }) && answered.collected_cash != null) {
     rows.push({
-      order_id: order.id,
-      pharmacy_id: order.pharmacy_id,
-      driver_id: driverId,
-      held_by: driverId,
       kind: "cash",
       amount: order.cash_to_collect,
       collected: answered.collected_cash,
@@ -87,16 +88,28 @@ export async function recordCollections(
   }
   if (order.collect_prescription && answered.collected_prescription != null) {
     rows.push({
-      order_id: order.id,
-      pharmacy_id: order.pharmacy_id,
-      driver_id: driverId,
-      held_by: driverId,
       kind: "prescription",
       amount: null,
       collected: answered.collected_prescription,
       note: clean(answered.collected_prescription_note),
     });
   }
+  return rows;
+}
+
+export async function recordCollections(
+  db: ServiceClient,
+  order: Pick<OrderRow, "id" | "pharmacy_id" | "cash_to_collect" | "collect_prescription">,
+  driverId: string,
+  answered: CollectionRecord,
+): Promise<void> {
+  const rows = collectionRowsFor(order, answered).map((r) => ({
+    order_id: order.id,
+    pharmacy_id: order.pharmacy_id,
+    driver_id: driverId,
+    held_by: driverId,
+    ...r,
+  }));
   if (rows.length === 0) return;
 
   // A redelivery can run this twice; the second must not make a duplicate

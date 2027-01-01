@@ -13,6 +13,7 @@ import { EscalationForm } from "@/components/escalation-form";
 import { RetryDelivery } from "@/components/retry-delivery";
 import { adminOrders, escalationReason, withNames } from "@/lib/queries";
 import { IN_FLIGHT_STATUSES } from "@getmed/core/orders/state-machine";
+import { cashTag } from "@getmed/core/orders/collection";
 
 export default async function AdminOrderDetail({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -47,7 +48,7 @@ export default async function AdminOrderDetail({ params }: { params: Promise<{ o
         handling={{
           requiresRefrigeration: o!.requires_refrigeration,
           hasNarcotics: o!.has_narcotics,
-          cashToCollect: o!.cash_to_collect != null ? formatCurrency(Number(o!.cash_to_collect)) : null,
+          cashToCollect: cashTag(o!.cash_to_collect),
           collectPrescription: o!.collect_prescription,
         }}
       />

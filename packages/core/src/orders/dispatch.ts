@@ -33,7 +33,7 @@ export type DispatchStop = {
   lat: number | null;
   lng: number | null;
   /** What decides which driver can take it. */
-  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null };
+  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
   /** Written on the bag once collected; null until then. */
   bagNumber: number | null;
   driver: { id: string; name: string } | null;

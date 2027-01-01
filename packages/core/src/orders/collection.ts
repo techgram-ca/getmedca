@@ -9,6 +9,8 @@
  * reason anyone goes looking later.
  */
 
+import { formatCurrency } from "../format";
+
 /** The order's obligations, as the delivery screen needs to know them. */
 export type CollectionDuty = {
   /** Dollars owed at the door, or null when nothing is. */
@@ -40,6 +42,23 @@ export const COLLECTION_NOTE_MAX = 300;
 /** Whether this order owes money back. A zero amount is not a collection. */
 export function owesCash(duty: Pick<CollectionDuty, "cash">): boolean {
   return duty.cash != null && duty.cash > 0;
+}
+
+/**
+ * The badge for money due at the door, or null when none is.
+ *
+ * The same rule as owesCash, in the form a screen needs, because the two
+ * drifted apart: owesCash has always known that zero is not a collection,
+ * while every screen tested the amount for null alone and so rendered
+ * "Collect $0.00" on orders where a pharmacy had typed a zero. A driver
+ * reading that has to go and ask whether it means anything.
+ *
+ * Anything unparseable is treated as nothing rather than shown as NaN.
+ */
+export function cashTag(cash: number | string | null | undefined): string | null {
+  if (cash == null || cash === "") return null;
+  const n = Number(cash);
+  return Number.isFinite(n) && n > 0 ? formatCurrency(n) : null;
 }
 
 /** Whether the delivery screen has anything to ask about at all. */

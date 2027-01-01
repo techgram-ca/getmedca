@@ -17,6 +17,7 @@ import { OnRoadCard, type OnRoadDelivery } from "@/components/on-road-card";
 import { setUrlParam, useUrlParam } from "@/lib/url-state";
 import { IN_CAR_STATUSES } from "@getmed/core/orders/state-machine";
 import type { OrderStatus } from "@getmed/db/types";
+import { cashTag } from "@getmed/core/orders/collection";
 
 /** Collected, whether or not the driver has set off. Both are past taking back. */
 const inCar = (status: string) => IN_CAR_STATUSES.includes(status as OrderStatus);
@@ -627,7 +628,11 @@ function DriverPicker({
 }
 
 /** The board's handling shape, in the words every other screen uses. */
-function Handling({ handling }: { handling: { refrigeration: boolean; narcotics: boolean; cash: number | null } }) {
+function Handling({
+  handling,
+}: {
+  handling: { refrigeration: boolean; narcotics: boolean; cash: number | null; prescription: boolean };
+}) {
   return (
     <HandlingBadges
       compact
@@ -635,7 +640,8 @@ function Handling({ handling }: { handling: { refrigeration: boolean; narcotics:
       handling={{
         requiresRefrigeration: handling.refrigeration,
         hasNarcotics: handling.narcotics,
-        cashToCollect: handling.cash != null ? formatCurrency(Number(handling.cash)) : null,
+        cashToCollect: cashTag(handling.cash),
+        collectPrescription: handling.prescription,
       }}
     />
   );

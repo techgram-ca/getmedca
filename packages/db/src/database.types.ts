@@ -1111,6 +1111,26 @@ export type Database = {
       reorder_route_stops: { Args: { p_route_id: string; p_stop_ids: string[] }; Returns: number };
       /* Drops push_log rows older than a fortnight. Called from the write path. */
       prune_push_log: { Args: Record<string, never>; Returns: void };
+      /** Commits a delivery in one transaction: status, event, proof, collections, charges. */
+      deliver_order_atomic: {
+        Args: {
+          p_order_id: string;
+          p_expected_status: OrderStatus;
+          p_driver_id: string;
+          p_delivered_at: string;
+          p_actor_name: string | null;
+          p_photo_path: string;
+          p_signature_path: string;
+          p_note: string | null;
+          p_collected_cash: boolean | null;
+          p_collected_cash_note: string | null;
+          p_collected_prescription: boolean | null;
+          p_collected_prescription_note: string | null;
+          p_collections: unknown;
+          p_charges: unknown;
+        };
+        Returns: OrderRow;
+      };
     };
     Enums: {
       user_role: UserRole;

@@ -5,25 +5,21 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 /**
- * A structural guard, not a behavioural one.
+ * A structural guard on the one rule that cost real money.
  *
- * deliverOrder runs without a transaction: the status change commits on its
- * own line, and every step after it is a step in which an order can end up
- * delivered but never billed. That is not a theory — an order carrying a
- * collection went out unbilled because the step recording the collection
- * threw, and the billing two lines below it never ran. The money was only
- * found by reconciling a day's takings by hand.
+ * deliverOrder used to write five things through five round trips, with
+ * the status committed on the first. An order carrying three cents of
+ * cash went out delivered and never billed, because the step recording
+ * the collection threw and the billing below it never ran.
  *
- * Stubbing the whole of deliverOrder to prove this would take a fake for
- * every table it touches, and would break on changes that have nothing to
- * do with billing. The invariant worth keeping is simply that nothing
- * fallible sits between the status and the charge, so that is what this
- * asserts, against the source itself.
+ * It now commits all five in one statement. What must not come back is a
+ * second write alongside that call: anything written separately is
+ * outside the transaction again, and the bug returns in a quieter form.
+ * Stubbing the whole function to prove this would need a fake for every
+ * table it touches and would break on changes that have nothing to do
+ * with billing, so the invariant is asserted against the source.
  */
-const src = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "service.ts"),
-  "utf8",
-);
+const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "service.ts"), "utf8");
 
 const body = (() => {
   const start = src.indexOf("export async function deliverOrder(");
@@ -32,24 +28,45 @@ const body = (() => {
   return src.slice(start, next === -1 ? undefined : next);
 })();
 
-const at = (needle: string) => {
-  const i = body.indexOf(needle);
-  assert.notEqual(i, -1, `deliverOrder no longer contains ${needle} — update this guard`);
-  return i;
-};
+test("the delivery is committed by the atomic statement", () => {
+  assert.ok(
+    body.includes('db.rpc("deliver_order_atomic"'),
+    "deliverOrder no longer calls deliver_order_atomic. If the delivery has gone " +
+      "back to writing its own rows, the status commits first and any later " +
+      "failure can leave the order delivered and unbilled.",
+  );
+});
 
-test("delivery is billed before anything that can fail", () => {
-  const charge = at("chargeDelivery(");
-  for (const fallible of ["proof_of_delivery", "recordCollections(", "notify("]) {
+test("nothing that belongs in the transaction is written beside it", () => {
+  for (const escaped of [
+    'from("orders")',
+    'from("order_events")',
+    'from("proof_of_delivery")',
+    'from("order_charges")',
+    'from("collections")',
+    "chargeDelivery(",
+    "chargeRefrigeration(",
+    "recordCollections(",
+    "transition(db, order",
+  ]) {
     assert.ok(
-      charge < at(fallible),
-      `${fallible} runs before the billing in deliverOrder. There is no transaction ` +
-        `here, so if it throws the order is already delivered and is never charged. ` +
-        `Move the chargeDelivery/chargeRefrigeration pair back above it.`,
+      !body.includes(escaped),
+      `deliverOrder writes ${escaped} outside deliver_order_atomic. That write ` +
+        `is not in the transaction, so it can fail on its own and leave the ` +
+        `delivery half-recorded. Pass it to the statement instead.`,
     );
   }
 });
 
-test("the status change still comes first, so nothing bills an undelivered order", () => {
-  assert.ok(at('transition(db, order, "deliver"') < at("chargeDelivery("));
+test("the state machine is still checked before anything is written", () => {
+  const guard = body.indexOf('canTransition("deliver"');
+  const commit = body.indexOf('db.rpc("deliver_order_atomic"');
+  assert.notEqual(guard, -1, "deliverOrder no longer checks canTransition");
+  assert.ok(guard < commit, "the transition check must come before the commit");
+});
+
+test("notifications stay outside the transaction", () => {
+  const commit = body.indexOf('db.rpc("deliver_order_atomic"');
+  assert.ok(body.indexOf("notify(") > commit, "a message that cannot be unsent must not sit inside a rollback");
+  assert.ok(body.indexOf("notifyDispatch(") > commit);
 });
