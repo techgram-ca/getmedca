@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ForbiddenError, UnauthorizedError } from "@getmed/core/errors";
 import { logout } from "@/lib/actions/auth";
 import { requireDriver } from "@getmed/core/auth";
+import { openCollectionCountForDriver } from "@getmed/core/collections";
 import { NoAccess, PushOptIn } from "@getmed/ui";
 import { AppShell } from "@/components/app-shell";
 import { LiveDeliveries } from "@/components/live-deliveries";
@@ -25,9 +26,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (err instanceof ForbiddenError) return <NoAccess message={err.message} signOut={logout} />;
     throw err;
   }
+  const openCollections = await openCollectionCountForDriver(ctx.driver.id, { db: ctx.db });
   return (
     <AppShell
       driverName={ctx.driver.name}
+      openCollections={openCollections}
       // Read once per request on the server, not during a React render: this
       // is a dynamic page, so it is a fresh number every time the round is
       // built, and that is what the staleness clock measures.
