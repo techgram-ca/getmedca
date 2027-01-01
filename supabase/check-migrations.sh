@@ -16,6 +16,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Cascade notices from the schema drop below are not news.
+export PGOPTIONS=${PGOPTIONS:+$PGOPTIONS }--client_min_messages=warning
+
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 cp supabase/migrations/*.sql "$WORK/"
