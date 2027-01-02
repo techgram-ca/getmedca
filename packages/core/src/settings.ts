@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS: PlatformSettingsRow = {
   route_pickup_minutes: 4,
   route_delivery_minutes: 4,
   hst_number: null,
+  invoice_reminder_subject: null,
+  invoice_reminder_body: null,
   launched_at: null,
   launch_message: null,
   updated_at: new Date(0).toISOString(),

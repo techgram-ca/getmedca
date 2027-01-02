@@ -25,11 +25,14 @@ export async function setPharmacyStatus(pharmacyId: string, status: "approved" |
         : { status: "pending" as const, submitted_at: null, rejected_reason: reason ?? "Application not approved" };
   const { error } = await db.from("pharmacies").update(patch).eq("id", pharmacyId);
   if (error) return { ok: false, error: error.message };
-  if (p.email) {
-    const subject = status === "approved" ? "Your GetMed pharmacy listing is live" : status === "inactive" ? "Your GetMed listing has been set inactive" : "Your GetMed application needs attention";
-    const body = status === "approved"
-      ? `Hi ${p.name},\n\nYour pharmacy has been approved and is now visible to patients on GetMed.`
-      : `Hi ${p.name},\n\n${status === "inactive" ? "Your listing has been set inactive" : "We could not approve your application"}: ${reason ?? ""}\n\nPlease contact GetMed support if you have questions.`;
+  // Approval sends nothing. The welcome that actually goes out is written by
+  // hand, per pharmacy, after the call that approves them — and a terse
+  // automatic "your listing is live" landing first made that one read as a
+  // duplicate. Going inactive and being turned down still send, because
+  // nobody writes those by hand and a pharmacy is owed the reason.
+  if (p.email && status !== "approved") {
+    const subject = status === "inactive" ? "Your GetMed listing has been set inactive" : "Your GetMed application needs attention";
+    const body = `Hi ${p.name},\n\n${status === "inactive" ? "Your listing has been set inactive" : "We could not approve your application"}: ${reason ?? ""}\n\nPlease contact GetMed support if you have questions.`;
     await sendEmail(p.email, subject, body).catch(() => undefined);
   }
   revalidatePath("/pharmacies");

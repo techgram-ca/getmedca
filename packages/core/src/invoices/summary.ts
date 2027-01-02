@@ -1,6 +1,6 @@
 import type { ServiceClient } from "@getmed/db/service";
 import type { DeliveryZone, OrderChargeKind, OrderSource } from "@getmed/db/types";
-import { businessDay, zonedInstant } from "../format";
+import { BUSINESS_ZONE, businessDay, slugify, zonedInstant } from "../format";
 import { DELIVERY_ZONES, zoneLabel } from "../pricing";
 import { getPlatformSettings } from "../settings";
 import { withTax } from "./tax";
@@ -206,4 +206,27 @@ export async function listInvoiceMonths(db: ServiceClient, pharmacyId: string): 
     if (inv) out.push(inv);
   }
   return out;
+}
+
+/**
+ * What the downloaded PDF is called.
+ *
+ * It used to be the period alone, so an admin working through a month's
+ * unpaid invoices collected a downloads folder full of files with the same
+ * name, distinguishable only by the number the browser appended. The
+ * pharmacy is the thing that tells them apart, so it leads.
+ *
+ * The month is short and the year is in full — "dec-2026" sorts badly but
+ * reads at a glance, which is what a filename is for. The pharmacy's name
+ * goes through the same slug rules as its public URL, so anything the
+ * filesystem would object to is already gone.
+ */
+export function invoiceFileName(inv: Pick<InvoiceSummary, "id" | "pharmacyName">): string {
+  const bounds = monthBounds(inv.id);
+  const month = bounds
+    ? bounds.start.toLocaleDateString("en-CA", { month: "short", timeZone: BUSINESS_ZONE }).toLowerCase()
+    : "";
+  const year = inv.id.slice(0, 4);
+  const name = slugify(inv.pharmacyName);
+  return [name || "invoice", month, year].filter(Boolean).join("-") + ".pdf";
 }

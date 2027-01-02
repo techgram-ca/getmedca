@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DELIVERY_ZONES, FIXED_ZONES, defaultZonePrices, zoneLabel } from "./index.ts";
+import { DEFAULT_SETTINGS } from "../settings";
 
 test("Zone 5 is offered but carries no configured price", () => {
   assert.equal(DELIVERY_ZONES.length, 5);
@@ -18,25 +19,12 @@ test("labels cover every zone and fall back for missing ones", () => {
 });
 
 test("defaults are read as numbers even when the driver returns strings", () => {
+  // Spread over the real defaults rather than spelled out in full: this is
+  // about one string fee being coerced, and a literal listing every column
+  // broke every time the settings row gained one.
   const prices = defaultZonePrices({
-    id: 1,
-    search_radius_km: 10,
-    search_result_limit: 10,
-    sla_minutes: 30,
+    ...DEFAULT_SETTINGS,
     default_zone1_fee: "4.50" as unknown as number,
-    default_zone2_fee: 8,
-    default_zone3_fee: 12,
-    default_zone4_fee: 18,
-    default_remote_per_km: 1.2,
-    remote_quote_span: 6,
-    failed_delivery_fee_percent: 100,
-    default_refrigeration_fee: 0,
-    route_pickup_minutes: 4,
-    route_delivery_minutes: 4,
-    hst_number: null,
-    launched_at: null,
-    launch_message: null,
-    updated_at: "",
   });
   assert.deepEqual(prices, { zone1: 4.5, zone2: 8, zone3: 12, zone4: 18 });
 });

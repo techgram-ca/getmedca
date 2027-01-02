@@ -3,6 +3,8 @@ import type { PharmacyInvoiceRow } from "@getmed/db/types";
 import { BUSINESS_ZONE } from "../format";
 import { monthBounds, monthId } from "./summary";
 import { withTax } from "./tax";
+import type { ReminderFacts } from "./reminder";
+import type { EmailAttachment, SmtpConfig } from "../notifications/send";
 
 /** One pharmacy's month, as the billing screen needs it. */
 export type AdminInvoiceRow = {
@@ -237,13 +239,67 @@ export function reminderBody(input: {
  * recorded only when it succeeded, so a failed send does not look like a
  * pharmacy that has been chased.
  */
+/**
+ * The facts one pharmacy's chaser is rendered against.
+ *
+ * Built here rather than in the action so that the preview an admin edits
+ * and the mail a batch run sends are filled from the same place. Two
+ * copies of this would differ the first time a figure changed.
+ */
+export function reminderFacts(
+  row: AdminInvoiceRow,
+  deps: { invoiceUrl: (period: string) => string; formatCurrency: (n: number) => string },
+): ReminderFacts {
+  const bounds = monthBounds(row.period);
+  const month = bounds
+    ? bounds.start.toLocaleDateString("en-CA", { month: "long", timeZone: BUSINESS_ZONE })
+    : row.period;
+  return {
+    pharmacyName: row.pharmacyName,
+    amountDue: deps.formatCurrency(row.total),
+    totalDeliveries: row.deliveredCount,
+    failedCount: row.failedCount,
+    billMonth: month,
+    billYear: row.period.slice(0, 4),
+    invoiceLink: deps.invoiceUrl(row.period),
+  };
+}
+
+/**
+ * Sends one chaser and records that it went.
+ *
+ * The message arrives already written: a batch run renders the saved
+ * template, and chasing one pharmacy renders it and then lets an admin
+ * change the words before pressing send. This does not know which it was
+ * given, which is the point — there is one send path, so a reworded chaser
+ * cannot take a different route from an ordinary one.
+ *
+ * Sent over SMTP rather than Resend, like outreach, for the measured
+ * reason that one lands in Primary and the other in Promotions. An invoice
+ * is not marketing and is read or not read accordingly. With no mailbox
+ * configured it falls back to Resend rather than refusing, because a
+ * reminder that goes to Promotions still beats one that never leaves.
+ */
 export async function sendInvoiceReminder(
   db: ServiceClient,
   row: AdminInvoiceRow,
+  message: { subject: string; body: string },
   deps: {
-    sendEmail: (to: string, subject: string, text: string) => Promise<void>;
-    invoiceUrl: (period: string) => string;
-    formatCurrency: (n: number) => string;
+    sendEmail: (m: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+      smtp?: SmtpConfig | null;
+      replyTo?: string;
+      from?: string;
+      attachments?: EmailAttachment[];
+    }) => Promise<unknown>;
+    smtp?: SmtpConfig | null;
+    replyTo?: string;
+    from?: string;
+    /** Built only when asked for: rendering a PDF per pharmacy is not free. */
+    attachment?: () => Promise<EmailAttachment | null>;
   },
 ): Promise<ReminderResult> {
   if (row.paidAt) return { ok: false, pharmacyName: row.pharmacyName, reason: "already-paid" };
@@ -251,19 +307,28 @@ export async function sendInvoiceReminder(
   if (!row.email) return { ok: false, pharmacyName: row.pharmacyName, reason: "no-email" };
 
   try {
-    await deps.sendEmail(
-      row.email,
-      reminderSubject(row.period),
-      reminderBody({
-        pharmacyName: row.pharmacyName,
-        period: row.period,
-        total: deps.formatCurrency(row.total),
-        deliveredCount: row.deliveredCount,
-        failedCount: row.failedCount,
-        invoiceUrl: deps.invoiceUrl(row.period),
-        previousReminders: row.reminderCount,
-      }),
-    );
+    // A failed attachment must not cost the reminder. The figure and the
+    // link are the message; the PDF is a convenience, and the invoice page
+    // has one anyway.
+    let attachments: EmailAttachment[] | undefined;
+    if (deps.attachment) {
+      try {
+        const a = await deps.attachment();
+        if (a) attachments = [a];
+      } catch (err) {
+        console.error("[invoices] reminder PDF could not be built", err instanceof Error ? err.message : err);
+      }
+    }
+    await deps.sendEmail({
+      to: row.email,
+      subject: message.subject,
+      text: message.body,
+      html: textToHtml(message.body),
+      smtp: deps.smtp ?? null,
+      replyTo: deps.replyTo,
+      from: deps.from,
+      attachments,
+    });
   } catch (err) {
     return {
       ok: false,
@@ -290,4 +355,20 @@ export async function sendInvoiceReminder(
   if (error) console.error("[invoices] reminder sent but not recorded", error.message);
 
   return { ok: true, to: row.email };
+}
+
+/**
+ * The plain-text body, as the HTML half of the same message.
+ *
+ * Every client is sent both. The text is what was written and what most
+ * will show; this exists so that the ones which insist on HTML do not
+ * render the whole chaser as one run-on paragraph with the link inert.
+ */
+export function textToHtml(text: string): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  const linked = escaped.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
+  return `<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#111;white-space:pre-wrap">${linked}</div>`;
 }

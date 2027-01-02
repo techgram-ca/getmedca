@@ -807,6 +807,10 @@ export type PlatformSettingsRow = {
   updated_at: string;
   /** GetMed's GST/HST registration number, printed on pharmacy invoices. */
   hst_number: string | null;
+  /** Subject of the invoice chaser. Placeholders in [square-brackets] fill per pharmacy. */
+  invoice_reminder_subject: string | null;
+  /** Body of the invoice chaser, plain text. Edited in admin, not in a deploy. */
+  invoice_reminder_body: string | null;
 };
 
 /** A pharmacy's override of a platform default. Custom is priced per order. */

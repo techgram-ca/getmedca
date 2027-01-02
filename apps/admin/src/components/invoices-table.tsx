@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import {
-  AlertTriangle, BellRing, Check, FileText, Mail, MailWarning, Search, Undo2,
+  AlertTriangle, BellRing, Check, FileText, Mail, MailWarning, Paperclip, Pencil, Search, Undo2,
 } from "lucide-react";
 import { formatCurrency, formatDate, timeAgo } from "@getmed/core/format";
 import { monthLabel, type AdminInvoiceRow, type AdminInvoiceTotals } from "@getmed/core/invoices";
@@ -12,6 +12,7 @@ import {
   TBody, TD, TH, THead, TR, Table, toast,
 } from "@getmed/ui";
 import { markPaid, markUnpaid, sendReminders } from "@/lib/actions/invoices";
+import { ComposeDialog, TemplateDialog } from "@/components/reminder-dialogs";
 
 /**
  * A month's billing run.
@@ -35,6 +36,10 @@ export function InvoicesTable({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [paying, setPaying] = useState<AdminInvoiceRow | null>(null);
   const [confirmBulk, setConfirmBulk] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(false);
+  /** Which pharmacy's chaser is open for a last read, if any. */
+  const [composing, setComposing] = useState<string | null>(null);
+  const [bulkPdf, setBulkPdf] = useState(true);
 
   const closed = rows[0]?.closed ?? false;
 
@@ -70,7 +75,7 @@ export function InvoicesTable({
 
   const chase = (ids: string[]) =>
     start(async () => {
-      const r = await sendReminders(month, ids);
+      const r = await sendReminders(month, ids, bulkPdf);
       if (!r.ok) {
         toast.error(r.error ?? "Could not send");
         return;
@@ -134,6 +139,12 @@ export function InvoicesTable({
             <option value="paid">Paid</option>
           </Select>
         </Field>
+
+        {/* Next to the thing it governs: a template edited on a settings
+            page is one nobody finds when the wording turns out wrong. */}
+        <Button variant="ghost" disabled={pending} onClick={() => setEditingTemplate(true)}>
+          <Pencil /> Template
+        </Button>
 
         <Button
           variant="outline"
@@ -265,7 +276,7 @@ export function InvoicesTable({
                             variant="outline"
                             disabled={pending || !r.email}
                             title={r.email ? undefined : "No email address on this pharmacy"}
-                            onClick={() => chase([r.pharmacyId])}
+                            onClick={() => setComposing(r.pharmacyId)}
                           >
                             <Mail /> Remind
                           </Button>
@@ -287,6 +298,17 @@ export function InvoicesTable({
       )}
 
       <MarkPaidDialog row={paying} onClose={() => setPaying(null)} onSave={run} pending={pending} />
+
+      <TemplateDialog open={editingTemplate} onClose={() => setEditingTemplate(false)} />
+      <ComposeDialog
+        period={month}
+        pharmacyId={composing}
+        onClose={() => setComposing(null)}
+        onSent={() => {
+          setComposing(null);
+          router.refresh();
+        }}
+      />
 
       <Dialog open={confirmBulk} onOpenChange={(o) => !o && setConfirmBulk(false)}>
         <DialogContent
@@ -318,6 +340,12 @@ export function InvoicesTable({
                 end of it.
               </Alert>
             ) : null}
+            <label className="flex items-center gap-2.5 text-sm text-ink-800">
+              <Checkbox checked={bulkPdf} onCheckedChange={(on) => setBulkPdf(on === true)} />
+              <span className="flex items-center gap-1.5">
+                <Paperclip className="size-3.5 text-ink-500" /> Attach each invoice as a PDF
+              </span>
+            </label>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={() => setConfirmBulk(false)}>Cancel</Button>
               <Button
