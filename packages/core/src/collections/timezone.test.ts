@@ -17,6 +17,7 @@ import { BUSINESS_ZONE, businessDay } from "../format";
 
 const pending = (returnSubmittedAt: string) => ({
   collected: true,
+  collectedAt: null,
   returnSubmittedAt,
   receivedAt: null,
   disputedAt: null,
@@ -67,7 +68,10 @@ test("a dispute stops the clock however long it sits", () => {
   assert.equal(collectionState(f, new Date("2030-01-01T00:00:00Z")), "disputed");
 });
 
-test("something never collected never becomes anything else", () => {
-  const f = { ...pending("2020-01-01T00:00:00Z"), collected: false };
-  assert.equal(collectionState(f, new Date("2030-01-01T00:00:00Z")), "not_collected");
+test("something never collected closes once its own three days are up", () => {
+  // The clock runs from the door, not from a handover that never happened,
+  // so ten years on this is long closed rather than still open.
+  const f = { ...pending("2020-01-01T00:00:00Z"), collected: false, collectedAt: "2020-01-01T00:00:00Z" };
+  assert.equal(collectionState(f, new Date("2030-01-01T00:00:00Z")), "not_collected_closed");
+  assert.equal(collectionState(f, new Date("2020-01-02T00:00:00Z")), "not_collected");
 });

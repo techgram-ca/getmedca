@@ -20,6 +20,15 @@ const DAY_MS = 86_400_000;
 export type CollectionFacts = {
   /** What the driver said at the door. */
   collected: boolean;
+  /**
+   * When the driver answered at the door.
+   *
+   * The clock on a "no" runs from here, the way the clock on a handover
+   * runs from the return. Null only on rows written before the door
+   * answer carried a time, which settle at once rather than opening a
+   * window that could never close.
+   */
+  collectedAt: string | null;
   /** When the driver handed it back, if they have. */
   returnSubmittedAt: string | null;
   /** When the pharmacy said they had it. */
@@ -29,7 +38,10 @@ export type CollectionFacts = {
 };
 
 export type CollectionState =
+  /** The driver could not collect, and the pharmacy's three days are running. */
   | "not_collected"
+  /** Nobody took it up inside three days, or the pharmacy said the driver was right. */
+  | "not_collected_closed"
   | "with_driver"
   | "waiting"
   | "accepted"
@@ -46,12 +58,24 @@ export type CollectionState =
  * as accepted on Monday whether or not anything was running in between.
  */
 export function collectionState(f: CollectionFacts, now: Date = new Date()): CollectionState {
-  // The driver never had it, so none of the rest of this ever applies. The
-  // reason beside it is the whole of its story, and it is the pharmacy's
-  // to chase with the patient.
-  if (!f.collected) return "not_collected";
+  // An answer from the pharmacy outranks what happened at the door. This
+  // used to sit below the "never collected" line, so a pharmacy querying a
+  // driver's "they had no cash" changed nothing on any screen — which was
+  // the half of the problem they could see.
   if (f.resolvedAt) return "resolved";
   if (f.disputedAt) return "disputed";
+
+  // The driver came back with nothing. That is a claim about what happened
+  // at the door, not a closed matter, so it gets the same three days as
+  // money a pharmacy is owed: the pharmacy can take it up, and silence
+  // closes it. It used to settle the instant it was said, which left the
+  // driver's word as the last one and the pharmacy with nothing to press.
+  if (!f.collected) {
+    if (f.receivedAt) return "not_collected_closed";
+    if (!f.collectedAt) return "not_collected_closed";
+    return now.getTime() >= autoAcceptsAt(f.collectedAt).getTime() ? "not_collected_closed" : "not_collected";
+  }
+
   if (f.receivedAt) return "accepted";
   if (!f.returnSubmittedAt) return "with_driver";
   return now.getTime() >= autoAcceptsAt(f.returnSubmittedAt).getTime() ? "accepted" : "waiting";
@@ -73,12 +97,14 @@ export function daysToAnswer(returnSubmittedAt: string, now: Date = new Date()):
 
 /** Whether a pharmacy saying yes or no to this would still mean anything. */
 export function isOpen(state: CollectionState): boolean {
-  return state === "with_driver" || state === "waiting";
+  return state === "with_driver" || state === "waiting" || state === "not_collected";
 }
 
 /** Whether it is still somewhere other than the pharmacy's own hands. */
 export function isOutstanding(state: CollectionState): boolean {
-  return state === "with_driver" || state === "waiting" || state === "disputed";
+  return (
+    state === "with_driver" || state === "waiting" || state === "disputed" || state === "not_collected"
+  );
 }
 
 /**

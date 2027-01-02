@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AUTO_ACCEPT_DAYS, collectionState, daysToAnswer, isOutstanding } from "./state";
+import { AUTO_ACCEPT_DAYS, collectionState, daysToAnswer, isOpen, isOutstanding } from "./state";
 
 const NOW = new Date("2026-12-28T15:00:00Z");
 const facts = (over: Partial<Parameters<typeof collectionState>[0]> = {}) => ({
   collected: true,
+  collectedAt: null,
   returnSubmittedAt: null,
   receivedAt: null,
   disputedAt: null,
@@ -12,8 +13,8 @@ const facts = (over: Partial<Parameters<typeof collectionState>[0]> = {}) => ({
   ...over,
 });
 
-test("what the driver never took goes no further", () => {
-  assert.equal(collectionState(facts({ collected: false }), NOW), "not_collected");
+test("a door answer with no time on it settles rather than opening a clock nothing closes", () => {
+  assert.equal(collectionState(facts({ collected: false, collectedAt: null }), NOW), "not_collected_closed");
 });
 
 test("collected and not handed back is still with the driver", () => {
@@ -69,5 +70,76 @@ test("outstanding is anything not yet in the pharmacy's hands", () => {
   assert.equal(isOutstanding("waiting"), true);
   assert.equal(isOutstanding("disputed"), true);
   assert.equal(isOutstanding("accepted"), false);
-  assert.equal(isOutstanding("not_collected"), false);
+  // A driver's "could not collect" is outstanding while its three days
+  // run, and settled only once they have.
+  assert.equal(isOutstanding("not_collected"), true);
+  assert.equal(isOutstanding("not_collected_closed"), false);
+});
+
+
+// ---------------------------------------------------------------------
+// "The driver says they could not collect"
+//
+// This used to end the matter the moment it was said: the row settled on
+// the spot, the driver's own screen filed it away, and the pharmacy was
+// shown a card with nothing to press. The driver's word was the last one
+// on a claim about money, which is the one place it should not be.
+// ---------------------------------------------------------------------
+
+const AT_DOOR = "2026-12-27T09:00:00Z";
+const missed = (over = {}) => facts({ collected: false, collectedAt: AT_DOOR, ...over });
+
+test("a driver's no is open while the three days run", () => {
+  assert.equal(collectionState(missed(), NOW), "not_collected");
+});
+
+test("and the driver still sees it as outstanding, not filed away", () => {
+  assert.equal(isOutstanding(collectionState(missed(), NOW)), true);
+});
+
+test("the pharmacy can still answer it while it is open", () => {
+  assert.equal(isOpen(collectionState(missed(), NOW)), true);
+});
+
+test("three days of silence closes it", () => {
+  const after = new Date(new Date(AT_DOOR).getTime() + AUTO_ACCEPT_DAYS * 86_400_000 + 1000);
+  assert.equal(collectionState(missed(), after), "not_collected_closed");
+  assert.equal(isOutstanding(collectionState(missed(), after)), false);
+});
+
+test("the last minute before the deadline is still open", () => {
+  const just = new Date(new Date(AT_DOOR).getTime() + AUTO_ACCEPT_DAYS * 86_400_000 - 60_000);
+  assert.equal(collectionState(missed(), just), "not_collected");
+});
+
+test("the pharmacy agreeing closes it early", () => {
+  assert.equal(
+    collectionState(missed({ receivedAt: "2026-12-27T10:00:00Z" }), NOW),
+    "not_collected_closed",
+  );
+});
+
+test("the pharmacy querying it makes it a query, not a closed matter", () => {
+  // The whole point: before this, a query on a not-collected row changed
+  // nothing anybody could see.
+  assert.equal(collectionState(missed({ disputedAt: "2026-12-27T10:00:00Z" }), NOW), "disputed");
+  assert.equal(isOutstanding("disputed"), true);
+});
+
+test("a query outlives the three days rather than being closed by them", () => {
+  const after = new Date(new Date(AT_DOOR).getTime() + AUTO_ACCEPT_DAYS * 86_400_000 + 1000);
+  assert.equal(collectionState(missed({ disputedAt: "2026-12-27T10:00:00Z" }), after), "disputed");
+});
+
+test("an admin resolving it ends it whatever the door said", () => {
+  assert.equal(
+    collectionState(missed({ disputedAt: "2026-12-27T10:00:00Z", resolvedAt: "2026-12-29T10:00:00Z" }), NOW),
+    "resolved",
+  );
+});
+
+test("none of this moved what happens to money that was collected", () => {
+  assert.equal(collectionState(facts(), NOW), "with_driver");
+  assert.equal(collectionState(facts({ returnSubmittedAt: "2026-12-27T09:00:00Z" }), NOW), "waiting");
+  assert.equal(collectionState(facts({ receivedAt: "2026-12-27T09:00:00Z" }), NOW), "accepted");
 });
