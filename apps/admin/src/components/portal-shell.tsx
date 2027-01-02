@@ -7,7 +7,7 @@ import { AlertTriangle, BarChart3, Bell, Building2, Car, ClipboardList, DollarSi
 import { Logo, cn } from "@getmed/ui";
 import { logout } from "@/lib/actions/auth";
 
-type Counts = { escalations: number; pharmacies: number; support: number };
+type Counts = { escalations: number; pharmacies: number; support: number; collections: number };
 
 export function PortalShell({ counts, children }: { counts: Counts; children: React.ReactNode }) {
   const pathname = usePathname();
@@ -20,7 +20,7 @@ export function PortalShell({ counts, children }: { counts: Counts; children: Re
     { href: "/patients", label: "Patients", icon: Users },
     { href: "/drivers", label: "Drivers", icon: Car },
     { href: "/managers", label: "Managers", icon: UserCog },
-    { href: "/collections", label: "Collections", icon: Banknote },
+    { href: "/collections", label: "Collections", icon: Banknote, badge: counts.collections },
     { href: "/invoices", label: "Pharmacy invoices", icon: ReceiptText },
     { href: "/pricing", label: "Pricing", icon: DollarSign },
     { href: "/postal-areas", label: "Postal areas", icon: MapPin },

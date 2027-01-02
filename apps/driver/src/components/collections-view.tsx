@@ -108,7 +108,13 @@ export function CollectionsView({
   // Settled, which told the driver the matter was closed while the
   // pharmacy was still looking at it.
   const unanswered = open.filter((i) => i.state === "not_collected").filter(matches);
-  const accepted = done.filter((i) => i.state !== "not_collected_closed").filter(matches);
+  // A query an admin has closed is not "with the pharmacy" — it may have
+  // ended either way — and the answer is the one thing the driver most
+  // wants to read, since it is a ruling on their own account of the door.
+  const settledQueries = done.filter((i) => i.state === "resolved").filter(matches);
+  const accepted = done
+    .filter((i) => i.state !== "not_collected_closed" && i.state !== "resolved")
+    .filter(matches);
   const missed = done.filter((i) => i.state === "not_collected_closed").filter(matches);
 
   const groups = new Map<string, CollectionView[]>();
@@ -215,9 +221,15 @@ export function CollectionsView({
               {queried.map((i) => (
                 <li key={i.id} className="px-4 py-3">
                   <Row item={i} showPharmacy />
+                  {/* Not always a missing hand-back any more: a pharmacy can
+                      now query a collection the driver never made, where
+                      "says they did not get this" describes nothing that
+                      happened. The note is the query. */}
                   <p className="mt-1 pl-6 text-xs font-medium text-red-700">
-                    {i.pharmacyName} says they did not get this{i.disputeNote ? `: ${i.disputeNote}` : ""}
+                    {i.pharmacyName} queries this collection
+                    {i.disputeNote ? `: ${i.disputeNote}` : ""}
                   </p>
+                  {i.note ? <DriverNote label="Driver notes">{i.note}</DriverNote> : null}
                 </li>
               ))}
             </Section>
@@ -239,6 +251,24 @@ export function CollectionsView({
         </>
       ) : (
         <>
+          {settledQueries.length > 0 ? (
+            <Section title="Queries settled">
+              {settledQueries.map((i) => (
+                <li key={i.id} className="px-4 py-3">
+                  <Row item={i} showPharmacy />
+                  {i.note ? <DriverNote label="Driver notes">{i.note}</DriverNote> : null}
+                  {i.disputeNote ? (
+                    <DriverNote label={`${i.pharmacyName} notes`}>{i.disputeNote}</DriverNote>
+                  ) : null}
+                  {/* The ruling on their own account of the door. Shown
+                      here because it was only ever on the admin's screen,
+                      and the driver is the person it is about. */}
+                  {i.resolution ? <DriverNote label="Admin notes">{i.resolution}</DriverNote> : null}
+                </li>
+              ))}
+            </Section>
+          ) : null}
+
           {accepted.length > 0 ? (
             <Section title="With the pharmacy">
               {accepted.slice(0, 50).map((i) => (
@@ -262,6 +292,15 @@ export function CollectionsView({
         </>
       )}
     </div>
+  );
+}
+
+/** One person's words on a collection, said to be theirs. */
+function DriverNote({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <p className="mt-1 pl-6 text-xs text-ink-600">
+      <span className="font-semibold">{label}:</span> <span className="italic">{children}</span>
+    </p>
   );
 }
 
