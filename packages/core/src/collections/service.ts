@@ -255,7 +255,7 @@ export async function markReceived(
   ctx: Ctx = {},
 ): Promise<number> {
   const db = dbOf(ctx);
-  const { data } = await db
+  const { data, error } = await db
     .from("collections")
     .update({ received_at: new Date().toISOString(), received_by: receivedBy })
     .in("id", collectionIds)
@@ -263,6 +263,11 @@ export async function markReceived(
     .is("received_at", null)
     .is("disputed_at", null)
     .select("id");
+  // A refused write used to be indistinguishable from a write that matched
+  // nothing, and the caller reports the latter as "already settled". That
+  // is what a database constraint rejecting this looked like from the
+  // outside: a confident, wrong answer about rows that were in fact fine.
+  if (error) throw new AppError(error.message, 500);
   const ids = (data ?? []).map((d) => d.id);
   await dropFromPendingCollectionHandovers(db, ids, { by: "pharmacy" });
   return ids.length;
@@ -283,7 +288,7 @@ export async function disputeCollection(
   ctx: Ctx = {},
 ): Promise<CollectionRow> {
   const db = dbOf(ctx);
-  const { data } = await db
+  const { data, error } = await db
     .from("collections")
     .update({ disputed_at: new Date().toISOString(), dispute_note: clean(note) })
     .eq("id", collectionId)
@@ -292,6 +297,9 @@ export async function disputeCollection(
     .is("disputed_at", null)
     .select("*")
     .maybeSingle();
+  // Same reason as markReceived: a rejected write is not a settled row,
+  // and saying so sent whoever hit it looking in the wrong place.
+  if (error) throw new AppError(error.message, 500);
   if (!data) throw new AppError("That has already been settled", 409);
   return data;
 }
