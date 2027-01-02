@@ -103,8 +103,13 @@ export function CollectionsView({
   const holding = carried.filter(matches);
   const waiting = open.filter((i) => i.state === "waiting").filter(matches);
   const queried = open.filter((i) => i.state === "disputed").filter(matches);
-  const accepted = done.filter((i) => i.state !== "not_collected").filter(matches);
-  const missed = done.filter((i) => i.state === "not_collected").filter(matches);
+  // Still open: the driver said they could not collect, and the pharmacy's
+  // three days to take that up are running. It used to drop straight into
+  // Settled, which told the driver the matter was closed while the
+  // pharmacy was still looking at it.
+  const unanswered = open.filter((i) => i.state === "not_collected").filter(matches);
+  const accepted = done.filter((i) => i.state !== "not_collected_closed").filter(matches);
+  const missed = done.filter((i) => i.state === "not_collected_closed").filter(matches);
 
   const groups = new Map<string, CollectionView[]>();
   for (const i of holding) groups.set(i.pharmacyId, [...(groups.get(i.pharmacyId) ?? []), i]);
@@ -212,6 +217,20 @@ export function CollectionsView({
                   <Row item={i} showPharmacy />
                   <p className="mt-1 pl-6 text-xs font-medium text-red-700">
                     {i.pharmacyName} says they did not get this{i.disputeNote ? `: ${i.disputeNote}` : ""}
+                  </p>
+                </li>
+              ))}
+            </Section>
+          ) : null}
+
+          {unanswered.length > 0 ? (
+            <Section title="Could not collect">
+              {unanswered.map((i) => (
+                <li key={i.id} className="px-4 py-3">
+                  <Row item={i} showPharmacy />
+                  {i.note ? <p className="mt-1 pl-6 text-xs italic text-ink-500">{i.note}</p> : null}
+                  <p className="mt-1 pl-6 text-xs text-ink-500">
+                    Nothing for you to do. {i.pharmacyName} has three days to query it.
                   </p>
                 </li>
               ))}
@@ -635,6 +654,7 @@ function StateTag({ item }: { item: CollectionView }) {
     );
   }
   if (item.state === "resolved") return <Badge tone="neutral">Settled</Badge>;
-  if (item.state === "not_collected") return <Badge tone="neutral">Not collected</Badge>;
+  if (item.state === "not_collected") return <Badge tone="warning">Not collected</Badge>;
+  if (item.state === "not_collected_closed") return <Badge tone="neutral">Not collected</Badge>;
   return null;
 }

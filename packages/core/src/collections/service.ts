@@ -153,6 +153,7 @@ function toView(r: Joined, now: Date): CollectionView {
     state: collectionState(
       {
         collected: r.collected,
+        collectedAt: r.collected_at,
         returnSubmittedAt: submitted,
         receivedAt: r.received_at,
         disputedAt: r.disputed_at,
@@ -233,11 +234,19 @@ export async function handBack(
 }
 
 /**
- * The pharmacy says they have it.
+ * The pharmacy's yes: they have it, or they accept that nobody could
+ * collect it.
  *
  * Works whether or not a driver ever submitted a return: a pharmacy who
  * has the money in their hand should not have to wait for the driver's
  * paperwork to catch up. Guarded on nothing having been settled already.
+ *
+ * It no longer insists the driver collected something. A row where they
+ * could not is still a claim the pharmacy is owed a say on, and refusing
+ * to record their answer was why that card sat on their screen with
+ * nothing to press. What `received_at` means on such a row is "the
+ * pharmacy answered", not "the money arrived" — the money never existed,
+ * and every figure that counts money already reads `collected` first.
  */
 export async function markReceived(
   pharmacyId: string,
@@ -251,7 +260,6 @@ export async function markReceived(
     .update({ received_at: new Date().toISOString(), received_by: receivedBy })
     .in("id", collectionIds)
     .eq("pharmacy_id", pharmacyId)
-    .eq("collected", true)
     .is("received_at", null)
     .is("disputed_at", null)
     .select("id");
@@ -260,7 +268,14 @@ export async function markReceived(
   return ids.length;
 }
 
-/** The pharmacy says they do not have it. Goes to an admin to settle. */
+/**
+ * The pharmacy says the driver's account is wrong. Goes to an admin.
+ *
+ * Raised against a row where the driver could not collect as readily as
+ * against money gone astray: "the patient says they paid" is exactly the
+ * thing a pharmacy needs to be able to say, and until this dropped the
+ * collected-only guard there was no way for them to say it.
+ */
 export async function disputeCollection(
   pharmacyId: string,
   collectionId: string,
@@ -273,7 +288,6 @@ export async function disputeCollection(
     .update({ disputed_at: new Date().toISOString(), dispute_note: clean(note) })
     .eq("id", collectionId)
     .eq("pharmacy_id", pharmacyId)
-    .eq("collected", true)
     .is("received_at", null)
     .is("disputed_at", null)
     .select("*")
@@ -342,6 +356,9 @@ export async function outstandingByDriver(ctx: Ctx = {}): Promise<DriverFloat[]>
     const state = collectionState(
       {
         collected: true,
+        // Filtered to collected rows above, so the door clock never runs
+        // here; the float is money in a car, and a "no" put none there.
+        collectedAt: null,
         returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
         receivedAt: r.received_at,
         disputedAt: r.disputed_at,
@@ -456,12 +473,13 @@ export async function openCollectionCountForDriver(driverId: string, ctx: Ctx = 
   const db = dbOf(ctx);
   const { data } = await db
     .from("collections")
-    .select("collected, received_at, disputed_at, resolved_at, collection_returns(submitted_at)")
+    .select("collected, collected_at, received_at, disputed_at, resolved_at, collection_returns(submitted_at)")
     .eq("held_by", driverId)
     .limit(1000);
   const now = new Date();
   type Lean = {
     collected: boolean;
+    collected_at: string | null;
     received_at: string | null;
     disputed_at: string | null;
     resolved_at: string | null;
@@ -472,6 +490,7 @@ export async function openCollectionCountForDriver(driverId: string, ctx: Ctx = 
       collectionState(
         {
           collected: r.collected,
+          collectedAt: r.collected_at,
           returnSubmittedAt: r.collection_returns?.submitted_at ?? null,
           receivedAt: r.received_at,
           disputedAt: r.disputed_at,
