@@ -1,6 +1,6 @@
 import { requirePharmacy } from "@getmed/core/auth";
 import { NotFoundError } from "@getmed/core/errors";
-import { buildInvoice, renderInvoicePdf } from "@getmed/core/invoices";
+import { buildInvoice, invoiceFileName, renderInvoicePdf } from "@getmed/core/invoices";
 import { handler } from "@/lib/api";
 
 export const GET = handler(async (_req: Request, ctx: { params: Promise<{ invoiceId: string }> }) => {
@@ -12,7 +12,7 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ invoic
   return new Response(new Uint8Array(bytes), {
     headers: {
       "content-type": "application/pdf",
-      "content-disposition": `attachment; filename="getmed-invoice-${inv.id}.pdf"`,
+      "content-disposition": `attachment; filename="${invoiceFileName(inv)}"`,
       "cache-control": "no-store",
     },
   });
