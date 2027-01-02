@@ -55,6 +55,9 @@ done
 # Applying is not enough: a function body's types are only resolved when a
 # statement in it runs. Every function the apps call belongs here.
 echo "Exercising the functions the apps call..."
-psql -q -v ON_ERROR_STOP=1 -f supabase/smoke/deliver_order_atomic.sql
+for s in supabase/smoke/*.sql; do
+  echo "  $(basename "$s")"
+  psql -q -v ON_ERROR_STOP=1 -f "$s"
+done
 echo "Functions OK."
 exit $fail
