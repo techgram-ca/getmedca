@@ -138,15 +138,25 @@ export function deriveCard(
   // reach this now: a delivery writes its answers in the same transaction.
   if (!answer) return { status: "requested", openUntil: null, settledAt: null };
 
+  // An answer outranks what happened at the door, whichever way the door
+  // went. These used to sit below the "nothing was taken" line, so a
+  // pharmacy pressing "That's right" on such a card wrote its answer and
+  // then watched the card stay exactly where it was — and pressing again
+  // was told it was already settled, which was true of the database and
+  // not of the screen. The same ordering bug as collectionState's, in the
+  // module that mirrors it.
+  if (answer.resolvedAt) return { status: "resolved", openUntil: null, settledAt: answer.resolvedAt };
+  if (answer.disputedAt) return { status: "disputed", openUntil: null, settledAt: null };
+
   // Nothing was taken, so there is no handover to wait on. The window runs
   // from the door instead, giving the pharmacy the same three days to take
-  // it up as they get for money they are owed.
+  // it up as they get for money they are owed — and agreeing with the
+  // driver closes it early, exactly as confirming money does.
   if (!answer.collected) {
+    if (answer.receivedAt) return { status: "not_collected", openUntil: null, settledAt: answer.receivedAt };
     return closesAt("not_collected", o.deliveredAt ? autoAcceptsAt(o.deliveredAt).toISOString() : null, now);
   }
 
-  if (answer.resolvedAt) return { status: "resolved", openUntil: null, settledAt: answer.resolvedAt };
-  if (answer.disputedAt) return { status: "disputed", openUntil: null, settledAt: null };
   if (answer.receivedAt) return { status: "confirmed", openUntil: null, settledAt: answer.receivedAt };
   if (!answer.returnSubmittedAt) return { status: "with_driver", openUntil: null, settledAt: null };
 
