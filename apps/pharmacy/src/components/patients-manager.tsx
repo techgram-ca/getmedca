@@ -5,7 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { Pencil, Plus, Trash2, UserRound } from "lucide-react";
 import { formatDateOnly, nationalDigits } from "@getmed/core/format";
 import type { PatientOption } from "@getmed/core/patients";
-import { AddressAutocomplete, Alert, Button, Card, CardContent, Checkbox, Dialog, DialogContent, EmptyState, Field, FormError, Input, isPhoneComplete, PHONE_HINT, PhoneInput, Textarea, toast, type AddressValue } from "@getmed/ui";
+import { AddressAutocomplete, Alert, Button, Card, CardContent, Dialog, DialogContent, EmptyState, Field, FormError, Input, isPhoneComplete, PHONE_HINT, PhoneInput, Textarea, toast, type AddressValue } from "@getmed/ui";
 import { deletePatientAction, savePatientAction } from "@/lib/actions/patients";
 
 type Draft = {
@@ -78,7 +78,11 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
           : editing.addressText.trim() === ""
             ? { addressLine: "", city: "", postalCode: "", lat: null, lng: null }
             : {}),
-        smsConsent: editing.smsConsent,
+        // The form no longer asks: the pharmacy takes consent at the
+        // counter. A patient without it on file gets it now; one who
+        // already has it keeps the date they gave it, because undefined
+        // leaves what is there and today's date is not when they said it.
+        smsConsent: editing.smsConsent ? undefined : true,
         notes: editing.notes,
       });
       if (!r.ok) {
@@ -209,21 +213,6 @@ export function PatientsManager({ patients }: { patients: PatientOption[] }) {
                   />
                 </Field>
               </div>
-              {/* Kept on the patient so the next order starts from what
-                  they already said, instead of asking again every time. */}
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ink-200 p-3 text-sm">
-                <Checkbox
-                  checked={editing.smsConsent}
-                  onCheckedChange={(v) => setEditing({ ...editing, smsConsent: v === true })}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span className="font-medium text-ink-900">Agreed to delivery updates by text</span>
-                  <span className="mt-0.5 block text-ink-500">
-                    They said GetMed may text them about deliveries on this number.
-                  </span>
-                </span>
-              </label>
               <Field label="Notes" htmlFor="p-notes" optional hint="For your counter. Never write clinical details here.">
                 <Textarea id="p-notes" rows={2} value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} maxLength={1000} />
               </Field>

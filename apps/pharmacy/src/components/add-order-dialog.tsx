@@ -39,7 +39,11 @@ type Row = {
 let nextKey = 1;
 const blank = (): Row => ({
   key: nextKey++, patient: null, orderType: "new", patientName: "", patientPhone: "", patientDob: "", scheduledFor: "", collectPrescription: false, addressText: "", address: null,
-  deliveryNotes: "", driverNotes: "", consentConfirmed: false,
+  deliveryNotes: "", driverNotes: "",
+  // The pharmacy takes consent from the patient at the counter, so the
+  // form no longer asks. Still sent, because the order record keeps
+  // attesting to it exactly as it did when there was a box.
+  consentConfirmed: true,
   requiresRefrigeration: false, hasNarcotics: false, cashToCollect: "",
 });
 
@@ -66,7 +70,6 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
     patientDob: "Date of birth",
     scheduledFor: "Deliver on",
     deliveryAddress: "Delivery address",
-    consentConfirmed: "Consent confirmation",
   };
   const summary: FieldIssue[] = Object.entries(errors).flatMap(([idx, fields]) =>
     Object.entries(fields).map(([field, message]) => ({
@@ -169,10 +172,6 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                           patientName: pt.name,
                           patientPhone: nationalDigits(pt.phone),
                           patientDob: pt.dob ?? "",
-                          // Already on file, so it starts ticked. Still a
-                          // box the pharmacist can untick: this order is
-                          // theirs to attest to, not the record's.
-                          consentConfirmed: pt.sms_consent_at != null,
                           // Only when there is one to carry: a saved patient
                           // with no address on file must not blank out an
                           // address already typed into this row.
@@ -270,10 +269,6 @@ export function AddOrderDialog({ refrigerationFee }: { refrigerationFee: number 
                       />
                     </div>
                   </div>
-                  <label className="mt-3 flex items-start gap-2 text-xs text-ink-700">
-                    <Checkbox checked={row.consentConfirmed} onCheckedChange={(v) => update(i, { consentConfirmed: v === true })} className="mt-0.5" />
-                    <span>The customer agreed to have this delivered by GetMed, and to GetMed texting them updates about the delivery on this number.{fe("consentConfirmed") ? <span className="block text-danger-500">{fe("consentConfirmed")}</span> : null}</span>
-                  </label>
                 </fieldset>
               );
             })}
