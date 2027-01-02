@@ -58,9 +58,16 @@ function Item({ item, readAt }: { item: BoardItem; readAt: string }) {
   const moved = item.collectedByName && item.driverName && item.collectedByName !== item.driverName;
   const left = item.openUntil ? timeLeft(item.openUntil, new Date(readAt)) : null;
   const waitingOn = BOARD_STATUS_WAITING_ON[item.status];
-  // Only a real collections row can be confirmed or queried; a card for
-  // something nobody has collected yet has no row behind it to act on.
-  const actionable = !item.id.includes(":") && (item.status === "returned" || item.status === "with_driver");
+  // Only a real collections row can be answered; a card for something
+  // nobody has been to the door for yet has no row behind it to act on.
+  //
+  // "Not collected" belongs here too. The driver saying they could not
+  // collect is a claim about money, and it used to be the last word on
+  // one: the card appeared with nothing to press, so a pharmacy whose
+  // patient said they had paid had nowhere to say so.
+  const missed = item.status === "not_collected";
+  const actionable =
+    !item.id.includes(":") && (missed || item.status === "returned" || item.status === "with_driver");
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string) =>
     start(async () => {
@@ -134,7 +141,7 @@ function Item({ item, readAt }: { item: BoardItem; readAt: string }) {
         querying ? (
           <div className="mt-3 space-y-2">
             <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2}
-              placeholder="What is wrong with it?" maxLength={300} />
+              placeholder={missed ? "What does the patient say happened?" : "What is wrong with it?"} maxLength={300} />
             <div className="flex gap-2">
               <Button size="sm" variant="danger" loading={pending} disabled={!note.trim()}
                 onClick={() => run(() => disputeAction(item.id, note.trim()), "Query raised")}>
@@ -145,9 +152,12 @@ function Item({ item, readAt }: { item: BoardItem; readAt: string }) {
           </div>
         ) : (
           <div className="mt-3 flex gap-2">
+            {/* Nothing arrived, so "We have it" would be a lie. What the
+                pharmacy is agreeing to is the driver's account of the
+                door. */}
             <Button size="sm" loading={pending}
-              onClick={() => run(() => markReceivedAction([item.id]), "Marked as received")}>
-              We have it
+              onClick={() => run(() => markReceivedAction([item.id]), missed ? "Closed" : "Marked as received")}>
+              {missed ? "That's right" : "We have it"}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setQuerying(true)} disabled={pending}>Query</Button>
           </div>
