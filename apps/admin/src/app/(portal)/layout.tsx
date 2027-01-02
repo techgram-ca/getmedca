@@ -24,13 +24,17 @@ export default async function PortalLayout({ children }: { children: React.React
     throw err;
   }
   const { db } = ctx;
-  const [{ count: escalations }, { count: pendingPharmacies }, { count: support }] = await Promise.all([
-    db.from("orders").select("id", { count: "exact", head: true }).not("escalated_at", "is", null).neq("escalation_status", "resolved"),
-    db.from("pharmacies").select("id", { count: "exact", head: true }).eq("status", "pending").not("submitted_at", "is", null),
-    db.from("support_messages").select("id", { count: "exact", head: true }).eq("resolved", false),
-  ]);
+  const [{ count: escalations }, { count: pendingPharmacies }, { count: support }, { count: queries }] =
+    await Promise.all([
+      db.from("orders").select("id", { count: "exact", head: true }).not("escalated_at", "is", null).neq("escalation_status", "resolved"),
+      db.from("pharmacies").select("id", { count: "exact", head: true }).eq("status", "pending").not("submitted_at", "is", null),
+      db.from("support_messages").select("id", { count: "exact", head: true }).eq("resolved", false),
+      // Nothing closes a query except an admin writing down what happened,
+      // so it has to be visible without opening the tab to look.
+      db.from("collections").select("id", { count: "exact", head: true }).not("disputed_at", "is", null).is("resolved_at", null),
+    ]);
   return (
-    <PortalShell counts={{ escalations: escalations ?? 0, pharmacies: pendingPharmacies ?? 0, support: support ?? 0 }}>
+    <PortalShell counts={{ escalations: escalations ?? 0, pharmacies: pendingPharmacies ?? 0, support: support ?? 0, collections: queries ?? 0 }}>
       {/* In the shell rather than on one page: the point of it is to be
           seen by an admin who has not turned notifications on yet, and
           there is no page they are guaranteed to visit. */}
