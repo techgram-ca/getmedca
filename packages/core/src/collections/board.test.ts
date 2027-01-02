@@ -166,3 +166,51 @@ test("a closed window counts down to nothing rather than to a negative", () => {
   assert.equal(timeLeft("2027-01-04T06:00:00Z", new Date("2027-01-05T00:00:00Z")), null);
   assert.equal(timeLeft("2027-01-04T06:00:00Z", new Date("2027-01-04T06:00:00Z")), null);
 });
+
+// ---------------------------------------------------------------------
+// A pharmacy answering a collection the driver never made
+//
+// The "never collected" branch used to sit above the three answer checks,
+// so a pharmacy pressing "That's right" wrote received_at and then watched
+// the card stay exactly where it was. Pressing it again said the row was
+// already settled, which was true of the database and not of the screen.
+// ---------------------------------------------------------------------
+
+test("the pharmacy agreeing with the driver settles the card", () => {
+  const c = deriveCard(
+    order("delivered", { deliveredAt: DELIVERED }),
+    { ...refused, receivedAt: "2027-01-01T09:00:00Z" },
+    NOW,
+  );
+  assert.equal(c.settledAt, "2027-01-01T09:00:00Z", "an answered card must leave Open");
+  assert.equal(c.openUntil, null, "nothing is still counting down once it is answered");
+});
+
+test("querying it makes it a query rather than leaving it a door answer", () => {
+  const c = deriveCard(
+    order("delivered", { deliveredAt: DELIVERED }),
+    { ...refused, disputedAt: "2027-01-01T09:00:00Z" },
+    NOW,
+  );
+  assert.equal(c.status, "disputed");
+  assert.equal(c.settledAt, null, "a query is not settled until somebody closes it");
+});
+
+test("an admin closing that query settles it", () => {
+  const c = deriveCard(
+    order("delivered", { deliveredAt: DELIVERED }),
+    { ...refused, disputedAt: "2027-01-01T09:00:00Z", resolvedAt: "2027-01-02T09:00:00Z" },
+    NOW,
+  );
+  assert.equal(c.status, "resolved");
+  assert.equal(c.settledAt, "2027-01-02T09:00:00Z");
+});
+
+test("unanswered, it still runs its own three days and then settles", () => {
+  const open = deriveCard(order("delivered", { deliveredAt: DELIVERED }), refused, NOW);
+  assert.equal(open.status, "not_collected");
+  assert.equal(open.settledAt, null, "still open a day after the door");
+
+  const closed = deriveCard(order("delivered", { deliveredAt: LONG_AGO }), refused, NOW);
+  assert.equal(closed.settledAt !== null, true, "settled once the three days are up");
+});
