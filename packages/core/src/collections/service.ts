@@ -25,6 +25,8 @@ export type CollectionView = {
   patientName: string;
   kind: CollectionKind;
   amount: number | null;
+  /** What the driver answered at the door. False is a claim, not a closed matter. */
+  collected: boolean;
   note: string | null;
   collectedAt: string;
   returnSubmittedAt: string | null;
@@ -145,6 +147,7 @@ function toView(r: Joined, now: Date): CollectionView {
     patientName: r.orders?.patient_name ?? "Patient",
     kind: r.kind,
     amount: r.amount == null ? null : Number(r.amount),
+    collected: r.collected,
     note: r.note,
     collectedAt: r.collected_at,
     returnSubmittedAt: submitted,

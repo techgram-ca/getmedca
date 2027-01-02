@@ -97,7 +97,7 @@ export async function collectionBoard(ctx: Ctx = {}, pharmacyId: string | null =
     .from("collections")
     .select(
       "id, order_id, kind, amount, collected, note, collected_at, driver_id, held_by," +
-        " received_at, disputed_at, resolved_at, dispute_note," +
+        " received_at, disputed_at, resolved_at, dispute_note, resolution," +
         " taker:drivers!collections_driver_id_fkey(name), holder:drivers!collections_held_by_fkey(name)," +
         " collection_returns(submitted_at)",
     )
@@ -108,7 +108,7 @@ export async function collectionBoard(ctx: Ctx = {}, pharmacyId: string | null =
     id: string; order_id: string; kind: CollectionKind; amount: number | null; collected: boolean;
     note: string | null; collected_at: string; driver_id: string; held_by: string;
     received_at: string | null; disputed_at: string | null; resolved_at: string | null;
-    dispute_note: string | null;
+    dispute_note: string | null; resolution: string | null;
     taker: { name: string } | null; holder: { name: string } | null;
     collection_returns: { submitted_at: string } | null;
   };
@@ -171,6 +171,7 @@ export async function collectionBoard(ctx: Ctx = {}, pharmacyId: string | null =
         collectedByName: r?.taker?.name ?? null,
         note: r?.note ?? saidNote ?? null,
         disputeNote: r?.dispute_note ?? null,
+        resolution: r?.resolution ?? null,
         openUntil: phase.openUntil,
         settledAt: phase.settledAt,
         handovers: r ? (handovers.get(r.id) ?? []) : [],

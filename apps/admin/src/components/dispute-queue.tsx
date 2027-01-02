@@ -23,12 +23,13 @@ export function DisputeQueue({ disputes, float }: { disputes: CollectionView[]; 
       <section>
         <h2 className="text-lg font-semibold text-ink-950">Queries</h2>
         <p className="mt-0.5 text-sm text-ink-500">
-          A pharmacy says they did not get something a driver recorded handing back. Nothing closes one of these
-          except somebody writing down what happened.
+          A pharmacy has taken up something a driver recorded — money that never came back, or a collection
+          the driver says they could not make. Nothing closes one of these except somebody writing down what
+          happened.
         </p>
         <div className="mt-3 space-y-3">
           {disputes.length === 0 ? (
-            <EmptyState title="No open queries" description="Pharmacies have accounted for everything handed back." />
+            <EmptyState title="No open queries" description="Nothing a pharmacy has taken up is waiting on you." />
           ) : (
             disputes.map((d) => <Dispute key={d.id} item={d} />)
           )}
@@ -97,7 +98,7 @@ function Dispute({ item }: { item: CollectionView }) {
             </Badge>
           </p>
           <p className="mt-1 text-sm text-ink-600">
-            {item.pharmacyName} says they did not receive this.
+            {item.pharmacyName} queries this collection.
             {item.disputeNote ? <span className="italic"> &ldquo;{item.disputeNote}&rdquo;</span> : null}
           </p>
           <p className="mt-1 text-xs text-ink-500">
@@ -105,12 +106,22 @@ function Dispute({ item }: { item: CollectionView }) {
             <Link href={`/orders/${item.orderId}`} className="font-mono underline">
               {item.reference}
             </Link>{" "}
-            · collected {formatDate(item.collectedAt)}
-            {item.returnSubmittedAt ? ` · handed back ${formatDate(item.returnSubmittedAt)}` : " · never handed back"}
+            {/* "Never handed back" is the whole story on money that went
+                astray and a non-sequitur on a collection the driver says
+                they never made. */}
+            · {item.collected ? "collected" : "at the door"} {formatDate(item.collectedAt)}
+            {item.collected
+              ? item.returnSubmittedAt
+                ? ` · handed back ${formatDate(item.returnSubmittedAt)}`
+                : " · never handed back"
+              : " · driver could not collect"}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs font-medium text-ink-600">
             <span className="flex items-center gap-1">
-              <Truck className="size-3" /> collected by {item.driverName ?? "a driver"}
+              {/* Nobody collected a thing that was not collected; the
+                  driver named is the one who went to the door. */}
+              <Truck className="size-3" /> {item.collected ? "collected by" : "at the door:"}{" "}
+              {item.driverName ?? "a driver"}
             </span>
             {item.heldBy !== item.driverId ? (
               <span className="text-ink-500">· carried by {item.heldByName ?? "another driver"}</span>

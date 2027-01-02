@@ -50,6 +50,31 @@ function Line({ k, v }: { k: string; v: React.ReactNode }) {
   );
 }
 
+/** One person's words on a collection, said to be theirs. */
+function Note({
+  label,
+  tone,
+  children,
+}: {
+  label: string;
+  tone: "ink" | "danger" | "brand";
+  children: React.ReactNode;
+}) {
+  // Only danger-100 and danger-500 are defined; the note this replaced
+  // asked for danger-50 and danger-700 and so rendered with no background
+  // and no colour at all.
+  const tones = {
+    ink: "bg-ink-100 text-ink-700",
+    danger: "bg-danger-100 text-danger-500",
+    brand: "bg-brand-50 text-brand-800",
+  } as const;
+  return (
+    <div className={cn("mt-2 rounded-lg p-2.5 text-xs first:mt-3", tones[tone])}>
+      <span className="font-semibold">{label}:</span> <span className="italic">{children}</span>
+    </div>
+  );
+}
+
 function Item({ item, readAt }: { item: BoardItem; readAt: string }) {
   const [pending, start] = useTransition();
   const [querying, setQuerying] = useState(false);
@@ -130,12 +155,13 @@ function Item({ item, readAt }: { item: BoardItem; readAt: string }) {
         ) : null}
       </dl>
 
-      {item.note ? (
-        <p className="mt-3 rounded-lg bg-ink-50 p-2.5 text-xs italic text-ink-700">“{item.note}”</p>
-      ) : null}
-      {item.disputeNote ? (
-        <p className="mt-2 rounded-lg bg-danger-50 p-2.5 text-xs italic text-danger-700">“{item.disputeNote}”</p>
-      ) : null}
+      {/* Three people can write on one collection and the card used to
+          show two of them unlabelled, so a pharmacy reading it could not
+          tell their own words from the driver's — and never saw how their
+          query had been answered at all. */}
+      {item.note ? <Note label="Driver notes" tone="ink">{item.note}</Note> : null}
+      {item.disputeNote ? <Note label="Pharmacy notes" tone="danger">{item.disputeNote}</Note> : null}
+      {item.resolution ? <Note label="Admin notes" tone="brand">{item.resolution}</Note> : null}
 
       {actionable ? (
         querying ? (

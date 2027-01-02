@@ -192,6 +192,14 @@ export type BoardItem = {
    *  or whatever they noted about handing it over. */
   note: string | null;
   disputeNote: string | null;
+  /**
+   * How an admin closed a query.
+   *
+   * Carried here because the pharmacy that raised the query is the one
+   * waiting on the answer, and they were being shown their own note back
+   * with nothing beside it — the outcome lived only on the admin's screen.
+   */
+  resolution: string | null;
   /** When the window shuts. Null when nothing is counting down. */
   openUntil: string | null;
   /** When it stopped being open. Null while it still is. */

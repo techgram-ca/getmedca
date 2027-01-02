@@ -215,8 +215,13 @@ export function CollectionsView({
               {queried.map((i) => (
                 <li key={i.id} className="px-4 py-3">
                   <Row item={i} showPharmacy />
+                  {/* Not always a missing hand-back any more: a pharmacy can
+                      now query a collection the driver never made, where
+                      "says they did not get this" describes nothing that
+                      happened. The note is the query. */}
                   <p className="mt-1 pl-6 text-xs font-medium text-red-700">
-                    {i.pharmacyName} says they did not get this{i.disputeNote ? `: ${i.disputeNote}` : ""}
+                    {i.pharmacyName} queries this collection
+                    {i.disputeNote ? `: ${i.disputeNote}` : ""}
                   </p>
                 </li>
               ))}
