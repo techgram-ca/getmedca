@@ -22,6 +22,10 @@ export function TemplateDialog({ open, onClose }: { open: boolean; onClose: () =
   // fetched yet", which keeps the effect free of the synchronous setState
   // that turns into a second render before the first has painted.
   const [draft, setDraft] = useState<{ subject: string; body: string; placeholders: Placeholder[] } | null>(null);
+  // A failed load used to leave the dialog on "Loading…" for good, with no
+  // way out but the Escape key. Saying so, with a way to close, is the
+  // difference between a slow network and a broken screen.
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -31,7 +35,7 @@ export function TemplateDialog({ open, onClose }: { open: boolean; onClose: () =
         if (live) setDraft({ subject: t.subject, body: t.body, placeholders: t.placeholders });
       })
       .catch(() => {
-        if (live) toast.error("Could not load the template");
+        if (live) setFailed(true);
       });
     return () => {
       live = false;
@@ -42,6 +46,7 @@ export function TemplateDialog({ open, onClose }: { open: boolean; onClose: () =
   // typed and abandoned.
   const close = () => {
     setDraft(null);
+    setFailed(false);
     onClose();
   };
 
@@ -64,7 +69,12 @@ export function TemplateDialog({ open, onClose }: { open: boolean; onClose: () =
         description="What every invoice chaser starts from. Editing a single send does not change this."
         className="max-w-2xl"
       >
-        {!draft ? (
+        {failed ? (
+          <div className="space-y-3">
+            <Alert tone="warning">The template could not be loaded. Close this and try again.</Alert>
+            <Button variant="outline" className="w-full" onClick={close}>Close</Button>
+          </div>
+        ) : !draft ? (
           <p className="py-6 text-center text-sm text-ink-500">Loading…</p>
         ) : (
           <div className="space-y-3">

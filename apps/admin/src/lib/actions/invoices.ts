@@ -24,6 +24,17 @@ const paidSchema = z.object({
   note: z.string().trim().max(200).optional(),
 });
 
+/**
+ * A readable sentence out of whatever was thrown.
+ *
+ * A ZodError's `message` is a JSON dump of its issues, and it reached the
+ * reminder dialog verbatim — a wall of `"code": "invalid_format"` where an
+ * admin expected to be told what was wrong. Same shape as the other admin
+ * actions use.
+ */
+const reason = (e: unknown, fallback: string): string =>
+  e instanceof z.ZodError ? (e.issues[0]?.message ?? fallback) : e instanceof Error ? e.message : fallback;
+
 export async function markPaid(input: unknown): Promise<InvoiceActionState> {
   try {
     const d = paidSchema.parse(input);
@@ -38,7 +49,7 @@ export async function markPaid(input: unknown): Promise<InvoiceActionState> {
     revalidatePath("/invoices");
     return { ok: true, message: "Marked paid" };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Could not mark it paid" };
+    return { ok: false, error: reason(e, "Could not mark it paid") };
   }
 }
 
@@ -50,7 +61,7 @@ export async function markUnpaid(pharmacyId: string, period: string): Promise<In
     revalidatePath("/invoices");
     return { ok: true, message: "No longer marked paid" };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Could not undo it" };
+    return { ok: false, error: reason(e, "Could not undo it") };
   }
 }
 
@@ -137,7 +148,7 @@ export async function saveReminderTemplate(input: unknown): Promise<InvoiceActio
     revalidatePath("/invoices");
     return { ok: true, message: "Template saved" };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Could not save the template" };
+    return { ok: false, error: reason(e, "Could not save the template") };
   }
 }
 
@@ -172,7 +183,7 @@ export async function draftReminder(period: string, pharmacyId: string): Promise
       pharmacyName: row.pharmacyName,
     };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Could not prepare the email" };
+    return { ok: false, error: reason(e, "Could not prepare the email") };
   }
 }
 
@@ -233,7 +244,7 @@ export async function sendOneReminder(input: unknown): Promise<RemindSummary> {
       ? { ok: true, sent: 1, failures: [] }
       : { ok: true, sent: 0, failures: [{ pharmacyName: r.pharmacyName, reason: REASONS[r.reason] ?? r.reason }] };
   } catch (e) {
-    return { ok: false, sent: 0, failures: [], error: e instanceof Error ? e.message : "Could not send" };
+    return { ok: false, sent: 0, failures: [], error: reason(e, "Could not send") };
   }
 }
 
@@ -295,6 +306,6 @@ export async function sendReminders(
         .map((r) => ({ pharmacyName: r.pharmacyName, reason: REASONS[r.reason] ?? r.reason })),
     };
   } catch (e) {
-    return { ok: false, sent: 0, failures: [], error: e instanceof Error ? e.message : "Could not send" };
+    return { ok: false, sent: 0, failures: [], error: reason(e, "Could not send") };
   }
 }
